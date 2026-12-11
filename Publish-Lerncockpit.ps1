@@ -99,7 +99,11 @@ try {
     Write-Output "Keine neuen Aenderungen fuer einen Commit gefunden."
   }
 
-  git push -u origin main
+  if ($env:GIT_SSL_CAINFO) {
+    git -c http.sslbackend=openssl push -u origin main
+  } else {
+    git push -u origin main
+  }
   if ($LASTEXITCODE -ne 0) { throw "git push fehlgeschlagen." }
 
   Write-Output ""
