@@ -11,8 +11,7 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { parsePendenzWithGemini } from '../services/geminiService';
-import { LiveFocusMode } from '../services/geminiLiveService';
+import { BridgeFocusMode } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { ActiveView } from '../types/learning';
 import {
@@ -20,7 +19,6 @@ import {
   buildStudyQueue,
   GuideStep,
   parseSpokenPendenzLocal,
-  toLocalDateKey,
 } from '../utils/companionGuide';
 import { soundFx } from '../utils/sounds';
 import { isSpeechRecognitionSupported, startGermanDictation } from '../utils/speechInput';
@@ -28,7 +26,7 @@ import { isSpeechRecognitionSupported, startGermanDictation } from '../utils/spe
 interface CompanionDockProps {
   onNavigateToStep: (step: GuideStep) => void;
   onNavigateDirect: (view: ActiveView, topicId?: string) => void;
-  onOpenVoice: (focus: LiveFocusMode) => void;
+  onOpenVoice: (focus: BridgeFocusMode) => void;
 }
 
 const FoxSvg: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
@@ -202,15 +200,8 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
           return;
         }
 
-        // Otherwise create a new Pendenz via Gemini or local parser
-        const subjects = [
-          { id: 'ph-nms', name: 'Deutsch · Linguistik' },
-          ...(state.profile.customSubjects ?? []).map((s) => ({ id: s.id, name: s.name })),
-        ];
-        const gem = state.profile.apiKey
-          ? await parsePendenzWithGemini(state.profile.apiKey, finalText, subjects, toLocalDateKey())
-          : null;
-        const parsed = gem ?? parseSpokenPendenzLocal(finalText, 'ph-nms');
+        // Otherwise create a new Pendenz via local spoken parser
+        const parsed = parseSpokenPendenzLocal(finalText, 'ph-nms');
         addPendenz({
           title: parsed.title,
           category: parsed.category,

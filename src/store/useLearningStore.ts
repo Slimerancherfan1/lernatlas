@@ -1,6 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { LINGUISTIK_TOPICS } from '../data/linguistikData';
-import { buildDefaultDailyQuests, buildStarterPendenzen, createInitialLearningState } from '../data/starterData';
+import {
+  buildDefaultDailyQuests,
+  buildStarterPendenzen,
+  createInitialLearningState,
+  DEFAULT_GEMINI_LINKS,
+} from '../data/starterData';
+import { buildProgressSnapshotHtml } from '../services/geminiBridge';
 import {
   clearDriveSession,
   downloadSyncFile,
@@ -9,6 +15,7 @@ import {
   DriveSyncStatus,
   extractClientIdFromUrl,
   fetchDriveUserEmail,
+  findStatusDoc,
   findSyncFile,
   loadDriveConfig,
   loadDriveSession,
@@ -17,14 +24,17 @@ import {
   requestDriveToken,
   saveDriveConfig,
   uploadSyncFile,
+  upsertStatusDoc,
 } from '../services/googleDriveSync';
 import {
   ActivityEntry,
   BibleVerse,
   BookEntry,
+  BossQuestion,
   BossTrophy,
   CurveballQuestion,
   CustomSubject,
+  GeminiLinksConfig,
   LearningState,
   MindmapBranch,
   PendenzItem,
@@ -34,30 +44,16 @@ import {
 } from '../types/learning';
 import { calculateNextReview, calculateVerseReview, getLevelInfo } from '../utils/spacedRepetition';
 import { soundFx } from '../utils/sounds';
-import { sanitizeApiKey } from '../services/geminiService';
 
 const STORAGE_KEY = 'lernatlas_v1_state';
-const API_KEY_STORAGE_KEY = 'lernatlas_v1_gemini_api_key';
 
-function loadSavedApiKey(): string {
-  try {
-    return sanitizeApiKey(localStorage.getItem(API_KEY_STORAGE_KEY) ?? '');
-  } catch {
-    return '';
-  }
-}
-
-function persistApiKey(key: string): void {
-  const clean = sanitizeApiKey(key);
-  try {
-    if (clean) {
-      localStorage.setItem(API_KEY_STORAGE_KEY, clean);
-    } else {
-      localStorage.removeItem(API_KEY_STORAGE_KEY);
-    }
-  } catch {
-    // ignore storage quota errors
-  }
+function normalizeGeminiLinks(raw?: Partial<GeminiLinksConfig>): GeminiLinksConfig {
+  return {
+    geminiChatUrl: raw?.geminiChatUrl?.trim() || DEFAULT_GEMINI_LINKS.geminiChatUrl,
+    notebookUrl: raw?.notebookUrl?.trim() || DEFAULT_GEMINI_LINKS.notebookUrl,
+    subjectNotebookUrls: { ...(raw?.subjectNotebookUrls ?? {}) },
+    driveFolderUrl: raw?.driveFolderUrl?.trim() || DEFAULT_GEMINI_LINKS.driveFolderUrl,
+  };
 }
 
 export interface XpToast {
@@ -70,16 +66,19 @@ export interface XpToast {
 export interface DriveSyncController {
   status: DriveSyncStatus;
   clientId: string;
-  syncApiKey: boolean;
+  syncStatusDoc: boolean;
+  statusDocUrl?: string;
+  lastStatusDocSyncedAt?: string;
   userEmail?: string;
   lastSyncedAt?: string;
   hasPendingChanges: boolean;
   errorMessage: string | null;
   setClientId: (clientId: string) => void;
-  setSyncApiKey: (enabled: boolean) => void;
+  setSyncStatusDoc: (enabled: boolean) => void;
   connect: (promptMode?: '' | 'consent' | 'select_account') => Promise<void>;
   disconnect: () => void;
   syncNow: () => Promise<void>;
+  syncStatusDocNow: () => Promise<void>;
   pullFromDrive: () => Promise<void>;
   pushToDrive: () => Promise<void>;
 }
@@ -99,6 +98,8 @@ interface LearningContextValue {
   updatePersonalNotes: (topicId: string, notes: string) => void;
   recordTopicReview: (topicId: string, quality: 1 | 2 | 3 | 4 | 5, label: string, type: ActivityEntry['type']) => void;
   addCustomCurveball: (cb: Omit<CurveballQuestion, 'id' | 'createdAt'>) => void;
+  addCustomCurveballsBatch: (items: Omit<CurveballQuestion, 'id' | 'createdAt'>[]) => void;
+  addCustomBossQuestions: (questions: BossQuestion[]) => void;
   recordBossVictory: (title: string, score: number, total: number, topicIds: string[]) => void;
   reviewBibleVerse: (verseId: string, quality: 1 | 2 | 3 | 4 | 5) => void;
   addBibleVerse: (reference: string, text: string, theme: string, translation?: string) => void;
@@ -107,7 +108,8 @@ interface LearningContextValue {
   toggleBookFact: (bookId: string, factId: string) => void;
   addBookFact: (bookId: string, text: string, whyItMatters: string) => void;
   deleteBook: (bookId: string) => void;
-  setApiKey: (key: string) => void;
+  updateGeminiLinks: (patch: Partial<GeminiLinksConfig>) => void;
+  setSubjectNotebookUrl: (subjectId: string, url: string) => void;
   toggleSound: () => void;
   addCustomSubjectWithTopics: (subject: Omit<CustomSubject, 'id' | 'createdAt'>, topics: Omit<TopicRegion, 'id' | 'subjectId'>[]) => string;
   addPendenz: (
@@ -127,15 +129,10 @@ interface LearningContextValue {
 const LearningContext = createContext<LearningContextValue | null>(null);
 
 function loadStoredState(): LearningState {
-  const savedKey = loadSavedApiKey();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      const initial = createInitialLearningState();
-      if (savedKey) {
-        initial.profile.apiKey = savedKey;
-      }
-      return initial;
+      return createInitialLearningState();
     }
     const parsed = JSON.parse(raw) as LearningState;
     const todayStr = new Date().toISOString().slice(0, 10);
@@ -165,20 +162,14 @@ function loadStoredState(): LearningState {
       parsed.updatedAt = parsed.profile?.activityLog?.[0]?.timestamp ?? new Date().toISOString();
     }
 
-    const stateKey = sanitizeApiKey(parsed.profile?.apiKey ?? '');
-    const effectiveKey = stateKey || savedKey;
-    parsed.profile.apiKey = effectiveKey;
-    if (effectiveKey && effectiveKey !== savedKey) {
-      persistApiKey(effectiveKey);
+    parsed.profile.geminiLinks = normalizeGeminiLinks(parsed.profile?.geminiLinks);
+    if (!Array.isArray(parsed.profile.customBossQuestions)) {
+      parsed.profile.customBossQuestions = [];
     }
 
     return parsed;
   } catch {
-    const initial = createInitialLearningState();
-    if (savedKey) {
-      initial.profile.apiKey = savedKey;
-    }
-    return initial;
+    return createInitialLearningState();
   }
 }
 
@@ -215,6 +206,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const stateRef = useRef(state);
   stateRef.current = state;
+
+  const allTopicsRef = useRef<TopicRegion[]>([
+    ...LINGUISTIK_TOPICS,
+    ...(state.profile.customTopics ?? []),
+  ]);
+  allTopicsRef.current = [...LINGUISTIK_TOPICS, ...(state.profile.customTopics ?? [])];
 
   const configRef = useRef(driveConfig);
   configRef.current = driveConfig;
@@ -287,10 +284,33 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setDriveError(err instanceof Error ? err.message : 'Google Drive Sync fehlgeschlagen.');
   }, []);
 
+  const refreshStatusDocIfEnabled = useCallback(
+    async (token: string, snapshotState: LearningState) => {
+      const cfg = configRef.current;
+      if (!cfg.syncStatusDoc) return;
+      try {
+        const topicsForSnapshot = [
+          ...LINGUISTIK_TOPICS,
+          ...(snapshotState.profile.customTopics ?? []),
+        ];
+        const html = buildProgressSnapshotHtml(snapshotState, topicsForSnapshot);
+        const doc = await upsertStatusDoc(token, html, cfg.statusDocId);
+        updateDriveConfig({
+          statusDocId: doc.id,
+          statusDocUrl: doc.webViewLink,
+          lastStatusDocSyncedAt: new Date().toISOString(),
+        });
+      } catch {
+        // Keep primary JSON sync resilient even if status doc update hits a transient error
+      }
+    },
+    [updateDriveConfig]
+  );
+
   const pushStateWithToken = useCallback(
     async (token: string, explicitFileId?: string) => {
       const cfg = configRef.current;
-      const payload = prepareStateForDrive(stateRef.current, cfg.syncApiKey);
+      const payload = prepareStateForDrive(stateRef.current);
       const uploaded = await uploadSyncFile(token, payload, explicitFileId ?? cfg.fileId);
       const syncedAt = new Date().toISOString();
       updateDriveConfig({
@@ -298,11 +318,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lastSyncedAt: syncedAt,
         autoConnect: true,
       });
+      await refreshStatusDocIfEnabled(token, stateRef.current);
       setHasPendingChanges(false);
       setDriveStatus('synced');
       setDriveError(null);
     },
-    [updateDriveConfig]
+    [refreshStatusDocIfEnabled, updateDriveConfig]
   );
 
   const runSmartSync = useCallback(
@@ -348,10 +369,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const localTs = Date.parse(stateRef.current.updatedAt ?? '1970-01-01T00:00:00.000Z') || 0;
 
         if (remoteTs > localTs && !hasPendingRef.current) {
-          const merged = mergeRemoteState(remoteState, stateRef.current, cfg.syncApiKey);
-          if (merged.profile.apiKey) {
-            persistApiKey(merged.profile.apiKey);
-          }
+          const merged = mergeRemoteState(remoteState, stateRef.current);
           lastRemoteAppliedAtRef.current = merged.updatedAt;
           setState(merged);
           setHasPendingChanges(false);
@@ -360,6 +378,17 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             lastSyncedAt: new Date().toISOString(),
             autoConnect: true,
           });
+          if (cfg.syncStatusDoc && !cfg.statusDocId) {
+            const existingDoc = await findStatusDoc(token).catch(() => null);
+            if (existingDoc) {
+              updateDriveConfig({
+                statusDocId: existingDoc.id,
+                statusDocUrl: existingDoc.webViewLink,
+              });
+            } else {
+              await refreshStatusDocIfEnabled(token, merged);
+            }
+          }
           setDriveStatus('synced');
           setDriveError(null);
         } else if (remoteTs > localTs && hasPendingRef.current) {
@@ -374,6 +403,17 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             lastSyncedAt: new Date().toISOString(),
             autoConnect: true,
           });
+          if (cfg.syncStatusDoc && !cfg.statusDocId) {
+            const existingDoc = await findStatusDoc(token).catch(() => null);
+            if (existingDoc) {
+              updateDriveConfig({
+                statusDocId: existingDoc.id,
+                statusDocUrl: existingDoc.webViewLink,
+              });
+            } else {
+              await refreshStatusDocIfEnabled(token, stateRef.current);
+            }
+          }
           setDriveStatus('synced');
           setDriveError(null);
         }
@@ -383,7 +423,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         syncInFlightRef.current = false;
       }
     },
-    [handleSyncError, pushStateWithToken, updateDriveConfig]
+    [handleSyncError, pushStateWithToken, refreshStatusDocIfEnabled, updateDriveConfig]
   );
 
   const ensureDriveToken = useCallback(
@@ -451,6 +491,25 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [ensureDriveToken, handleSyncError, runSmartSync]);
 
+  const syncStatusDocNow = useCallback(async () => {
+    if (!configRef.current.clientId) return;
+    setDriveStatus('syncing');
+    setDriveError(null);
+    try {
+      const token = await ensureDriveToken('');
+      const html = buildProgressSnapshotHtml(stateRef.current, allTopicsRef.current);
+      const doc = await upsertStatusDoc(token, html, configRef.current.statusDocId);
+      updateDriveConfig({
+        statusDocId: doc.id,
+        statusDocUrl: doc.webViewLink,
+        lastStatusDocSyncedAt: new Date().toISOString(),
+      });
+      setDriveStatus('synced');
+    } catch (err) {
+      handleSyncError(err);
+    }
+  }, [ensureDriveToken, handleSyncError, updateDriveConfig]);
+
   const pullFromDrive = useCallback(async () => {
     if (!configRef.current.clientId) return;
     setDriveStatus('syncing');
@@ -468,10 +527,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return;
       }
       const remote = await downloadSyncFile(token, fileId);
-      const merged = mergeRemoteState(remote, stateRef.current, configRef.current.syncApiKey);
-      if (merged.profile.apiKey) {
-        persistApiKey(merged.profile.apiKey);
-      }
+      const merged = mergeRemoteState(remote, stateRef.current);
       lastRemoteAppliedAtRef.current = merged.updatedAt;
       setState(merged);
       setHasPendingChanges(false);
@@ -503,6 +559,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updateDriveConfig({
         clientId: clean,
         fileId: undefined,
+        statusDocId: undefined,
+        statusDocUrl: undefined,
+        lastStatusDocSyncedAt: undefined,
         userEmail: undefined,
         lastSyncedAt: undefined,
         autoConnect: false,
@@ -513,9 +572,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [updateDriveConfig]
   );
 
-  const setDriveSyncApiKey = useCallback(
+  const setDriveSyncStatusDoc = useCallback(
     (enabled: boolean) => {
-      updateDriveConfig({ syncApiKey: enabled });
+      updateDriveConfig({ syncStatusDoc: enabled });
     },
     [updateDriveConfig]
   );
@@ -886,6 +945,58 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
+  const addCustomCurveballsBatch = (items: Omit<CurveballQuestion, 'id' | 'createdAt'>[]) => {
+    if (items.length === 0) return;
+    mutateState((prev) => {
+      const stamp = Date.now();
+      const created: CurveballQuestion[] = items.map((cb, idx) => ({
+        ...cb,
+        id: `cb-gem-${stamp}-${idx}`,
+        createdAt: new Date().toISOString(),
+      }));
+      const { next, leveledUp } = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            customCurveballs: [...created, ...prev.profile.customCurveballs],
+          },
+        },
+        25,
+        `${created.length} Curveball${created.length === 1 ? '' : 's'} aus Gemini importiert`,
+        'curveball'
+      );
+      soundFx.playXp(prev.profile.soundEnabled);
+      pushToast(25, `${created.length} Curveball${created.length === 1 ? '' : 's'} importiert!`, leveledUp);
+      return next;
+    });
+  };
+
+  const addCustomBossQuestions = (questions: BossQuestion[]) => {
+    if (questions.length === 0) return;
+    mutateState((prev) => {
+      const existing = prev.profile.customBossQuestions ?? [];
+      const seen = new Set(existing.map((q) => q.prompt.trim().toLowerCase()));
+      const unique = questions.filter((q) => !seen.has(q.prompt.trim().toLowerCase()));
+      if (unique.length === 0) return prev;
+      const { next, leveledUp } = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            customBossQuestions: [...unique, ...existing],
+          },
+        },
+        20,
+        `${unique.length} Boss-Testfragen aus Gemini importiert`,
+        'boss'
+      );
+      soundFx.playXp(prev.profile.soundEnabled);
+      pushToast(20, `${unique.length} neue Boss-Fragen gespeichert!`, leveledUp);
+      return next;
+    });
+  };
+
   const recordBossVictory = (title: string, score: number, total: number, topicIds: string[]) => {
     mutateState((prev) => {
       const ratio = total > 0 ? score / total : 0;
@@ -1036,13 +1147,43 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const setApiKey = (key: string) => {
-    const clean = sanitizeApiKey(key);
-    persistApiKey(clean);
+  const updateGeminiLinks = (patch: Partial<GeminiLinksConfig>) => {
     mutateState((prev) => ({
       ...prev,
-      profile: { ...prev.profile, apiKey: clean },
+      profile: {
+        ...prev.profile,
+        geminiLinks: normalizeGeminiLinks({
+          ...prev.profile.geminiLinks,
+          ...patch,
+          subjectNotebookUrls: {
+            ...(prev.profile.geminiLinks?.subjectNotebookUrls ?? {}),
+            ...(patch.subjectNotebookUrls ?? {}),
+          },
+        }),
+      },
     }));
+  };
+
+  const setSubjectNotebookUrl = (subjectId: string, url: string) => {
+    mutateState((prev) => {
+      const current = normalizeGeminiLinks(prev.profile.geminiLinks);
+      const nextMap = { ...current.subjectNotebookUrls };
+      if (url.trim()) {
+        nextMap[subjectId] = url.trim();
+      } else {
+        delete nextMap[subjectId];
+      }
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          geminiLinks: {
+            ...current,
+            subjectNotebookUrls: nextMap,
+          },
+        },
+      };
+    });
   };
 
   const toggleSound = () => {
@@ -1211,12 +1352,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!Array.isArray(parsed.pendenzen)) {
         parsed.pendenzen = buildStarterPendenzen();
       }
-      const importedKey = sanitizeApiKey(parsed.profile.apiKey ?? '');
-      const fallbackKey = sanitizeApiKey(stateRef.current.profile.apiKey ?? '') || loadSavedApiKey();
-      const effectiveKey = importedKey || fallbackKey;
-      parsed.profile.apiKey = effectiveKey;
-      if (effectiveKey) {
-        persistApiKey(effectiveKey);
+      parsed.profile.geminiLinks = normalizeGeminiLinks(parsed.profile.geminiLinks);
+      if (!Array.isArray(parsed.profile.customBossQuestions)) {
+        parsed.profile.customBossQuestions = [];
       }
       mutateState(parsed);
       return true;
@@ -1226,9 +1364,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const resetAllData = () => {
-    const keptApiKey = sanitizeApiKey(stateRef.current.profile.apiKey ?? '') || loadSavedApiKey();
+    const keptLinks = normalizeGeminiLinks(stateRef.current.profile.geminiLinks);
     const fresh = createInitialLearningState();
-    fresh.profile.apiKey = keptApiKey;
+    fresh.profile.geminiLinks = keptLinks;
     mutateState({ ...fresh, updatedAt: new Date().toISOString() });
   };
 
@@ -1236,32 +1374,38 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     () => ({
       status: driveStatus,
       clientId: driveConfig.clientId,
-      syncApiKey: driveConfig.syncApiKey,
+      syncStatusDoc: driveConfig.syncStatusDoc,
+      statusDocUrl: driveConfig.statusDocUrl,
+      lastStatusDocSyncedAt: driveConfig.lastStatusDocSyncedAt,
       userEmail: driveConfig.userEmail,
       lastSyncedAt: driveConfig.lastSyncedAt,
       hasPendingChanges,
       errorMessage: driveError,
       setClientId: setDriveClientId,
-      setSyncApiKey: setDriveSyncApiKey,
+      setSyncStatusDoc: setDriveSyncStatusDoc,
       connect: connectDrive,
       disconnect: disconnectDrive,
       syncNow: syncDriveNow,
+      syncStatusDocNow,
       pullFromDrive,
       pushToDrive,
     }),
     [
       driveStatus,
       driveConfig.clientId,
-      driveConfig.syncApiKey,
+      driveConfig.syncStatusDoc,
+      driveConfig.statusDocUrl,
+      driveConfig.lastStatusDocSyncedAt,
       driveConfig.userEmail,
       driveConfig.lastSyncedAt,
       hasPendingChanges,
       driveError,
       setDriveClientId,
-      setDriveSyncApiKey,
+      setDriveSyncStatusDoc,
       connectDrive,
       disconnectDrive,
       syncDriveNow,
+      syncStatusDocNow,
       pullFromDrive,
       pushToDrive,
     ]
@@ -1285,6 +1429,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updatePersonalNotes,
         recordTopicReview,
         addCustomCurveball,
+        addCustomCurveballsBatch,
+        addCustomBossQuestions,
         recordBossVictory,
         reviewBibleVerse,
         addBibleVerse,
@@ -1293,7 +1439,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleBookFact,
         addBookFact,
         deleteBook,
-        setApiKey,
+        updateGeminiLinks,
+        setSubjectNotebookUrl,
         toggleSound,
         addCustomSubjectWithTopics,
         addPendenz,

@@ -1,8 +1,10 @@
 import React from 'react';
 import {
+  BookOpen,
   Cloud,
   CloudOff,
   Compass,
+  ExternalLink,
   Flame,
   Headphones,
   Loader2,
@@ -11,22 +13,26 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { resolveNotebookUrl } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { getLevelInfo } from '../utils/spacedRepetition';
 
 interface TopHudProps {
+  activeSubjectId: string;
   onOpenVoice: () => void;
   onOpenSettings: () => void;
   onOpenDriveSync: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
+  activeSubjectId,
   onOpenVoice,
   onOpenSettings,
   onOpenDriveSync,
 }) => {
   const { state, toggleSound, driveSync } = useLearningStore();
   const lvl = getLevelInfo(state.profile.xp);
+  const notebookUrl = resolveNotebookUrl(state.profile.geminiLinks, activeSubjectId);
 
   const lastSyncTimeLabel = driveSync.lastSyncedAt
     ? new Date(driveSync.lastSyncedAt).toLocaleTimeString('de-CH', {
@@ -165,16 +171,24 @@ export const TopHud: React.FC<TopHudProps> = ({
         <div className="order-2 flex items-center gap-2 sm:order-3">
           <button
             onClick={onOpenVoice}
+            title="Gemini-Chat / Live & Notebook mit aktuellem Lernstand öffnen"
             className="group flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-gradient-to-r from-emerald-600/30 to-teal-600/20 px-3.5 py-2 text-xs font-semibold text-emerald-100 shadow-lg shadow-emerald-950/40 transition hover:border-emerald-300 hover:from-emerald-500/40 hover:to-teal-500/30"
           >
             <Headphones className="h-4 w-4 text-emerald-300 transition group-hover:scale-110" />
-            <span>Unterwegs-Coach</span>
-            {!state.profile.apiKey && (
-              <span className="hidden rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-200 md:inline">
-                Demo
-              </span>
-            )}
+            <span>Gemini-Coach</span>
           </button>
+
+          <a
+            href={notebookUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Passendes Gemini Notebook im neuen Tab öffnen"
+            className="flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-100 transition hover:border-sky-300 hover:bg-sky-500/25"
+          >
+            <BookOpen className="h-4 w-4 text-sky-300" />
+            <span className="hidden lg:inline">Notebook</span>
+            <ExternalLink className="h-3 w-3 text-sky-300/80" />
+          </a>
 
           <button
             onClick={toggleSound}
@@ -193,7 +207,7 @@ export const TopHud: React.FC<TopHudProps> = ({
 
           <button
             onClick={onOpenSettings}
-            aria-label="Einstellungen & API-Key"
+            aria-label="Setup, Gemini-Links & Fächer"
             className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/70 px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
           >
             <Settings className="h-4 w-4" />

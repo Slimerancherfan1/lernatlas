@@ -1,4 +1,18 @@
-import { BibleVerse, BookEntry, DailyQuest, LearningState, PendenzItem } from '../types/learning';
+import {
+  BibleVerse,
+  BookEntry,
+  DailyQuest,
+  GeminiLinksConfig,
+  LearningState,
+  PendenzItem,
+} from '../types/learning';
+
+export const DEFAULT_GEMINI_LINKS: GeminiLinksConfig = {
+  geminiChatUrl: 'https://gemini.google.com/app',
+  notebookUrl: 'https://notebooklm.google.com/',
+  subjectNotebookUrls: {},
+  driveFolderUrl: '',
+};
 
 export const STARTER_BIBLE_VERSES: BibleVerse[] = [
   {
@@ -320,12 +334,16 @@ export function createInitialLearningState(): LearningState {
       streakDays: 1,
       lastActiveDate: todayStr,
       soundEnabled: true,
-      apiKey: '',
+      geminiLinks: {
+        ...DEFAULT_GEMINI_LINKS,
+        subjectNotebookUrls: {},
+      },
       dailyQuests: quests,
       questsDate: date,
       customSubjects: [],
       customTopics: [],
       customCurveballs: [],
+      customBossQuestions: [],
       bossTrophies: [],
       activityLog: [
         {

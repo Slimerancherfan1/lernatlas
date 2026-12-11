@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
-  CheckCircle2,
   Cloud,
   CloudDownload,
   CloudOff,
@@ -9,43 +9,48 @@ import {
   Copy,
   Download,
   ExternalLink,
-  Eye,
-  EyeOff,
-  KeyRound,
+  FileText,
+  FolderOpen,
   Link2,
   Loader2,
   LogOut,
+  MessageSquare,
   PlusCircle,
   RefreshCw,
   RotateCcw,
-  Save,
   Sparkles,
   Upload,
   X,
 } from 'lucide-react';
+import {
+  buildGemSystemInstruction,
+  buildNewSubjectPrompt,
+  buildProgressSnapshotMarkdown,
+  copyTextToClipboard,
+  launchWithPrompt,
+  parseImportedSubjectModule,
+  resolveGeminiChatUrl,
+  resolveNotebookUrl,
+} from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
-import { generateModuleFromNotes, sanitizeApiKey, testGeminiConnection } from '../services/geminiService';
-
-function maskApiKey(key: string): string {
-  const clean = sanitizeApiKey(key);
-  if (clean.length <= 10) return '••••••••';
-  return `${clean.slice(0, 6)}••••${clean.slice(-4)}`;
-}
+import { downloadMarkdownFile } from '../utils/obsidian';
 
 interface SettingsModalProps {
-  initialTab?: 'api' | 'subject' | 'backup';
+  initialTab?: 'gemini' | 'subject' | 'backup';
   onClose: () => void;
   onSubjectCreated: (subjectId: string) => void;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
-  initialTab = 'api',
+  initialTab = 'gemini',
   onClose,
   onSubjectCreated,
 }) => {
   const {
     state,
-    setApiKey,
+    allTopics,
+    updateGeminiLinks,
+    setSubjectNotebookUrl,
     addCustomSubjectWithTopics,
     exportBackupJson,
     importBackupJson,
@@ -53,16 +58,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     driveSync,
   } = useLearningStore();
 
-  const [tab, setTab] = useState<'api' | 'subject' | 'backup'>(initialTab);
-  const [keyInput, setKeyInput] = useState(state.profile.apiKey);
-  const [showKey, setShowKey] = useState(false);
-  const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
-
-  useEffect(() => {
-    setKeyInput(state.profile.apiKey);
-  }, [state.profile.apiKey]);
+  const [tab, setTab] = useState<'gemini' | 'subject' | 'backup'>(initialTab);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const [clientIdInput, setClientIdInput] = useState(driveSync.clientId);
   const [clientIdSaved, setClientIdSaved] = useState(false);
@@ -73,131 +70,126 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [subjName, setSubjName] = useState('');
   const [subjSubtitle, setSubjSubtitle] = useState('');
   const [subjNotes, setSubjNotes] = useState('');
-  const [creatingSubj, setCreatingSubj] = useState(false);
+  const [subjJsonInput, setSubjJsonInput] = useState('');
+  const [subjError, setSubjError] = useState<string | null>(null);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSaveKeyOnly = () => {
-    const clean = sanitizeApiKey(keyInput);
-    if (!clean) {
-      setSavedNotice(null);
-      setTestResult({ ok: false, message: 'Bitte zuerst einen API-Key einfügen.' });
-      return;
-    }
-    setKeyInput(clean);
-    setApiKey(clean);
-    setTestResult(null);
-    setSavedNotice('API-Key dauerhaft gespeichert! Er bleibt nach jedem Neustart erhalten.');
+  const links = state.profile.geminiLinks;
+  const subjects = useMemo(
+    () => [
+      { id: 'ph-nms', name: 'Deutsch · Linguistik (PH NMS)' },
+      ...(state.profile.customSubjects ?? []).map((s) => ({ id: s.id, name: s.name })),
+    ],
+    [state.profile.customSubjects]
+  );
+
+  const flashCopied = (id: string) => {
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2200);
   };
 
-  const handleSaveAndTestKey = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const clean = sanitizeApiKey(keyInput);
-    if (!clean) {
-      setSavedNotice(null);
-      setTestResult({ ok: false, message: 'Bitte zuerst einen API-Key eingeben.' });
-      return;
-    }
-    setKeyInput(clean);
-    setApiKey(clean);
-    setSavedNotice('API-Key dauerhaft gespeichert!');
-    setTesting(true);
-    setTestResult(null);
-    try {
-      const res = await testGeminiConnection(clean);
-      if (res.ok) {
-        setTestResult(res);
-      } else {
-        setTestResult({
-          ok: false,
-          message: `${res.message} (Hinweis: Der Key wurde trotzdem lokal gespeichert.)`,
-        });
-      }
-    } finally {
-      setTesting(false);
-    }
+  const handleCopySnapshot = async () => {
+    await copyTextToClipboard(buildProgressSnapshotMarkdown(state, allTopics));
+    flashCopied('snapshot');
   };
 
-  const handleCreateSubject = async (e: React.FormEvent) => {
+  const handleDownloadSnapshot = () => {
+    const md = buildProgressSnapshotMarkdown(state, allTopics);
+    downloadMarkdownFile(`LernAtlas-Stand-${new Date().toISOString().slice(0, 10)}.md`, md);
+  };
+
+  const handleCopyGemInstruction = async () => {
+    const hasDoc = Boolean(driveSync.status === 'synced' && driveSync.syncStatusDoc);
+    await copyTextToClipboard(buildGemSystemInstruction(hasDoc));
+    flashCopied('gem');
+  };
+
+  const handleCreateSubjectManual = (e: React.FormEvent) => {
     e.preventDefault();
     if (!subjName.trim()) return;
-    setCreatingSubj(true);
+    setSubjError(null);
 
-    try {
-      if (state.profile.apiKey && subjNotes.trim()) {
-        const generated = await generateModuleFromNotes(
-          state.profile.apiKey,
-          subjName.trim(),
-          subjNotes.trim()
-        );
-        const newId = addCustomSubjectWithTopics(
-          {
-            name: subjName.trim(),
-            subtitle: subjSubtitle.trim() || 'Eigenes PH-Modul',
-            accentColor: '#34d399',
-            bigPicture: generated.bigPicture,
-          },
-          generated.topics
-        );
-        onSubjectCreated(newId);
-        onClose();
-        return;
-      }
-
-      // Offline starter structure when no API key or no notes pasted
-      const newId = addCustomSubjectWithTopics(
+    const newId = addCustomSubjectWithTopics(
+      {
+        name: subjName.trim(),
+        subtitle: subjSubtitle.trim() || 'Eigenes Modul',
+        accentColor: '#34d399',
+        bigPicture:
+          subjNotes.trim().slice(0, 320) ||
+          `Überblicks-Gerüst für ${subjName.trim()} — von aussen nach innen aufgebaut.`,
+      },
+      [
         {
-          name: subjName.trim(),
-          subtitle: subjSubtitle.trim() || 'Eigenes Modul',
-          accentColor: '#34d399',
+          number: 1,
+          title: `${subjName.trim()} – Überblick & Grundstruktur`,
+          subtitle: 'Startregion',
+          regionName: 'Basislager',
+          coords: { x: 420, y: 320 },
+          connections: [],
           bigPicture:
             subjNotes.trim().slice(0, 320) ||
-            `Überblicks-Gerüst für ${subjName.trim()} — von aussen nach innen aufgebaut.`,
+            `Hier sammelst du zuerst das grosse Ganze von ${subjName.trim()}, bevor du in Details einsteigst.`,
+          whyItMatters: 'Verbindet Fachwissen direkt mit deiner Unterrichtspraxis.',
+          boneStructure: [
+            {
+              id: `b-${Date.now()}`,
+              title: '1. Kernideen & Fragestellungen',
+              summary: 'Worum geht es in diesem Fach im Kern?',
+              curiosityHook: 'Welche Frage aus dem Schulalltag beantwortet dieses Gebiet?',
+              children: [],
+            },
+          ],
+          lernziele: ['Das grosse Ganze in eigenen Worten dem Teddybär erklären können'],
+          sourceFiles: ['Eigene Notizen'],
+          curveballs: [],
+          bossQuestions: [],
+          teddyPrompts: [
+            {
+              id: `tp-${Date.now()}`,
+              title: 'Überblick erklären',
+              scenario: `Erkläre dem Teddybär, warum ${subjName.trim()} aufgebaut ist, wie es ist.`,
+              keyConcepts: ['Kernidee', 'Praxisbezug'],
+            },
+          ],
+          primitives: [],
         },
-        [
-          {
-            number: 1,
-            title: `${subjName.trim()} – Überblick & Grundstruktur`,
-            subtitle: 'Startregion',
-            regionName: 'Basislager',
-            coords: { x: 420, y: 320 },
-            connections: [],
-            bigPicture:
-              subjNotes.trim().slice(0, 320) ||
-              `Hier sammelst du zuerst das grosse Ganze von ${subjName.trim()}, bevor du in Details einsteigst.`,
-            whyItMatters: 'Verbindet Fachwissen direkt mit deiner Unterrichtspraxis.',
-            boneStructure: [
-              {
-                id: `b-${Date.now()}`,
-                title: '1. Kernideen & Fragestellungen',
-                summary: 'Worum geht es in diesem Fach im Kern?',
-                curiosityHook: 'Welche Frage aus dem Schulalltag beantwortet dieses Gebiet?',
-                children: [],
-              },
-            ],
-            lernziele: ['Das grosse Ganze in eigenen Worten dem Teddybär erklären können'],
-            sourceFiles: ['Eigene Notizen'],
-            curveballs: [],
-            bossQuestions: [],
-            teddyPrompts: [
-              {
-                id: `tp-${Date.now()}`,
-                title: 'Überblick erklären',
-                scenario: `Erkläre dem Teddybär, warum ${subjName.trim()} aufgebaut ist, wie es ist.`,
-                keyConcepts: ['Kernidee', 'Praxisbezug'],
-              },
-            ],
-            primitives: [],
-          },
-        ]
+      ]
+    );
+    onSubjectCreated(newId);
+    onClose();
+  };
+
+  const handleLaunchSubjectPrompt = (target: 'notebook' | 'chat') => {
+    const name = subjName.trim() || 'Neues PH-Fach';
+    const prompt = buildNewSubjectPrompt(name, subjSubtitle.trim(), subjNotes);
+    const url =
+      target === 'notebook' ? resolveNotebookUrl(links) : resolveGeminiChatUrl(links);
+    void launchWithPrompt(prompt, url);
+    flashCopied(`subj-${target}`);
+  };
+
+  const handleImportSubjectJson = () => {
+    setSubjError(null);
+    const name = subjName.trim() || 'Neues Fach';
+    const parsed = parseImportedSubjectModule(subjJsonInput, name);
+    if (!parsed) {
+      setSubjError(
+        'Konnte das Weltkarten-JSON nicht lesen. Kopiere einfach den kompletten JSON-Block aus Gemini / Notebook hier hinein.'
       );
-      onSubjectCreated(newId);
-      onClose();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Konnte Fach nicht anlegen');
-    } finally {
-      setCreatingSubj(false);
+      return;
     }
+    const newId = addCustomSubjectWithTopics(
+      {
+        name,
+        subtitle: subjSubtitle.trim() || 'Aus Gemini / Notebook importiert',
+        accentColor: '#34d399',
+        bigPicture: parsed.bigPicture,
+      },
+      parsed.topics
+    );
+    onSubjectCreated(newId);
+    onClose();
   };
 
   const handleDownloadBackup = () => {
@@ -230,7 +222,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
           <h2 className="font-display text-xl font-bold text-amber-100">
-            Setup, Gemini-KI & Fächer
+            Setup, Gemini-Links & Fächer
           </h2>
           <button
             onClick={onClose}
@@ -243,12 +235,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Tabs */}
         <div className="flex gap-2 border-b border-slate-800 bg-[#0d1321] px-6 py-2.5">
           <button
-            onClick={() => setTab('api')}
+            onClick={() => setTab('gemini')}
             className={`rounded-lg px-3 py-1.5 text-xs font-bold ${
-              tab === 'api' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
+              tab === 'gemini' ? 'bg-amber-400 text-slate-950' : 'text-slate-300 hover:bg-slate-800'
             }`}
           >
-            Gemini API-Key
+            Gemini & Notebook
           </button>
           <button
             onClick={() => setTab('subject')}
@@ -269,201 +261,290 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="overflow-y-auto p-6">
-          {tab === 'api' && (
-            <div className="space-y-4">
-              {state.profile.apiKey && (
-                <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs font-medium text-emerald-200">
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
-                  <span>
-                    API-Key ist dauerhaft gespeichert ({maskApiKey(state.profile.apiKey)}) – du musst ihn nicht erneut einfügen.
-                  </span>
-                </div>
-              )}
-
-              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4 text-xs leading-relaxed text-slate-200">
-                <div className="mb-1.5 font-bold text-emerald-300">
-                  So bekommst du in 60 Sekunden einen kostenlosen Gemini API-Key:
-                </div>
-                <ol className="list-decimal space-y-1 pl-4">
-                  <li>
-                    Öffne{' '}
-                    <a
-                      href="https://aistudio.google.com/apikey"
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 font-semibold text-amber-300 underline"
-                    >
-                      Google AI Studio (aistudio.google.com/apikey)
-                      <ExternalLink className="h-3 w-3" />
-                    </a>{' '}
-                    und melde dich mit deinem Google-Konto an.
-                  </li>
-                  <li>
-                    Klicke auf <strong>„API-Schlüssel erstellen“</strong> (Create API key).
-                  </li>
-                  <li>
-                    Kopiere den Key (
-                    <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-amber-200">
-                      AIza...
-                    </code>
-                    ) und füge ihn hier unten ein – er wird lokal in deinem Browser (und optional in
-                    deinem Google Drive Sync) dauerhaft gespeichert.
-                  </li>
-                </ol>
-              </div>
-
-              <form onSubmit={handleSaveAndTestKey} className="space-y-4">
+          {tab === 'gemini' && (
+            <div className="space-y-5">
+              {/* Links Configuration */}
+              <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/15 p-4">
                 <div>
-                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                    <KeyRound className="h-3.5 w-3.5 text-amber-300" />
-                    <span>Dein Gemini API-Key</span>
-                  </label>
-                  <div className="relative mt-1.5">
+                  <div className="flex items-center gap-2 text-sm font-bold text-emerald-200">
+                    <MessageSquare className="h-4 w-4 text-emerald-400" />
+                    <span>Gemini-Chat / eigenes Gem</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-300">
+                    Hinterlege hier den Standard-Gemini-Chat oder direkt den Link zu deinem eigenen
+                    Lern-Gem (z. B. <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-amber-200">https://gemini.google.com/gem/...</code>).
+                  </p>
+                  <div className="mt-2 flex gap-2">
                     <input
-                      type={showKey ? 'text' : 'password'}
-                      value={keyInput}
-                      autoComplete="off"
-                      autoCorrect="off"
-                      autoCapitalize="off"
-                      spellCheck={false}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setKeyInput(val);
-                        if (val !== state.profile.apiKey) {
-                          setSavedNotice(null);
-                        }
-                      }}
-                      onPaste={(e) => {
-                        const pasted = e.clipboardData?.getData('text') ?? '';
-                        const cleaned = sanitizeApiKey(pasted);
-                        if (cleaned.startsWith('AIza') && cleaned.length >= 25) {
-                          e.preventDefault();
-                          setKeyInput(cleaned);
-                          setApiKey(cleaned);
-                          setTestResult(null);
-                          setSavedNotice('API-Key automatisch erkannt & dauerhaft gespeichert!');
-                        }
-                      }}
-                      placeholder="AIzaSy..."
-                      className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pr-10 pl-3.5 font-mono-code text-sm text-white focus:border-amber-400 focus:outline-none"
+                      type="url"
+                      value={links.geminiChatUrl}
+                      onChange={(e) => updateGeminiLinks({ geminiChatUrl: e.target.value })}
+                      placeholder="https://gemini.google.com/app"
+                      className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-code text-xs text-white focus:border-emerald-400 focus:outline-none"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowKey((prev) => !prev)}
-                      aria-label={showKey ? 'API-Key verbergen' : 'API-Key anzeigen'}
-                      title={showKey ? 'API-Key verbergen' : 'API-Key anzeigen'}
-                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    <a
+                      href={resolveGeminiChatUrl(links)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
                     >
-                      {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                      <span>Testen</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-bold text-sky-200">
+                    <BookOpen className="h-4 w-4 text-sky-400" />
+                    <span>Standard Gemini Notebook (NotebookLM)</span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-300">
+                    Dein Haupt-Notebook für Skripte, Quizzes, Curveballs & Audio-Podcasts.
+                  </p>
+                  <div className="mt-2 flex gap-2">
+                    <input
+                      type="url"
+                      value={links.notebookUrl}
+                      onChange={(e) => updateGeminiLinks({ notebookUrl: e.target.value })}
+                      placeholder="https://notebooklm.google.com/..."
+                      className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-code text-xs text-white focus:border-sky-400 focus:outline-none"
+                    />
+                    <a
+                      href={resolveNotebookUrl(links)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                    >
+                      <span>Öffnen</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                </div>
+
+                {/* Per-subject Notebook URLs */}
+                <div className="space-y-2 border-t border-slate-800 pt-3">
+                  <div className="text-xs font-bold text-slate-200">
+                    Eigener Notebook-Link pro Fach (optional)
+                  </div>
+                  {subjects.map((subj) => (
+                    <div key={subj.id} className="flex flex-col gap-1 sm:flex-row sm:items-center">
+                      <span className="w-48 shrink-0 truncate text-xs text-slate-300">
+                        {subj.name}
+                      </span>
+                      <input
+                        type="url"
+                        value={links.subjectNotebookUrls?.[subj.id] ?? ''}
+                        onChange={(e) => setSubjectNotebookUrl(subj.id, e.target.value)}
+                        placeholder="Falls leer, wird Standard-Notebook genutzt"
+                        className="flex-1 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 font-mono-code text-[11px] text-white"
+                      />
+                    </div>
+                  ))}
+                </div>
+
+                {/* Optional Drive Folder URL */}
+                <div className="border-t border-slate-800 pt-3">
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                    <FolderOpen className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Google Drive Lernordner-Link (optional)</span>
+                  </label>
+                  <div className="mt-1.5 flex gap-2">
+                    <input
+                      type="url"
+                      value={links.driveFolderUrl}
+                      onChange={(e) => updateGeminiLinks({ driveFolderUrl: e.target.value })}
+                      placeholder="https://drive.google.com/drive/folders/..."
+                      className="flex-1 rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 font-mono-code text-xs text-white"
+                    />
+                    {links.driveFolderUrl.trim() && (
+                      <a
+                        href={links.driveFolderUrl.trim()}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200"
+                      >
+                        <span>Ordner</span>
+                        <ExternalLink className="h-3.5 w-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Lernstand-Brücke Card */}
+              <div className="space-y-3 rounded-2xl border border-amber-400/30 bg-[#0d1526] p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-bold text-amber-200">
+                    <FileText className="h-4 w-4 text-amber-400" />
+                    <span>Lernstand-Brücke für Gemini & Notebook</span>
+                  </div>
+                  {driveSync.statusDocUrl && (
+                    <a
+                      href={driveSync.statusDocUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-sky-400 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-300"
+                    >
+                      <span>Live Google Doc öffnen</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+
+                <p className="text-xs leading-relaxed text-slate-300">
+                  Damit Gemini immer genau weiss, wie weit du bist: Hänge das automatisch synchronisierte
+                  Google Doc <strong className="text-white">„LernAtlas – Aktueller Lernstand“</strong> einmal
+                  als Quelle in dein Gemini Notebook (oder kopiere den aktuellen Stand jederzeit per Klick).
+                </p>
+
+                <div className="flex flex-wrap gap-2">
                   <button
-                    type="submit"
-                    disabled={testing}
-                    className="flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
+                    type="button"
+                    onClick={handleCopySnapshot}
+                    className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
                   >
-                    {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                    <span>Speichern & Verbindung testen</span>
+                    {copiedId === 'snapshot' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>
+                      {copiedId === 'snapshot'
+                        ? 'Aktueller Stand kopiert!'
+                        : 'Lernstand als Markdown kopieren'}
+                    </span>
                   </button>
 
                   <button
                     type="button"
-                    onClick={handleSaveKeyOnly}
-                    disabled={testing}
-                    className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                    onClick={handleDownloadSnapshot}
+                    className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-200 hover:border-amber-400/50"
                   >
-                    <Save className="h-4 w-4" />
-                    <span>Nur speichern</span>
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Als .md herunterladen</span>
                   </button>
-
-                  {(keyInput || state.profile.apiKey) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setKeyInput('');
-                        setApiKey('');
-                        setTestResult(null);
-                        setSavedNotice(null);
-                      }}
-                      className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-400 hover:text-white"
-                    >
-                      Key entfernen
-                    </button>
-                  )}
                 </div>
-              </form>
 
-              {savedNotice && (
-                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs text-emerald-200">
-                  {savedNotice}
-                </div>
-              )}
-
-              {testResult && (
-                <div
-                  className={`rounded-xl border p-3 text-xs ${
-                    testResult.ok
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200'
-                      : 'border-rose-500/40 bg-rose-500/15 text-rose-200'
-                  }`}
-                >
-                  {testResult.message}
-                </div>
-              )}
+                <details className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs text-slate-300">
+                  <summary className="cursor-pointer font-semibold text-emerald-300">
+                    Eigenes Gemini-Gem „LernAtlas-Coach“ einrichten (Anweisung kopieren)
+                  </summary>
+                  <p className="mt-2 text-[11px] leading-relaxed text-slate-300">
+                    Erstelle in Gemini ein eigenes Gem, füge diese System-Anweisung ein (und verknüpfe
+                    optional dein Google Doc / deinen Lernordner) — danach kopierst du den Link oben in
+                    „Gemini-Chat / eigenes Gem“.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleCopyGemInstruction}
+                    className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    {copiedId === 'gem' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    <span>{copiedId === 'gem' ? 'Gem-Anweisung kopiert!' : 'Gem-Anweisung in 1 Klick kopieren'}</span>
+                  </button>
+                </details>
+              </div>
             </div>
           )}
 
           {tab === 'subject' && (
-            <form onSubmit={handleCreateSubject} className="space-y-4">
-              <p className="text-xs text-slate-300">
-                Lege weitere Studienfächer an (z.B. <strong>Mathematik</strong> oder{' '}
-                <strong>Psychologie & Didaktik</strong>). Wenn du Notizen oder Lernziele einfügst
-                und ein Gemini-Key aktiv ist, baut dir Gemini automatisch eine Bone Structure mit
-                Curveballs!
-              </p>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <input
-                  value={subjName}
-                  onChange={(e) => setSubjName(e.target.value)}
-                  placeholder="Fachname (z.B. Mathematik)"
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            <div className="space-y-5">
+              <form onSubmit={handleCreateSubjectManual} className="space-y-4">
+                <p className="text-xs text-slate-300">
+                  Lege weitere Studienfächer an (z. B. <strong>Mathematik</strong> oder{' '}
+                  <strong>Psychologie & Didaktik</strong>) — entweder sofort als leeres Gerüst oder über
+                  dein Gemini Notebook direkt aus deinen Modul-Skripten.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <input
+                    value={subjName}
+                    onChange={(e) => setSubjName(e.target.value)}
+                    placeholder="Fachname (z.B. Mathematik)"
+                    className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                  <input
+                    value={subjSubtitle}
+                    onChange={(e) => setSubjSubtitle(e.target.value)}
+                    placeholder="Untertitel (z.B. PH NMS · Arithmetik & Didaktik)"
+                    className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+                  />
+                </div>
+                <textarea
+                  value={subjNotes}
+                  onChange={(e) => setSubjNotes(e.target.value)}
+                  rows={4}
+                  placeholder="Optional: Themenliste, Modul-Infos oder Obsidian-Notizen einfügen..."
+                  className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs text-white"
                 />
-                <input
-                  value={subjSubtitle}
-                  onChange={(e) => setSubjSubtitle(e.target.value)}
-                  placeholder="Untertitel (z.B. PH NMS · Arithmetik & Didaktik)"
-                  className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
-                />
-              </div>
-              <textarea
-                value={subjNotes}
-                onChange={(e) => setSubjNotes(e.target.value)}
-                rows={5}
-                placeholder="Optional: Füge hier Themenliste, Modul-Infos oder Obsidian-Notizen ein..."
-                className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 text-xs text-white"
-              />
-              <button
-                type="submit"
-                disabled={!subjName.trim() || creatingSubj}
-                className="flex items-center gap-2 rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
-              >
-                {creatingSubj ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : state.profile.apiKey && subjNotes.trim() ? (
-                  <Sparkles className="h-4 w-4" />
-                ) : (
+                <button
+                  type="submit"
+                  disabled={!subjName.trim()}
+                  className="flex items-center gap-2 rounded-xl bg-emerald-400 px-5 py-2.5 text-xs font-bold text-slate-950 hover:bg-emerald-300 disabled:opacity-50"
+                >
                   <PlusCircle className="h-4 w-4" />
-                )}
-                <span>
-                  {state.profile.apiKey && subjNotes.trim()
-                    ? 'Mit Gemini als Weltkarte generieren'
-                    : 'Neues Fach anlegen'}
-                </span>
-              </button>
-            </form>
+                  <span>Neues Fach sofort als Basis-Karte anlegen</span>
+                </button>
+              </form>
+
+              {/* Gemini / Notebook Import Bridge */}
+              <div className="space-y-3 rounded-2xl border border-sky-500/30 bg-[#0d1526] p-4">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-300">
+                  <Sparkles className="h-4 w-4" />
+                  <span>Mit Gemini / Notebook aus Skripten generieren & importieren</span>
+                </div>
+                <p className="text-xs text-slate-300">
+                  1. Fachname oben eintragen · 2. Prompt ins Notebook (oder Chat) kopieren · 3. Das
+                  erzeugte JSON hier einfügen:
+                </p>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchSubjectPrompt('notebook')}
+                    className="flex items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-sky-300"
+                  >
+                    {copiedId === 'subj-notebook' ? <Check className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
+                    <span>
+                      {copiedId === 'subj-notebook'
+                        ? 'Prompt kopiert!'
+                        : 'Prompt kopieren & Notebook öffnen'}
+                    </span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchSubjectPrompt('chat')}
+                    className="flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    {copiedId === 'subj-chat' ? <Check className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
+                    <span>
+                      {copiedId === 'subj-chat'
+                        ? 'Prompt kopiert!'
+                        : 'Prompt kopieren & Gemini Chat öffnen'}
+                    </span>
+                    <ExternalLink className="h-3 w-3" />
+                  </button>
+                </div>
+
+                <textarea
+                  value={subjJsonInput}
+                  onChange={(e) => setSubjJsonInput(e.target.value)}
+                  rows={4}
+                  placeholder='Füge hier das Weltkarten-JSON aus Gemini / Notebook ein...'
+                  className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono-code text-xs text-white placeholder:text-slate-500"
+                />
+
+                {subjError && <div className="text-xs text-rose-300">{subjError}</div>}
+
+                <button
+                  type="button"
+                  disabled={!subjJsonInput.trim()}
+                  onClick={handleImportSubjectJson}
+                  className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-45"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  <span>Weltkarte aus JSON importieren</span>
+                </button>
+              </div>
+            </div>
           )}
 
           {tab === 'backup' && (
@@ -477,11 +558,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span>Google Drive Auto-Sync (PC & Handy)</span>
                     </div>
                     <p className="mt-1 text-xs text-slate-400">
-                      Speichert deinen gesamten Stand automatisch in deiner Datei{' '}
+                      Speichert deinen gesamten Stand automatisch in{' '}
                       <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-sky-200">
                         lernatlas-sync.json
                       </code>{' '}
-                      auf Google Drive (inkl. Pendenzen, XP, Mindmaps, Bibelverse & Bücher).
+                      sowie optional als lesbares Google Doc für Gemini & Notebook.
                     </p>
                   </div>
                 </div>
@@ -570,18 +651,48 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* API Key Sync Toggle */}
-                <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-300">
-                  <input
-                    type="checkbox"
-                    checked={driveSync.syncApiKey}
-                    onChange={(e) => driveSync.setSyncApiKey(e.target.checked)}
-                    className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-400 focus:ring-sky-400"
-                  />
-                  <span>
-                    Gemini API-Key auch über mein Google Drive synchronisieren (PC ↔ Handy)
-                  </span>
-                </label>
+                {/* Live Status Google Doc Toggle */}
+                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                  <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={driveSync.syncStatusDoc}
+                      onChange={(e) => driveSync.setSyncStatusDoc(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-400 focus:ring-sky-400"
+                    />
+                    <span>
+                      Lernstand-Google-Doc (<strong>„LernAtlas – Aktueller Lernstand“</strong>) automatisch
+                      auf Drive aktuell halten (für Gemini & Notebook)
+                    </span>
+                  </label>
+
+                  {(driveSync.statusDocUrl || driveSync.status === 'synced') && (
+                    <div className="flex flex-wrap items-center gap-2 pl-6">
+                      {driveSync.statusDocUrl && (
+                        <a
+                          href={driveSync.statusDocUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                        >
+                          <FileText className="h-3 w-3" />
+                          <span>Google Doc öffnen</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {driveSync.status === 'synced' && (
+                        <button
+                          type="button"
+                          onClick={() => void driveSync.syncStatusDocNow()}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-400/50"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          <span>Lernstand-Doc jetzt aktualisieren</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
 
                 {/* Primary Drive Actions */}
                 <div className="flex flex-wrap items-center gap-2">
@@ -727,7 +838,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-amber-200">
                         http://localhost:5173
                       </code>{' '}
-                      als auch deine GitHub-Pages-Origin (z.B.{' '}
+                      als auch deine GitHub-Pages-Origin (z. B.{' '}
                       <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-amber-200">
                         https://DEIN-NAME.github.io
                       </code>

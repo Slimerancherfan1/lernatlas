@@ -14,7 +14,7 @@ import { TopHud } from './components/TopHud';
 import { TopicExplorer } from './components/TopicExplorer';
 import { VoiceCoachModal } from './components/VoiceCoachModal';
 import { WorldMap } from './components/WorldMap';
-import { LiveFocusMode } from './services/geminiLiveService';
+import { BridgeFocusMode } from './services/geminiBridge';
 import { LearningProvider, useLearningStore } from './store/useLearningStore';
 import { ActiveView } from './types/learning';
 import { GuideStep } from './utils/companionGuide';
@@ -28,9 +28,9 @@ const CockpitShell: React.FC = () => {
   const [selectedVerseId, setSelectedVerseId] = useState<string | undefined>(undefined);
   const [selectedBookId, setSelectedBookId] = useState<string | undefined>(undefined);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const [voiceFocus, setVoiceFocus] = useState<LiveFocusMode>('auto');
+  const [voiceFocus, setVoiceFocus] = useState<BridgeFocusMode>('auto');
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState<'api' | 'subject' | 'backup'>('api');
+  const [settingsTab, setSettingsTab] = useState<'gemini' | 'subject' | 'backup'>('gemini');
 
   const selectedTopic =
     allTopics.find((t) => t.id === selectedTopicId) ??
@@ -42,7 +42,7 @@ const CockpitShell: React.FC = () => {
     setActiveView(view);
   };
 
-  const openVoiceWithFocus = (focus: LiveFocusMode) => {
+  const openVoiceWithFocus = (focus: BridgeFocusMode) => {
     setVoiceFocus(focus);
     setVoiceOpen(true);
   };
@@ -68,9 +68,10 @@ const CockpitShell: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#0b111e] text-slate-100">
       <TopHud
+        activeSubjectId={activeSubjectId}
         onOpenVoice={() => openVoiceWithFocus('auto')}
         onOpenSettings={() => {
-          setSettingsTab('api');
+          setSettingsTab('gemini');
           setSettingsOpen(true);
         }}
         onOpenDriveSync={() => {
@@ -139,7 +140,7 @@ const CockpitShell: React.FC = () => {
           <TeddyCoach
             initialTopicId={selectedTopicId}
             onOpenSettings={() => {
-              setSettingsTab('api');
+              setSettingsTab('gemini');
               setSettingsOpen(true);
             }}
           />
@@ -149,7 +150,7 @@ const CockpitShell: React.FC = () => {
           <CurveballArena
             initialTopicId={selectedTopicId}
             onOpenSettings={() => {
-              setSettingsTab('api');
+              setSettingsTab('gemini');
               setSettingsOpen(true);
             }}
           />
@@ -159,7 +160,7 @@ const CockpitShell: React.FC = () => {
           <BossFight
             initialTopicId={selectedTopicId}
             onOpenSettings={() => {
-              setSettingsTab('api');
+              setSettingsTab('gemini');
               setSettingsOpen(true);
             }}
           />
@@ -215,9 +216,14 @@ const CockpitShell: React.FC = () => {
       {voiceOpen && (
         <VoiceCoachModal
           initialFocus={voiceFocus}
+          activeSubjectId={activeSubjectId}
           onClose={() => setVoiceOpen(false)}
           onOpenSettings={() => {
-            setSettingsTab('api');
+            setSettingsTab('gemini');
+            setSettingsOpen(true);
+          }}
+          onOpenDriveSync={() => {
+            setSettingsTab('backup');
             setSettingsOpen(true);
           }}
         />

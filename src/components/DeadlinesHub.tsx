@@ -18,7 +18,6 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
-import { parsePendenzWithGemini } from '../services/geminiService';
 import { useLearningStore } from '../store/useLearningStore';
 import { ActiveView, PendenzCategory, PendenzItem } from '../types/learning';
 import {
@@ -189,19 +188,14 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
     setShowForm(true);
   };
 
-  const handleSmartParse = async (spoken: string, autoSave = false) => {
+  const handleSmartParse = (spoken: string, autoSave = false) => {
     const clean = spoken.trim();
     if (!clean) return;
     setIsParsing(true);
     setDictationMsg(null);
 
     try {
-      const todayIso = toLocalDateKey();
-      const geminiResult = state.profile.apiKey
-        ? await parsePendenzWithGemini(state.profile.apiKey, clean, subjects, todayIso)
-        : null;
-
-      const parsed = geminiResult ?? parseSpokenPendenzLocal(clean, subjectId);
+      const parsed = parseSpokenPendenzLocal(clean, subjectId);
 
       if (autoSave) {
         addPendenz({
@@ -213,12 +207,6 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
           estimatedMinutes: parsed.estimatedMinutes,
           subjectId: parsed.subjectId ?? subjectId,
           notes: parsed.notes,
-          subtasks:
-            geminiResult?.subtasks?.map((s, idx) => ({
-              id: `sub-${Date.now()}-${idx}`,
-              label: s,
-              done: false,
-            })) ?? undefined,
         });
         setQuickInput('');
         setDictationMsg(`Direkt gespeichert: "${parsed.title}" (${parsed.dueDate})`);
@@ -232,7 +220,7 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
         setEstimatedMinutes(parsed.estimatedMinutes);
         setSubjectId(parsed.subjectId ?? subjectId);
         setNotes(parsed.notes ?? '');
-        setSubtaskDrafts(geminiResult?.subtasks ?? []);
+        setSubtaskDrafts([]);
         setShowForm(true);
         setQuickInput('');
         setDictationMsg('Erkannt! Kurz prüfen und speichern.');
@@ -335,7 +323,7 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
               className="flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/25"
             >
               <Headphones className="h-4 w-4 text-emerald-300" />
-              <span>Im Audio-Coach besprechen</span>
+              <span>Mit Gemini besprechen</span>
             </button>
             <button
               onClick={() => {

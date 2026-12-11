@@ -1,15 +1,29 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
+  Check,
   CheckCircle2,
-  Loader2,
+  ExternalLink,
+  Headphones,
   Mic,
   MicOff,
   Send,
+  Settings,
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import {
+  buildTeddyPrompt,
+  launchWithPrompt,
+  resolveGeminiChatUrl,
+  resolveNotebookUrl,
+} from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
-import { teddyRespond, TeddyTurn } from '../services/geminiService';
+
+interface TeddyTurn {
+  role: 'user' | 'teddy';
+  text: string;
+}
 
 interface TeddyCoachProps {
   initialTopicId?: string;
@@ -43,10 +57,8 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
     },
   ]);
   const [inputText, setInputText] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [masteryEstimate, setMasteryEstimate] = useState<number | null>(null);
-  const [covered, setCovered] = useState<string[]>([]);
   const [offlineChecked, setOfflineChecked] = useState<string[]>([]);
+  const [copiedTarget, setCopiedTarget] = useState<'chat' | 'notebook' | null>(null);
   const [isListening, setIsListening] = useState(false);
   const recRef = useRef<{ stop: () => void } | null>(null);
 
@@ -62,8 +74,6 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
         }`,
       },
     ]);
-    setMasteryEstimate(null);
-    setCovered([]);
     setOfflineChecked([]);
   };
 
@@ -114,63 +124,59 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
     rec.start();
   };
 
-  const handleSend = async (e: React.FormEvent) => {
+  const handleLaunchLiveTeddy = (target: 'chat' | 'notebook') => {
+    const userDraft =
+      inputText.trim() ||
+      history
+        .filter((h) => h.role === 'user')
+        .map((h) => h.text)
+        .join('\n');
+    const prompt = buildTeddyPrompt(
+      state,
+      topic,
+      promptObj.title,
+      promptObj.keyConcepts,
+      userDraft
+    );
+    const url =
+      target === 'chat'
+        ? resolveGeminiChatUrl(state.profile.geminiLinks)
+        : resolveNotebookUrl(state.profile.geminiLinks, topic.subjectId);
+    void launchWithPrompt(prompt, url);
+    setCopiedTarget(target);
+    window.setTimeout(() => setCopiedTarget((prev) => (prev === target ? null : prev)), 2200);
+  };
+
+  const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     const explanation = inputText.trim();
-    if (!explanation || loading) return;
+    if (!explanation) return;
 
     const nextHistory: TeddyTurn[] = [...history, { role: 'user', text: explanation }];
     setHistory(nextHistory);
     setInputText('');
 
-    if (!state.profile.apiKey) {
-      // Smart offline Feynman self-check response
-      const lowered = explanation.toLowerCase();
-      const matched = promptObj.keyConcepts.filter((k) =>
-        k
-          .toLowerCase()
-          .split(/[\s,/()]+/)
-          .some((w) => w.length > 3 && lowered.includes(w))
-      );
-      const merged = Array.from(new Set([...offlineChecked, ...matched]));
-      setOfflineChecked(merged);
-      const reply =
-        merged.length >= Math.ceil(promptObj.keyConcepts.length / 2)
-          ? `Super erklärt! Ich habe schon Kernpunkte wie ${merged.join(', ')} wiedererkannt. Prüfe in der Checkliste, ob noch ein Aspekt fehlt — oder gib für echtes KI-Feedback deinen kostenlosen Gemini API-Key ein.`
-          : `Spannender Start! Kannst du mir noch an einem konkreten Beispiel erklären, wie die Konzepte (${promptObj.keyConcepts.slice(0, 2).join(' & ')}) im Alltag oder Schulzimmer zusammenspielen?`;
-      setHistory([...nextHistory, { role: 'teddy', text: reply }]);
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const res = await teddyRespond(
-        state.profile.apiKey,
-        topic,
-        promptObj.title,
-        promptObj.keyConcepts,
-        nextHistory,
-        explanation
-      );
-      setHistory([...nextHistory, { role: 'teddy', text: res.reply }]);
-      setMasteryEstimate(res.masteryScore);
-      setCovered(res.coveredConcepts);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      setHistory([
-        ...nextHistory,
-        {
-          role: 'teddy',
-          text: `Upsi, meine Gemini-Verbindung hat kurz gestockt (${msg}). Prüfe deinen API-Key in Setup & Fächer!`,
-        },
-      ]);
-    } finally {
-      setLoading(false);
-    }
+    const lowered = explanation.toLowerCase();
+    const matched = promptObj.keyConcepts.filter((k) =>
+      k
+        .toLowerCase()
+        .split(/[\s,/()]+/)
+        .some((w) => w.length > 3 && lowered.includes(w))
+    );
+    const merged = Array.from(new Set([...offlineChecked, ...matched]));
+    setOfflineChecked(merged);
+    const missing = promptObj.keyConcepts.filter((k) => !merged.includes(k));
+    const reply =
+      merged.length >= Math.ceil(promptObj.keyConcepts.length / 2)
+        ? `Stark erklärt! Kernpunkte wie ${merged.join(', ')} sind schon drin.${
+            missing.length > 0 ? ` Wie passt jetzt noch „${missing[0]}“ da hinein?` : ' Klicke links auf Abschliessen oder starte oben den Live-Teddy in Gemini!'
+          }`
+        : `Spannender Start! Kannst du mir noch an einem konkreten Beispiel erklären, wie „${promptObj.keyConcepts.slice(0, 2).join(' & ')}“ im Alltag oder Schulzimmer zusammenspielen?`;
+    setHistory([...nextHistory, { role: 'teddy', text: reply }]);
   };
 
   const handleCompleteSession = () => {
-    const score = masteryEstimate ?? Math.round((offlineChecked.length / Math.max(1, promptObj.keyConcepts.length)) * 100);
+    const score = Math.round((offlineChecked.length / Math.max(1, promptObj.keyConcepts.length)) * 100);
     const quality: 1 | 2 | 3 | 4 | 5 = score >= 80 ? 5 : score >= 55 ? 4 : 3;
     recordTopicReview(topic.id, quality, `Teddybär-Session: ${topic.title}`, 'teddy');
   };
@@ -229,17 +235,13 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
               <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
                 Kernkonzepte im Blick
               </span>
-              {masteryEstimate !== null && (
-                <span className="font-mono-code text-xs font-bold text-emerald-300">
-                  KI-Check: {masteryEstimate}%
-                </span>
-              )}
+              <span className="font-mono-code text-xs font-bold text-emerald-300">
+                {offlineChecked.length}/{promptObj.keyConcepts.length}
+              </span>
             </div>
             <div className="space-y-2">
               {promptObj.keyConcepts.map((kc) => {
-                const isHit =
-                  covered.some((c) => c.toLowerCase().includes(kc.toLowerCase().slice(0, 6))) ||
-                  offlineChecked.includes(kc);
+                const isHit = offlineChecked.includes(kc);
                 return (
                   <button
                     key={kc}
@@ -272,21 +274,53 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
           </div>
         </div>
 
-        {/* Right 2 Columns: Dialogue */}
-        <div className="flex h-[600px] flex-col rounded-2xl border border-slate-800 bg-[#111829] shadow-xl lg:col-span-2">
-          {!state.profile.apiKey && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-              <span>
-                Offline-Checklisten-Modus aktiv. Mit einem kostenlosen Gemini API-Key stellt dir der Teddy live sokratische Nachfragen!
-              </span>
+        {/* Right 2 Columns: Dialogue + Live Gemini Bridge */}
+        <div className="flex h-[620px] flex-col rounded-2xl border border-slate-800 bg-[#111829] shadow-xl lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-500/20 bg-emerald-950/25 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-emerald-200">
+              <Headphones className="h-4 w-4 text-emerald-300" />
+              <span>Live-Teddy in Gemini (ohne API-Limit)</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
-                onClick={onOpenSettings}
-                className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-bold text-slate-950"
+                type="button"
+                onClick={() => handleLaunchLiveTeddy('chat')}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-300"
               >
-                API-Key einfügen
+                {copiedTarget === 'chat' ? (
+                  <Check className="h-3 w-3" />
+                ) : (
+                  <Headphones className="h-3 w-3" />
+                )}
+                <span>
+                  {copiedTarget === 'chat'
+                    ? 'Prompt kopiert!'
+                    : 'Prompt kopieren & Gemini-Chat/Live öffnen'}
+                </span>
+                <ExternalLink className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleLaunchLiveTeddy('notebook')}
+                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+              >
+                {copiedTarget === 'notebook' ? (
+                  <Check className="h-3 w-3 text-emerald-300" />
+                ) : (
+                  <BookOpen className="h-3 w-3" />
+                )}
+                <span>{copiedTarget === 'notebook' ? 'Kopiert!' : 'Im Gemini Notebook erklären'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                title="Gemini-Links anpassen"
+                className="rounded-lg border border-slate-700 bg-slate-900 p-1 text-slate-400 hover:text-amber-300"
+              >
+                <Settings className="h-3.5 w-3.5" />
               </button>
             </div>
-          )}
+          </div>
 
           <div className="flex-1 space-y-3 overflow-y-auto p-4 sm:p-5">
             {history.map((turn, idx) => (
@@ -317,12 +351,6 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
                 </div>
               </div>
             ))}
-            {loading && (
-              <div className="flex items-center gap-2 text-xs text-amber-300">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Teddy denkt über deine Erklärung nach...</span>
-              </div>
-            )}
           </div>
 
           <form
@@ -358,7 +386,7 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
 
             <button
               type="submit"
-              disabled={!inputText.trim() || loading}
+              disabled={!inputText.trim()}
               className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-3 text-xs font-bold text-slate-950 transition hover:bg-amber-300 disabled:opacity-40"
             >
               <Sparkles className="h-4 w-4" />

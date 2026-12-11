@@ -1,19 +1,27 @@
 import React, { useMemo, useState } from 'react';
 import {
+  BookOpen,
+  Check,
   CheckCircle2,
+  ExternalLink,
   Eye,
   HelpCircle,
-  Loader2,
+  MessageSquare,
   Plus,
+  Settings,
   Sparkles,
+  Upload,
   Zap,
 } from 'lucide-react';
-import { useLearningStore } from '../store/useLearningStore';
 import {
-  CurveballEvalResult,
-  evaluateCurveballAnswer,
-  generateCurveball,
-} from '../services/geminiService';
+  buildCurveballEvaluatePrompt,
+  buildCurveballGeneratePrompt,
+  launchWithPrompt,
+  parseImportedCurveballs,
+  resolveGeminiChatUrl,
+  resolveNotebookUrl,
+} from '../services/geminiBridge';
+import { useLearningStore } from '../store/useLearningStore';
 
 interface CurveballArenaProps {
   initialTopicId?: string;
@@ -24,15 +32,23 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
   initialTopicId,
   onOpenSettings,
 }) => {
-  const { state, allTopics, addCustomCurveball, recordTopicReview } = useLearningStore();
+  const {
+    state,
+    allTopics,
+    addCustomCurveball,
+    addCustomCurveballsBatch,
+    recordTopicReview,
+  } = useLearningStore();
   const [filterTopicId, setFilterTopicId] = useState<string>(initialTopicId ?? 'all');
   const [activeIndex, setActiveIndex] = useState(0);
   const [userAnswer, setUserAnswer] = useState('');
   const [showHint, setShowHint] = useState(false);
   const [showIdeal, setShowIdeal] = useState(false);
-  const [evalResult, setEvalResult] = useState<CurveballEvalResult | null>(null);
-  const [loadingAi, setLoadingAi] = useState(false);
   const [showCreateForm, setShowCreateForm] = useState(false);
+  const [showGeminiImport, setShowGeminiImport] = useState(false);
+  const [geminiJsonInput, setGeminiJsonInput] = useState('');
+  const [geminiImportError, setGeminiImportError] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   // New custom curveball fields
   const [newTopicId, setNewTopicId] = useState(initialTopicId ?? allTopics[0]?.id ?? 'ling-01');
@@ -55,53 +71,55 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
     setUserAnswer('');
     setShowHint(false);
     setShowIdeal(false);
-    setEvalResult(null);
   };
 
-  const handleEvaluateWithAi = async () => {
-    if (!currentQ || !userAnswer.trim()) return;
-    if (!state.profile.apiKey) {
-      setShowIdeal(true);
-      return;
-    }
-    setLoadingAi(true);
-    try {
-      const res = await evaluateCurveballAnswer(state.profile.apiKey, currentQ, userAnswer);
-      setEvalResult(res);
-      setShowIdeal(true);
-      recordTopicReview(
-        currentQ.topicId,
-        res.score,
-        `Curveball gemeistert: ${currentTopic?.title ?? 'Linguistik'}`,
-        'curveball'
-      );
-    } catch {
-      setShowIdeal(true);
-    } finally {
-      setLoadingAi(false);
-    }
+  const flashCopied = (id: string) => {
+    setCopiedId(id);
+    window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 2200);
   };
 
-  const handleGenerateAiCurveball = async () => {
-    if (!state.profile.apiKey) {
-      onOpenSettings();
-      return;
-    }
+  const handleLaunchGenerate = (target: 'notebook' | 'chat') => {
     const targetTopic =
       allTopics.find((t) => t.id === (filterTopicId === 'all' ? 'ling-08' : filterTopicId)) ??
       allTopics[0];
-    setLoadingAi(true);
-    try {
-      const generated = await generateCurveball(state.profile.apiKey, targetTopic, questions);
-      addCustomCurveball(generated);
-      setFilterTopicId(targetTopic.id);
-      setActiveIndex(0);
-      resetCardState();
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Fehler beim Generieren');
-    } finally {
-      setLoadingAi(false);
+    if (!targetTopic) return;
+    const prompt = buildCurveballGeneratePrompt(state, targetTopic, questions, 3);
+    const url =
+      target === 'notebook'
+        ? resolveNotebookUrl(state.profile.geminiLinks, targetTopic.subjectId)
+        : resolveGeminiChatUrl(state.profile.geminiLinks);
+    void launchWithPrompt(prompt, url);
+    flashCopied(`gen-${target}`);
+  };
+
+  const handleImportGeminiCurveballs = () => {
+    setGeminiImportError(null);
+    const fallbackTopicId = filterTopicId === 'all' ? allTopics[0]?.id ?? 'ling-01' : filterTopicId;
+    const imported = parseImportedCurveballs(geminiJsonInput, fallbackTopicId);
+    if (imported.length === 0) {
+      setGeminiImportError(
+        'Konnte keine Curveballs erkennen. Kopiere einfach das JSON-Array aus Gemini / Notebook hier hinein.'
+      );
+      return;
     }
+    addCustomCurveballsBatch(imported);
+    setGeminiJsonInput('');
+    setShowGeminiImport(false);
+    setFilterTopicId(imported[0].topicId);
+    setActiveIndex(0);
+    resetCardState();
+  };
+
+  const handleLaunchEvaluate = (target: 'chat' | 'notebook') => {
+    if (!currentQ || !userAnswer.trim()) return;
+    const prompt = buildCurveballEvaluatePrompt(currentTopic, currentQ, userAnswer);
+    const url =
+      target === 'notebook'
+        ? resolveNotebookUrl(state.profile.geminiLinks, currentTopic?.subjectId)
+        : resolveGeminiChatUrl(state.profile.geminiLinks);
+    void launchWithPrompt(prompt, url);
+    flashCopied(`eval-${target}`);
+    setShowIdeal(true);
   };
 
   const handleSelfRate = (quality: 1 | 2 | 3 | 4 | 5) => {
@@ -180,19 +198,95 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
           </button>
 
           <button
-            onClick={handleGenerateAiCurveball}
-            disabled={loadingAi}
-            className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110 disabled:opacity-50"
+            onClick={() => setShowGeminiImport((v) => !v)}
+            className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
           >
-            {loadingAi ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )}
-            <span>Gemini-Curveball generieren</span>
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>Mit Gemini generieren & importieren</span>
+          </button>
+          <button
+            onClick={onOpenSettings}
+            title="Gemini-Links anpassen"
+            className="rounded-xl border border-slate-700 bg-slate-900 p-2 text-slate-400 hover:text-amber-300"
+          >
+            <Settings className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
+
+      {/* Gemini / Notebook Generate & Import Panel */}
+      {showGeminiImport && (
+        <div className="space-y-3 rounded-2xl border border-sky-400/40 bg-[#131e36] p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-sm font-bold text-sky-200">
+                Neue Curveballs mit Gemini Notebook / Chat erstellen
+              </div>
+              <p className="text-xs text-slate-300">
+                1. Prompt kopieren & im Notebook auf deinen Skripten ausführen · 2. JSON-Antwort hier einfügen:
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowGeminiImport(false)}
+              className="text-xs text-slate-400 hover:text-white"
+            >
+              Schliessen
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => handleLaunchGenerate('notebook')}
+              className="flex items-center gap-1.5 rounded-xl bg-sky-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-sky-300"
+            >
+              {copiedId === 'gen-notebook' ? <Check className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
+              <span>
+                {copiedId === 'gen-notebook'
+                  ? 'Prompt kopiert!'
+                  : 'Prompt kopieren & Notebook öffnen'}
+              </span>
+              <ExternalLink className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleLaunchGenerate('chat')}
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+            >
+              {copiedId === 'gen-chat' ? <Check className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
+              <span>
+                {copiedId === 'gen-chat'
+                  ? 'Prompt kopiert!'
+                  : 'Prompt kopieren & Gemini Chat öffnen'}
+              </span>
+              <ExternalLink className="h-3 w-3" />
+            </button>
+          </div>
+
+          <textarea
+            value={geminiJsonInput}
+            onChange={(e) => setGeminiJsonInput(e.target.value)}
+            rows={4}
+            placeholder='Füge hier das JSON-Array mit den Curveball-Fragen ein...'
+            className="w-full rounded-xl border border-slate-700 bg-slate-950 p-3 font-mono-code text-xs text-white placeholder:text-slate-500"
+          />
+
+          {geminiImportError && <div className="text-xs text-rose-300">{geminiImportError}</div>}
+
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={!geminiJsonInput.trim()}
+              onClick={handleImportGeminiCurveballs}
+              className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-45"
+            >
+              <Upload className="h-3.5 w-3.5" />
+              <span>Curveballs aus JSON importieren</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Create Custom Curveball Form */}
       {showCreateForm && (
@@ -334,16 +428,32 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap gap-2">
                 <button
-                  onClick={handleEvaluateWithAi}
-                  disabled={!userAnswer.trim() || loadingAi}
+                  onClick={() => setShowIdeal(true)}
+                  disabled={!userAnswer.trim()}
                   className="flex items-center gap-1.5 rounded-xl bg-sky-400 px-4 py-2 text-xs font-bold text-slate-950 transition hover:bg-sky-300 disabled:opacity-40"
                 >
-                  {loadingAi ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-3.5 w-3.5" />
-                  )}
-                  <span>{state.profile.apiKey ? 'Mit Gemini bewerten' : 'Antwort prüfen'}</span>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Antwort prüfen</span>
+                </button>
+
+                <button
+                  onClick={() => handleLaunchEvaluate('chat')}
+                  disabled={!userAnswer.trim()}
+                  className="flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-40"
+                >
+                  {copiedId === 'eval-chat' ? <Check className="h-3.5 w-3.5" /> : <MessageSquare className="h-3.5 w-3.5" />}
+                  <span>{copiedId === 'eval-chat' ? 'Kopiert!' : 'Feedback in Gemini holen'}</span>
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+
+                <button
+                  onClick={() => handleLaunchEvaluate('notebook')}
+                  disabled={!userAnswer.trim()}
+                  className="flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                  title="Antwort im Gemini Notebook anhand der Skripte prüfen"
+                >
+                  {copiedId === 'eval-notebook' ? <Check className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
+                  <span>{copiedId === 'eval-notebook' ? 'Kopiert!' : 'Notebook'}</span>
                 </button>
 
                 <button
@@ -367,29 +477,6 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
             </div>
           </div>
 
-          {/* AI Evaluation Result */}
-          {evalResult && (
-            <div className="mt-4 rounded-xl border border-sky-400/40 bg-sky-500/10 p-4 text-sm">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sky-200">Gemini-Prüfungsfeedback</span>
-                <span className="font-mono-code text-xs font-bold text-amber-300">
-                  Score: {evalResult.score}/5
-                </span>
-              </div>
-              <p className="mt-1.5 text-slate-200">{evalResult.feedback}</p>
-              {evalResult.caughtWell && (
-                <p className="mt-1.5 text-xs text-emerald-300">
-                  <strong>Getroffen:</strong> {evalResult.caughtWell}
-                </p>
-              )}
-              {evalResult.missedPoint && (
-                <p className="mt-1 text-xs text-orange-300">
-                  <strong>Noch ergänzen:</strong> {evalResult.missedPoint}
-                </p>
-              )}
-            </div>
-          )}
-
           {/* Ideal Answer & Spaced Repetition Self-Rating */}
           {showIdeal && (
             <div className="mt-4 space-y-4 rounded-xl border border-emerald-500/35 bg-emerald-950/25 p-4">
@@ -403,33 +490,31 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
                 </p>
               </div>
 
-              {!evalResult && (
-                <div className="border-t border-emerald-500/20 pt-3">
-                  <div className="mb-2 text-xs text-slate-300">
-                    Wie sicher warst du? (Aktualisiert dein Spaced Repetition Intervall & gibt XP)
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      onClick={() => handleSelfRate(2)}
-                      className="rounded-lg border border-orange-400/40 bg-orange-500/15 px-3 py-1.5 text-xs font-semibold text-orange-200 hover:bg-orange-500/25"
-                    >
-                      In die Falle getappt (morgen wieder)
-                    </button>
-                    <button
-                      onClick={() => handleSelfRate(4)}
-                      className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
-                    >
-                      Grundidee getroffen (+45 XP)
-                    </button>
-                    <button
-                      onClick={() => handleSelfRate(5)}
-                      className="rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
-                    >
-                      Prüfungsreif geknackt! (+45 XP)
-                    </button>
-                  </div>
+              <div className="border-t border-emerald-500/20 pt-3">
+                <div className="mb-2 text-xs text-slate-300">
+                  Wie sicher warst du? (Aktualisiert dein Spaced Repetition Intervall & gibt XP)
                 </div>
-              )}
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    onClick={() => handleSelfRate(2)}
+                    className="rounded-lg border border-orange-400/40 bg-orange-500/15 px-3 py-1.5 text-xs font-semibold text-orange-200 hover:bg-orange-500/25"
+                  >
+                    In die Falle getappt (morgen wieder)
+                  </button>
+                  <button
+                    onClick={() => handleSelfRate(4)}
+                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                  >
+                    Grundidee getroffen (+45 XP)
+                  </button>
+                  <button
+                    onClick={() => handleSelfRate(5)}
+                    className="rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                  >
+                    Prüfungsreif geknackt! (+45 XP)
+                  </button>
+                </div>
+              </div>
             </div>
           )}
         </div>

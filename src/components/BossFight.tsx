@@ -1,19 +1,29 @@
 import React, { useEffect, useState } from 'react';
 import {
   Award,
+  BookOpen,
+  Check,
   CheckCircle2,
   Clock,
+  ExternalLink,
   Flame,
-  Loader2,
+  MessageSquare,
   RotateCcw,
+  Settings,
   ShieldAlert,
-  Sparkles,
   Swords,
+  Upload,
   XCircle,
 } from 'lucide-react';
+import {
+  buildBossGeneratePrompt,
+  launchWithPrompt,
+  parseImportedBossQuestions,
+  resolveGeminiChatUrl,
+  resolveNotebookUrl,
+} from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { BossQuestion } from '../types/learning';
-import { generateBossQuestions } from '../services/geminiService';
 import { soundFx } from '../utils/sounds';
 
 interface BossFightProps {
@@ -22,7 +32,7 @@ interface BossFightProps {
 }
 
 export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSettings }) => {
-  const { state, allTopics, recordBossVictory } = useLearningStore();
+  const { state, allTopics, addCustomBossQuestions, recordBossVictory } = useLearningStore();
   const [phase, setPhase] = useState<'lobby' | 'fighting' | 'debrief'>('lobby');
   const [modeLabel, setModeLabel] = useState('Modul-Endboss');
   const [selectedTopicId, setSelectedTopicId] = useState<string>(initialTopicId ?? 'all');
@@ -31,7 +41,10 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [combo, setCombo] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(180);
-  const [loadingAi, setLoadingAi] = useState(false);
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [bossJsonInput, setBossJsonInput] = useState('');
+  const [bossImportError, setBossImportError] = useState<string | null>(null);
+  const [copiedTarget, setCopiedTarget] = useState<'notebook' | 'chat' | null>(null);
 
   useEffect(() => {
     if (phase !== 'fighting') return;
@@ -45,10 +58,14 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
   }, [phase, secondsLeft]);
 
   const startLocalFight = (scope: string) => {
+    const customPool = state.profile.customBossQuestions ?? [];
     const pool =
       scope === 'all'
-        ? allTopics.flatMap((t) => t.bossQuestions)
-        : allTopics.find((t) => t.id === scope)?.bossQuestions ?? [];
+        ? [...customPool, ...allTopics.flatMap((t) => t.bossQuestions)]
+        : [
+            ...customPool.filter((q) => q.topicId === scope),
+            ...(allTopics.find((t) => t.id === scope)?.bossQuestions ?? []),
+          ];
 
     const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, scope === 'all' ? 10 : 5);
     if (shuffled.length === 0) return;
@@ -67,30 +84,42 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
     setPhase('fighting');
   };
 
-  const startAiFight = async () => {
-    if (!state.profile.apiKey) {
-      onOpenSettings();
+  const handleLaunchBossPrompt = (target: 'notebook' | 'chat') => {
+    const targetTopics =
+      selectedTopicId === 'all'
+        ? allTopics.slice(0, 6)
+        : allTopics.filter((t) => t.id === selectedTopicId);
+    const prompt = buildBossGeneratePrompt(state, targetTopics, 8);
+    const subjectId = targetTopics[0]?.subjectId;
+    const url =
+      target === 'notebook'
+        ? resolveNotebookUrl(state.profile.geminiLinks, subjectId)
+        : resolveGeminiChatUrl(state.profile.geminiLinks);
+    void launchWithPrompt(prompt, url);
+    setCopiedTarget(target);
+    setShowImportBox(true);
+    window.setTimeout(() => setCopiedTarget((prev) => (prev === target ? null : prev)), 2200);
+  };
+
+  const handleImportAndStartBoss = () => {
+    setBossImportError(null);
+    const imported = parseImportedBossQuestions(bossJsonInput, allTopics);
+    if (imported.length === 0) {
+      setBossImportError(
+        'Konnte keine gültigen Multiple-Choice-Fragen erkennen. Füge einfach das JSON-Array aus Gemini / Notebook ein.'
+      );
       return;
     }
-    setLoadingAi(true);
-    try {
-      const targetTopics =
-        selectedTopicId === 'all'
-          ? allTopics.slice(0, 5)
-          : allTopics.filter((t) => t.id === selectedTopicId);
-      const qs = await generateBossQuestions(state.profile.apiKey, targetTopics, 5);
-      setModeLabel('KI-Boss-Prüfung (Gemini 4 Hydrogen)');
-      setQuestions(qs);
-      setQIdx(0);
-      setAnswers({});
-      setCombo(0);
-      setSecondsLeft(150);
-      setPhase('fighting');
-    } catch (err) {
-      alert(err instanceof Error ? err.message : 'Fehler beim Starten des KI-Boss-Fights');
-    } finally {
-      setLoadingAi(false);
-    }
+    addCustomBossQuestions(imported);
+    setModeLabel('Gemini Notebook / Chat Boss-Test');
+    setQuestions(imported);
+    setQIdx(0);
+    setAnswers({});
+    setCombo(0);
+    setSecondsLeft(Math.max(90, imported.length * 30));
+    setBossJsonInput('');
+    setShowImportBox(false);
+    setPhase('fighting');
   };
 
   const finishFight = (finalAnswers?: Record<number, number>) => {
@@ -189,22 +218,111 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
               </button>
             </div>
 
-            <div className="rounded-2xl border border-sky-500/35 bg-sky-950/20 p-4">
-              <div className="text-xs font-bold uppercase text-sky-300">3. Gemini-Prüfung</div>
-              <p className="mt-1 text-xs text-slate-300">
-                Lass Gemini 4 Hydrogen brandneue Zeitdruck-Fragen zu deinen Themen generieren.
-              </p>
-              <div className="mt-8" />
-              <button
-                onClick={startAiFight}
-                disabled={loadingAi}
-                className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-400 py-2.5 text-xs font-bold text-slate-950 hover:bg-sky-300 disabled:opacity-50"
-              >
-                {loadingAi ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-                <span>{state.profile.apiKey ? 'KI-Boss generieren' : 'API-Key einrichten'}</span>
-              </button>
+            <div className="flex flex-col justify-between rounded-2xl border border-sky-500/35 bg-sky-950/20 p-4">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <div className="text-xs font-bold uppercase text-sky-300">
+                    3. Test aus Gemini Notebook / Chat
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onOpenSettings}
+                    title="Gemini-Links anpassen"
+                    className="text-slate-400 hover:text-amber-300"
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-slate-300">
+                  Lass dir im Gemini Notebook direkt aus deinen PH-PDFs einen Test erstellen und starte ihn hier mit Countdown!
+                  {(state.profile.customBossQuestions?.length ?? 0) > 0 && (
+                    <span className="mt-1 block font-semibold text-emerald-300">
+                      {state.profile.customBossQuestions.length} importierte Fragen bereits im Pool.
+                    </span>
+                  )}
+                </p>
+              </div>
+
+              <div className="mt-3 space-y-2">
+                <button
+                  type="button"
+                  onClick={() => handleLaunchBossPrompt('notebook')}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-400 py-2 text-xs font-bold text-slate-950 hover:bg-sky-300"
+                >
+                  {copiedTarget === 'notebook' ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    <BookOpen className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {copiedTarget === 'notebook'
+                      ? 'Prompt kopiert!'
+                      : 'Test-Prompt kopieren & Notebook öffnen'}
+                  </span>
+                  <ExternalLink className="h-3 w-3" />
+                </button>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleLaunchBossPrompt('chat')}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    {copiedTarget === 'chat' ? (
+                      <Check className="h-3 w-3" />
+                    ) : (
+                      <MessageSquare className="h-3 w-3" />
+                    )}
+                    <span>{copiedTarget === 'chat' ? 'Kopiert!' : 'Gemini Chat'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowImportBox((v) => !v)}
+                    className="flex flex-1 items-center justify-center gap-1 rounded-xl border border-amber-400/40 bg-amber-500/15 py-2 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    <Upload className="h-3 w-3" />
+                    <span>JSON importieren</span>
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
+
+          {showImportBox && (
+            <div className="mt-4 space-y-2.5 rounded-2xl border border-sky-400/40 bg-slate-950/75 p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-sky-200">
+                  Testfragen-JSON aus Gemini / Notebook einfügen
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowImportBox(false)}
+                  className="text-xs text-slate-400 hover:text-white"
+                >
+                  Schliessen
+                </button>
+              </div>
+              <textarea
+                value={bossJsonInput}
+                onChange={(e) => setBossJsonInput(e.target.value)}
+                rows={4}
+                placeholder='Füge hier das JSON-Array aus Gemini / Notebook ein...'
+                className="w-full rounded-xl border border-slate-700 bg-slate-900 p-3 font-mono-code text-xs text-white placeholder:text-slate-500"
+              />
+              {bossImportError && <div className="text-xs text-rose-300">{bossImportError}</div>}
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  disabled={!bossJsonInput.trim()}
+                  onClick={handleImportAndStartBoss}
+                  className="flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-45"
+                >
+                  <Swords className="h-3.5 w-3.5" />
+                  <span>Importieren & Boss-Fight starten</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Trophies */}

@@ -1,12 +1,16 @@
 import React, { useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Download,
+  ExternalLink,
   FileText,
   GitBranch,
+  Headphones,
   Lightbulb,
   Plus,
   Sparkles,
@@ -14,6 +18,12 @@ import {
   Swords,
   Zap,
 } from 'lucide-react';
+import {
+  buildTopicStudyPrompt,
+  launchWithPrompt,
+  resolveGeminiChatUrl,
+  resolveNotebookUrl,
+} from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { TopicRegion } from '../types/learning';
 import { downloadMarkdownFile, exportTopicToObsidianMarkdown } from '../utils/obsidian';
@@ -60,6 +70,18 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
   const [branchTitle, setBranchTitle] = useState('');
   const [branchSummary, setBranchSummary] = useState('');
   const [branchDetail, setBranchDetail] = useState('');
+  const [copiedBtn, setCopiedBtn] = useState<'notebook' | 'chat' | null>(null);
+
+  const handleLaunchTopicBridge = (mode: 'notebook' | 'chat') => {
+    const prompt = buildTopicStudyPrompt(state, topic, mode);
+    const url =
+      mode === 'notebook'
+        ? resolveNotebookUrl(state.profile.geminiLinks, topic.subjectId)
+        : resolveGeminiChatUrl(state.profile.geminiLinks);
+    void launchWithPrompt(prompt, url);
+    setCopiedBtn(mode);
+    window.setTimeout(() => setCopiedBtn((prev) => (prev === mode ? null : prev)), 2000);
+  };
 
   const allBranches = [...topic.boneStructure, ...(progress?.personalBranches ?? [])];
 
@@ -111,6 +133,32 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
           </button>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => handleLaunchTopicBridge('notebook')}
+              className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+              title="Themen-Stand kopieren & im Gemini Notebook üben"
+            >
+              {copiedBtn === 'notebook' ? (
+                <Check className="h-3.5 w-3.5 text-emerald-300" />
+              ) : (
+                <BookOpen className="h-3.5 w-3.5" />
+              )}
+              <span>{copiedBtn === 'notebook' ? 'Kopiert!' : 'Notebook'}</span>
+              <ExternalLink className="h-3 w-3 opacity-75" />
+            </button>
+            <button
+              onClick={() => handleLaunchTopicBridge('chat')}
+              className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+              title="Themen-Stand kopieren & im Gemini-Chat / Live trainieren"
+            >
+              {copiedBtn === 'chat' ? (
+                <Check className="h-3.5 w-3.5 text-emerald-300" />
+              ) : (
+                <Headphones className="h-3.5 w-3.5" />
+              )}
+              <span>{copiedBtn === 'chat' ? 'Kopiert!' : 'Gemini Live'}</span>
+              <ExternalLink className="h-3 w-3 opacity-75" />
+            </button>
             <button
               onClick={handleExportObsidian}
               className="flex items-center gap-1.5 rounded-lg border border-purple-400/40 bg-purple-500/15 px-3 py-1.5 text-xs font-semibold text-purple-200 hover:bg-purple-500/25"

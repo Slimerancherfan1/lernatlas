@@ -201,18 +201,26 @@ export interface PendenzItem {
   completedAt?: string | null;
 }
 
+export interface GeminiLinksConfig {
+  geminiChatUrl: string;
+  notebookUrl: string;
+  subjectNotebookUrls: Record<string, string>;
+  driveFolderUrl: string;
+}
+
 export interface UserProfile {
   xp: number;
   level: number;
   streakDays: number;
   lastActiveDate: string;
   soundEnabled: boolean;
-  apiKey: string;
+  geminiLinks: GeminiLinksConfig;
   dailyQuests: DailyQuest[];
   questsDate: string;
   customSubjects: CustomSubject[];
   customTopics: TopicRegion[];
   customCurveballs: CurveballQuestion[];
+  customBossQuestions: BossQuestion[];
   bossTrophies: BossTrophy[];
   activityLog: ActivityEntry[];
 }

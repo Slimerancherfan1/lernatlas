@@ -8,7 +8,7 @@
 ## 1. Projekt-Setup & wichtige Regeln
 
 - **Projektordner:** `G:\Meine Ablage\Lernressourcen\Lerncockpit`
-- **Tech-Stack:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4, `@google/genai` (`gemini-4-hydrogen` für Text/Parsing, `gemini-4-live` für den Audio-Coach), Persistenz über `localStorage` (`lernatlas_v1_state`).
+- **Tech-Stack:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4 (komplett ohne kostenpflichtige/limitierte Gemini-API — stattdessen Zero-API Bridge zu **Gemini-Chat / Gemini Live / eigenes Gem** und **Gemini Notebook** + Google Drive Auto-Sync), Persistenz über `localStorage` (`lernatlas_v1_state`).
 - **Build-Regel (WICHTIG):**
   - `node_modules` liegt bewusst **nicht** auf Google Drive (`G:\`), sondern lokal unter `%LOCALAPPDATA%\LernAtlas-build`, damit Google Drive nicht tausende Dateien synchronisiert.
   - **Immer** über das PowerShell-Skript bauen (niemals `npm install` direkt auf `G:\`):
@@ -58,30 +58,26 @@
 4. **Zwei spielerische Tierchen-Buttons (`src/components/CompanionDock.tsx`):**
    - **Fynn der Studien-Fuchs (`Fynn · Nächstes`):** Ein Klick öffnet Fynns Sprechblase und springt direkt zur wichtigsten Pendenz, Prüfung oder fälligen Spaced-Repetition-Lektion. Über **`Anfangen`**, **`Erledigt! & Weiter`** (hakt ab, vergibt XP und springt sofort zum nächsten Punkt) und **`Nächstes`** (oder erneutes Klicken auf Fynn) lässt sich alles per Knopfdruck abarbeiten. Inklusive Schnell-Mikrofon für neue Pendenzen oder *„erledigt“*-Sprachbefehl.
    - **Ollie die Wissens-Eule (`Ollie · Bibel & Buch`):** Zweiter Begleiter-Button abseits der Studium-Pendenzen — hüpft abwechselnd durch fällige Bibelverse und Bücher mit offenen Facts und kann direkt den Audio-Coach im passenden Modus starten.
-5. **Gemini Live Audio-Coach & UI-Integration:**
-   - `src/services/geminiLiveService.ts` & `src/components/VoiceCoachModal.tsx` kennen das heutige Datum sowie alle offenen Prüfungen und Pendenzen, haben den neuen Fokus-Modus **`Prüfungen & Pendenzen`** und können per Tool-Call (`add_pendenz`, `complete_pendenz`) Aufgaben per Sprache erfassen und abhaken.
-   - `NavigationRail.tsx` (neuer Tab **Prüfungen & Pendenzen** mit Zähler-Badge), `DailyCompass.tsx` (Übersicht „Nächste Prüfungen & Pendenzen“ mit 1-Klick-Abhaken), `PrimitivesForge.tsx` & `BookLibrary.tsx` (reagieren auf direkte Ziel-IDs von Ollie) und `App.tsx` sind vollständig verdrahtet.
-   - Production-Build (`Build-Lerncockpit.ps1`) wurde erfolgreich ausgeführt; `dist/` ist aktuell.
-
-6. **GitHub Pages Publishing & Automatischer Google Drive Sync (Stand 11.12.2026, live):**
+5. **Zero-API Gemini-Chat / Live & Gemini Notebook Bridge (`src/services/geminiBridge.ts`):**
+   - Die direkte Gemini-API (`@google/genai`, API-Key, `geminiService.ts`, `geminiLiveService.ts`) wurde komplett entfernt, damit keine Free-Tier-Limits mehr bremsen.
+   - Stattdessen gibt es überall 1-Klick-Buttons (**Briefing kopieren & Gemini öffnen** / **… & Notebook öffnen**), die den aktuellen Lernstand direkt in die Zwischenablage legen und deinen konfigurierten **Gemini-Chat / eigenes Gem** oder dein **Gemini Notebook** (auch pro Fach!) öffnen.
+   - **Rückweg ins Cockpit:** In `VoiceCoachModal.tsx` (Schnell-Log + JSON-Import für `"LernAtlas-Export"`), `CurveballArena.tsx` (Curveball-JSON-Import), `BossFight.tsx` (Testfragen-JSON-Import & sofortiger Countdown-Start) und `SettingsModal.tsx` (neues Fach aus JSON-Weltkarte importieren).
+6. **GitHub Pages Publishing & Automatischer Google Drive + Lernstand-Doc Sync (live):**
    - **GitHub Pages:** Relative Pfade (`base: './'` in `vite.config.ts`, `index.html`, `manifest.webmanifest`), GitHub Actions Workflow (`.github/workflows/deploy.yml`) und `Publish-Lerncockpit.ps1` (lokales Git-Arbeitsverzeichnis in `%LOCALAPPDATA%\LernAtlas-git` ohne `.git` auf Google Drive).
-   - **Live-Deployment:** Repository `https://github.com/Slimerancherfan1/lernatlas` angelegt, gepusht, GitHub Pages aktiviert und Workflow #2 (Commit `0466117`) erfolgreich auf `https://slimerancherfan1.github.io/lernatlas/` deployed (HTTP 200 verifiziert).
+   - **Live-Deployment:** Repository `https://github.com/Slimerancherfan1/lernatlas`, live auf `https://slimerancherfan1.github.io/lernatlas/`.
    - **Google Drive OAuth Auto-Sync (`src/services/googleDriveSync.ts`, `src/store/useLearningStore.ts`, `src/components/TopHud.tsx`, `src/components/SettingsModal.tsx`, `src/App.tsx`):**
-     - Synchronisiert den gesamten Zustand (`lernatlas-sync.json` via Drive API v3, Scope `drive.file`, optional inkl. Gemini API-Key) automatisch 2,5 Sekunden nach Änderungen sowie beim Öffnen / Tab-Wechsel.
-     - Konfliktsicher durch `updatedAt`-Zeitstempel (`src/types/learning.ts`, `src/data/starterData.ts`: frisches Gerät startet mit `1970-01-01T00:00:00.000Z` und überschreibt bestehenden Drive-Stand nicht).
-     - Status-Button direkt in `TopHud.tsx` (inkl. 1-Klick-Neuverbinden), Einrichtung inkl. OAuth-Anleitung und 1-Klick-Setup-Link fürs Handy (`?gdrive_client_id=...`) in `SettingsModal.tsx` unter **Google Drive & Backup**.
+     - Synchronisiert den gesamten Zustand (`lernatlas-sync.json` via Drive API v3, Scope `drive.file`) automatisch 2,5 Sekunden nach Änderungen sowie beim Öffnen / Tab-Wechsel.
+     - Aktualisiert dabei automatisch das Google Doc **`LernAtlas – Aktueller Lernstand`** auf deinem Google Drive (immer unter derselben Dokument-ID), damit Gemini Notebook und Gemini-Chat/Gem jederzeit deinen echten Lernstand nachlesen können.
+     - Status-Button direkt in `TopHud.tsx` (inkl. 1-Klick-Neuverbinden), Einrichtung inkl. OAuth-Anleitung, Gemini/Notebook-Links, Gem-Systemprompt und 1-Klick-Setup-Link fürs Handy (`?gdrive_client_id=...`) in `SettingsModal.tsx`.
 
 ---
 
 ## 3. Nächste Schritte (Wo wir direkt weiterfahren)
 
-1. **Google Drive Auto-Sync & Gemini API-Key in der Live-App verbinden (offen):**
-   - Öffne `https://slimerancherfan1.github.io/lernatlas/` → **Setup & Fächer → Google Drive & Backup**.
-   - In der Google Cloud Console bei deiner OAuth-Client-ID (Webanwendung, Google Drive API aktiviert) unter **Autorisierte JavaScript-Quellen** eintragen:
-     - `https://slimerancherfan1.github.io`
-     - *(optional zusätzlich `http://localhost:5173` für lokale Tests)*
-   - Client-ID in der App einfügen und **Mit Google Drive verbinden** klicken; danach **Setup-Link fürs Handy kopieren**, am Smartphone öffnen und dort ebenfalls verbinden.
-   - Unter **Setup & Fächer → Gemini API-Key** deinen Gemini API-Key eintragen (wird mit aktiviertem Sync-Haken automatisch per Google Drive zwischen PC und Handy geteilt).
+1. **Gemini-Links & Google Drive Auto-Sync in der Live-App verbinden:**
+   - Öffne `https://slimerancherfan1.github.io/lernatlas/` → **Setup & Fächer → Gemini & Notebook** und trage optional deinen persönlichen **Gem-Link** und dein(e) **Gemini-Notebook-Link(s)** ein.
+   - Unter **Google Drive & Backup** deine OAuth-Client-ID verbinden (Autorisierte JavaScript-Quellen: `https://slimerancherfan1.github.io` und optional `http://localhost:5173`). Danach legt LernAtlas automatisch **`LernAtlas – Aktueller Lernstand`** auf deinem Google Drive an.
+   - Dieses Google Doc einmal in dein **Gemini Notebook** (und optional als Kontext in dein **Gem**) einhängen — ab dann kennt Gemini immer deinen aktuellen Stand!
 2. **Echte Studien-Termine eintragen & testen:**
    - Die 4 Starter-Pendenzen im Tab **Prüfungen & Pendenzen** durch deine echten Prüfungen, benoteten Vorträge, Gruppenarbeiten und Abgaben ersetzen (gerne direkt per Mikrofon reinsprechen) und mit **Fynn** durchklicken.
 3. **Weitere Fächer neben Linguistik anlegen:**

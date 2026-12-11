@@ -1,8 +1,10 @@
-import { buildStarterPendenzen } from '../data/starterData';
-import { LearningState } from '../types/learning';
+import { buildStarterPendenzen, DEFAULT_GEMINI_LINKS } from '../data/starterData';
+import { GeminiLinksConfig, LearningState } from '../types/learning';
 
 export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 export const SYNC_FILE_NAME = 'lernatlas-sync.json';
+export const STATUS_DOC_NAME = 'LernAtlas – Aktueller Lernstand';
+export const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
 export const DRIVE_CONFIG_KEY = 'lernatlas_gdrive_config_v1';
 export const DRIVE_SESSION_KEY = 'lernatlas_gdrive_session_v1';
 
@@ -10,8 +12,11 @@ const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
 
 export interface DriveSyncConfig {
   clientId: string;
-  syncApiKey: boolean;
+  syncStatusDoc: boolean;
   fileId?: string;
+  statusDocId?: string;
+  statusDocUrl?: string;
+  lastStatusDocSyncedAt?: string;
   userEmail?: string;
   lastSyncedAt?: string;
   autoConnect?: boolean;
@@ -75,19 +80,23 @@ export function loadDriveConfig(): DriveSyncConfig {
   try {
     const raw = localStorage.getItem(DRIVE_CONFIG_KEY);
     if (!raw) {
-      return { clientId: '', syncApiKey: true };
+      return { clientId: '', syncStatusDoc: true };
     }
     const parsed = JSON.parse(raw) as Partial<DriveSyncConfig>;
     return {
       clientId: typeof parsed.clientId === 'string' ? parsed.clientId.trim() : '',
-      syncApiKey: typeof parsed.syncApiKey === 'boolean' ? parsed.syncApiKey : true,
+      syncStatusDoc: typeof parsed.syncStatusDoc === 'boolean' ? parsed.syncStatusDoc : true,
       fileId: typeof parsed.fileId === 'string' ? parsed.fileId : undefined,
+      statusDocId: typeof parsed.statusDocId === 'string' ? parsed.statusDocId : undefined,
+      statusDocUrl: typeof parsed.statusDocUrl === 'string' ? parsed.statusDocUrl : undefined,
+      lastStatusDocSyncedAt:
+        typeof parsed.lastStatusDocSyncedAt === 'string' ? parsed.lastStatusDocSyncedAt : undefined,
       userEmail: typeof parsed.userEmail === 'string' ? parsed.userEmail : undefined,
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
       autoConnect: Boolean(parsed.autoConnect),
     };
   } catch {
-    return { clientId: '', syncApiKey: true };
+    return { clientId: '', syncStatusDoc: true };
   }
 }
 
@@ -414,35 +423,151 @@ export async function uploadSyncFile(
   return { id: created.id, modifiedTime: created.modifiedTime ?? new Date().toISOString() };
 }
 
-export function prepareStateForDrive(state: LearningState, syncApiKey: boolean): LearningState {
+export async function findStatusDoc(
+  token: string
+): Promise<{ id: string; webViewLink: string } | null> {
+  const q = encodeURIComponent(
+    `name='${STATUS_DOC_NAME}' and mimeType='${GOOGLE_DOC_MIME}' and trashed=false`
+  );
+  const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,webViewLink,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=5`;
+  const res = await driveFetch(url, token);
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Konnte Google Doc nicht suchen'));
+  }
+  const data = (await res.json()) as {
+    files?: Array<{ id?: string; webViewLink?: string }>;
+  };
+  const first = data.files?.[0];
+  if (!first?.id) return null;
+  return {
+    id: first.id,
+    webViewLink: first.webViewLink || `https://docs.google.com/document/d/${first.id}/edit`,
+  };
+}
+
+export async function upsertStatusDoc(
+  token: string,
+  htmlContent: string,
+  existingDocId?: string
+): Promise<{ id: string; webViewLink: string }> {
+  let targetId = existingDocId;
+
+  if (!targetId) {
+    const existing = await findStatusDoc(token).catch(() => null);
+    if (existing) targetId = existing.id;
+  }
+
+  if (targetId) {
+    const patchUrl = `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+      targetId
+    )}?uploadType=media&fields=id,webViewLink`;
+    const patchRes = await driveFetch(patchUrl, token, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'text/html; charset=UTF-8' },
+      body: htmlContent,
+    });
+    if (patchRes.ok) {
+      const data = (await patchRes.json()) as { id: string; webViewLink?: string };
+      return {
+        id: data.id,
+        webViewLink: data.webViewLink || `https://docs.google.com/document/d/${data.id}/edit`,
+      };
+    }
+    if (patchRes.status !== 404) {
+      throw new Error(
+        await parseErrorMessage(patchRes, 'Konnte Lernstand-Google-Doc nicht aktualisieren')
+      );
+    }
+  }
+
+  const boundary = `lernatlas_doc_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const metadata = JSON.stringify({
+    name: STATUS_DOC_NAME,
+    mimeType: GOOGLE_DOC_MIME,
+    description: 'Automatisch aktualisierter Lernstand aus LernAtlas für Gemini & Gemini Notebook',
+  });
+
+  const multipartBody = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    metadata,
+    `--${boundary}`,
+    'Content-Type: text/html; charset=UTF-8',
+    '',
+    htmlContent,
+    `--${boundary}--`,
+  ].join('\r\n');
+
+  const createUrl =
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink';
+  const createRes = await driveFetch(createUrl, token, {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body: multipartBody,
+  });
+
+  if (!createRes.ok) {
+    throw new Error(
+      await parseErrorMessage(createRes, 'Konnte Lernstand-Google-Doc nicht anlegen')
+    );
+  }
+  const created = (await createRes.json()) as { id: string; webViewLink?: string };
+  return {
+    id: created.id,
+    webViewLink: created.webViewLink || `https://docs.google.com/document/d/${created.id}/edit`,
+  };
+}
+
+function mergeGeminiLinks(
+  remoteLinks?: Partial<GeminiLinksConfig>,
+  localLinks?: Partial<GeminiLinksConfig>
+): GeminiLinksConfig {
+  return {
+    geminiChatUrl:
+      remoteLinks?.geminiChatUrl?.trim() ||
+      localLinks?.geminiChatUrl?.trim() ||
+      DEFAULT_GEMINI_LINKS.geminiChatUrl,
+    notebookUrl:
+      remoteLinks?.notebookUrl?.trim() ||
+      localLinks?.notebookUrl?.trim() ||
+      DEFAULT_GEMINI_LINKS.notebookUrl,
+    subjectNotebookUrls: {
+      ...(localLinks?.subjectNotebookUrls ?? {}),
+      ...(remoteLinks?.subjectNotebookUrls ?? {}),
+    },
+    driveFolderUrl:
+      remoteLinks?.driveFolderUrl?.trim() ||
+      localLinks?.driveFolderUrl?.trim() ||
+      DEFAULT_GEMINI_LINKS.driveFolderUrl,
+  };
+}
+
+export function prepareStateForDrive(state: LearningState): LearningState {
   return {
     ...state,
     updatedAt: state.updatedAt ?? new Date().toISOString(),
     profile: {
       ...state.profile,
-      apiKey: syncApiKey ? state.profile.apiKey : '',
+      geminiLinks: mergeGeminiLinks(state.profile.geminiLinks),
+      customBossQuestions: Array.isArray(state.profile.customBossQuestions)
+        ? state.profile.customBossQuestions
+        : [],
     },
   };
 }
 
-export function mergeRemoteState(
-  remote: LearningState,
-  local: LearningState,
-  syncApiKey: boolean
-): LearningState {
-  const remoteApiKey = remote.profile?.apiKey?.trim() ?? '';
-  const localApiKey = local.profile?.apiKey?.trim() ?? '';
-  const resolvedApiKey = syncApiKey
-    ? remoteApiKey || localApiKey
-    : localApiKey;
-
+export function mergeRemoteState(remote: LearningState, local: LearningState): LearningState {
   return {
     ...remote,
     pendenzen: Array.isArray(remote.pendenzen) ? remote.pendenzen : buildStarterPendenzen(),
     updatedAt: remote.updatedAt ?? new Date().toISOString(),
     profile: {
       ...remote.profile,
-      apiKey: resolvedApiKey,
+      geminiLinks: mergeGeminiLinks(remote.profile?.geminiLinks, local.profile?.geminiLinks),
+      customBossQuestions: Array.isArray(remote.profile?.customBossQuestions)
+        ? remote.profile.customBossQuestions
+        : local.profile?.customBossQuestions ?? [],
     },
   };
 }
