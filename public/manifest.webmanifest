@@ -1,0 +1,17 @@
+{
+  "name": "LernAtlas — Gamified Lerncockpit",
+  "short_name": "LernAtlas",
+  "description": "Gamified Lerncockpit mit Abenteuerkarte, Bone-Structure Mindmaps, Teddybär-Coach, Curveballs, Boss-Fights, Bibelversen und On-the-Go Audio-Coach.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0b111e",
+  "theme_color": "#0d1321",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

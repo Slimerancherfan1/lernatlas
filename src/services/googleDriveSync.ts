@@ -1,0 +1,448 @@
+import { buildStarterPendenzen } from '../data/starterData';
+import { LearningState } from '../types/learning';
+
+export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const SYNC_FILE_NAME = 'lernatlas-sync.json';
+export const DRIVE_CONFIG_KEY = 'lernatlas_gdrive_config_v1';
+export const DRIVE_SESSION_KEY = 'lernatlas_gdrive_session_v1';
+
+const GIS_SCRIPT_URL = 'https://accounts.google.com/gsi/client';
+
+export interface DriveSyncConfig {
+  clientId: string;
+  syncApiKey: boolean;
+  fileId?: string;
+  userEmail?: string;
+  lastSyncedAt?: string;
+  autoConnect?: boolean;
+}
+
+export interface DriveSession {
+  accessToken: string;
+  expiresAt: number;
+  clientId: string;
+}
+
+export type DriveSyncStatus =
+  | 'unconfigured'
+  | 'disconnected'
+  | 'connecting'
+  | 'syncing'
+  | 'synced'
+  | 'auth_required'
+  | 'offline'
+  | 'error';
+
+export class DriveAuthError extends Error {
+  readonly isAuthError = true;
+  constructor(message = 'Google Drive Sitzung abgelaufen. Bitte erneut verbinden.') {
+    super(message);
+    this.name = 'DriveAuthError';
+  }
+}
+
+interface TokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+}
+
+interface TokenClient {
+  requestAccessToken: (overrideConfig?: { prompt?: string }) => void;
+}
+
+interface GoogleAccountsOAuth2 {
+  initTokenClient: (config: {
+    client_id: string;
+    scope: string;
+    callback: (response: TokenResponse) => void;
+    error_callback?: (error: { type?: string; message?: string }) => void;
+  }) => TokenClient;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: GoogleAccountsOAuth2;
+      };
+    };
+  }
+}
+
+export function loadDriveConfig(): DriveSyncConfig {
+  try {
+    const raw = localStorage.getItem(DRIVE_CONFIG_KEY);
+    if (!raw) {
+      return { clientId: '', syncApiKey: true };
+    }
+    const parsed = JSON.parse(raw) as Partial<DriveSyncConfig>;
+    return {
+      clientId: typeof parsed.clientId === 'string' ? parsed.clientId.trim() : '',
+      syncApiKey: typeof parsed.syncApiKey === 'boolean' ? parsed.syncApiKey : true,
+      fileId: typeof parsed.fileId === 'string' ? parsed.fileId : undefined,
+      userEmail: typeof parsed.userEmail === 'string' ? parsed.userEmail : undefined,
+      lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
+      autoConnect: Boolean(parsed.autoConnect),
+    };
+  } catch {
+    return { clientId: '', syncApiKey: true };
+  }
+}
+
+export function saveDriveConfig(cfg: DriveSyncConfig): void {
+  try {
+    localStorage.setItem(DRIVE_CONFIG_KEY, JSON.stringify(cfg));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadDriveSession(clientId: string): DriveSession | null {
+  if (!clientId) return null;
+  try {
+    const raw = sessionStorage.getItem(DRIVE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DriveSession>;
+    if (
+      typeof parsed.accessToken !== 'string' ||
+      typeof parsed.expiresAt !== 'number' ||
+      parsed.clientId !== clientId
+    ) {
+      return null;
+    }
+    if (parsed.expiresAt <= Date.now() + 60_000) {
+      return null;
+    }
+    return {
+      accessToken: parsed.accessToken,
+      expiresAt: parsed.expiresAt,
+      clientId: parsed.clientId,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDriveSession(session: DriveSession): void {
+  try {
+    sessionStorage.setItem(DRIVE_SESSION_KEY, JSON.stringify(session));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function clearDriveSession(): void {
+  try {
+    sessionStorage.removeItem(DRIVE_SESSION_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export function extractClientIdFromUrl(): string | null {
+  if (typeof window === 'undefined') return null;
+
+  const searchParams = new URLSearchParams(window.location.search);
+  const fromSearch = searchParams.get('gdrive_client_id');
+  if (fromSearch && fromSearch.trim()) {
+    searchParams.delete('gdrive_client_id');
+    const nextSearch = searchParams.toString();
+    const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+    window.history.replaceState(null, '', cleanUrl);
+    return fromSearch.trim();
+  }
+
+  const hash = window.location.hash;
+  if (hash && hash.includes('gdrive_client_id=')) {
+    const rawHash = hash.startsWith('#') ? hash.slice(1) : hash;
+    const hashParams = new URLSearchParams(rawHash);
+    const fromHash = hashParams.get('gdrive_client_id');
+    if (fromHash && fromHash.trim()) {
+      hashParams.delete('gdrive_client_id');
+      const nextHash = hashParams.toString();
+      const cleanUrl = `${window.location.pathname}${window.location.search}${nextHash ? `#${nextHash}` : ''}`;
+      window.history.replaceState(null, '', cleanUrl);
+      return fromHash.trim();
+    }
+  }
+
+  return null;
+}
+
+let gisLoadPromise: Promise<void> | null = null;
+
+export function loadGisScript(): Promise<void> {
+  if (window.google?.accounts?.oauth2) {
+    return Promise.resolve();
+  }
+  if (gisLoadPromise) {
+    return gisLoadPromise;
+  }
+
+  gisLoadPromise = new Promise<void>((resolve, reject) => {
+    const timeoutId = window.setTimeout(() => {
+      gisLoadPromise = null;
+      reject(new Error('Google Login-Skript konnte nicht geladen werden (Timeout oder offline).'));
+    }, 12_000);
+
+    const finish = () => {
+      if (window.google?.accounts?.oauth2) {
+        window.clearTimeout(timeoutId);
+        resolve();
+      }
+    };
+
+    const existing = document.querySelector<HTMLScriptElement>(`script[src="${GIS_SCRIPT_URL}"]`);
+    if (existing) {
+      if (window.google?.accounts?.oauth2) {
+        finish();
+        return;
+      }
+      existing.addEventListener('load', finish, { once: true });
+      existing.addEventListener(
+        'error',
+        () => {
+          window.clearTimeout(timeoutId);
+          gisLoadPromise = null;
+          reject(new Error('Google Login-Skript konnte nicht geladen werden.'));
+        },
+        { once: true }
+      );
+      return;
+    }
+
+    const script = document.createElement('script');
+    script.src = GIS_SCRIPT_URL;
+    script.async = true;
+    script.defer = true;
+    script.onload = finish;
+    script.onerror = () => {
+      window.clearTimeout(timeoutId);
+      gisLoadPromise = null;
+      reject(new Error('Google Login-Skript konnte nicht geladen werden (Netzwerk prüfen).'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisLoadPromise;
+}
+
+export async function requestDriveToken(
+  clientId: string,
+  promptMode: '' | 'consent' | 'select_account' = ''
+): Promise<DriveSession> {
+  const cleanClientId = clientId.trim();
+  if (!cleanClientId) {
+    throw new Error('Bitte zuerst eine Google OAuth Client-ID eintragen.');
+  }
+
+  await loadGisScript();
+  const oauth2 = window.google?.accounts?.oauth2;
+  if (!oauth2) {
+    throw new Error('Google Identity Services sind noch nicht bereit.');
+  }
+
+  return new Promise<DriveSession>((resolve, reject) => {
+    let settled = false;
+    const tokenClient = oauth2.initTokenClient({
+      client_id: cleanClientId,
+      scope: DRIVE_SCOPE,
+      callback: (resp) => {
+        if (settled) return;
+        settled = true;
+        if (resp.error || !resp.access_token) {
+          reject(
+            new Error(
+              resp.error_description || resp.error || 'Google Anmeldung wurde abgebrochen.'
+            )
+          );
+          return;
+        }
+        const expiresIn = typeof resp.expires_in === 'number' ? resp.expires_in : 3600;
+        const session: DriveSession = {
+          accessToken: resp.access_token,
+          expiresAt: Date.now() + Math.max(60, expiresIn - 60) * 1000,
+          clientId: cleanClientId,
+        };
+        saveDriveSession(session);
+        resolve(session);
+      },
+      error_callback: (err) => {
+        if (settled) return;
+        settled = true;
+        const msg =
+          err.type === 'popup_closed'
+            ? 'Google Anmeldefenster wurde geschlossen.'
+            : err.type === 'popup_failed_to_open'
+            ? 'Popup wurde vom Browser blockiert. Bitte Popups für diese Seite erlauben.'
+            : err.message || 'Google Anmeldung fehlgeschlagen.';
+        reject(new Error(msg));
+      },
+    });
+
+    tokenClient.requestAccessToken({ prompt: promptMode });
+  });
+}
+
+async function driveFetch(url: string, token: string, init?: RequestInit): Promise<Response> {
+  const headers = new Headers(init?.headers);
+  headers.set('Authorization', `Bearer ${token}`);
+
+  const res = await fetch(url, { ...init, headers });
+  if (res.status === 401) {
+    throw new DriveAuthError();
+  }
+  return res;
+}
+
+async function parseErrorMessage(res: Response, fallback: string): Promise<string> {
+  try {
+    const data = (await res.json()) as { error?: { message?: string } };
+    if (data?.error?.message) return data.error.message;
+  } catch {
+    // ignore JSON parse failure
+  }
+  return `${fallback} (HTTP ${res.status})`;
+}
+
+export async function fetchDriveUserEmail(token: string): Promise<string | null> {
+  const res = await driveFetch(
+    'https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)',
+    token
+  );
+  if (!res.ok) return null;
+  const data = (await res.json()) as { user?: { emailAddress?: string } };
+  return data.user?.emailAddress ?? null;
+}
+
+export async function findSyncFile(
+  token: string
+): Promise<{ id: string; modifiedTime: string } | null> {
+  const q = encodeURIComponent(`name='${SYNC_FILE_NAME}' and trashed=false`);
+  const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=5`;
+  const res = await driveFetch(url, token);
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Konnte Google Drive nicht durchsuchen'));
+  }
+  const data = (await res.json()) as {
+    files?: Array<{ id?: string; modifiedTime?: string }>;
+  };
+  const first = data.files?.[0];
+  if (!first?.id) return null;
+  return {
+    id: first.id,
+    modifiedTime: first.modifiedTime ?? new Date().toISOString(),
+  };
+}
+
+export async function downloadSyncFile(token: string, fileId: string): Promise<LearningState> {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`;
+  const res = await driveFetch(url, token);
+  if (res.status === 404) {
+    throw new Error('SYNC_FILE_NOT_FOUND');
+  }
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Konnte Sync-Datei nicht von Drive laden'));
+  }
+  const parsed = (await res.json()) as Partial<LearningState>;
+  if (!parsed || !parsed.profile || !parsed.topicProgress) {
+    throw new Error('Ungültiges Format in lernatlas-sync.json.');
+  }
+  return parsed as LearningState;
+}
+
+export async function uploadSyncFile(
+  token: string,
+  payload: LearningState,
+  existingFileId?: string
+): Promise<{ id: string; modifiedTime: string }> {
+  const jsonBody = JSON.stringify(payload);
+
+  if (existingFileId) {
+    const patchUrl = `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(
+      existingFileId
+    )}?uploadType=media&fields=id,modifiedTime`;
+    const patchRes = await driveFetch(patchUrl, token, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+      body: jsonBody,
+    });
+    if (patchRes.ok) {
+      const data = (await patchRes.json()) as { id: string; modifiedTime?: string };
+      return { id: data.id, modifiedTime: data.modifiedTime ?? new Date().toISOString() };
+    }
+    if (patchRes.status !== 404) {
+      throw new Error(await parseErrorMessage(patchRes, 'Upload zu Google Drive fehlgeschlagen'));
+    }
+  }
+
+  const boundary = `lernatlas_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const metadata = JSON.stringify({
+    name: SYNC_FILE_NAME,
+    mimeType: 'application/json',
+    description: 'LernAtlas automatischer Lernstand-Sync',
+  });
+
+  const multipartBody = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    metadata,
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    jsonBody,
+    `--${boundary}--`,
+  ].join('\r\n');
+
+  const createUrl =
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,modifiedTime';
+  const createRes = await driveFetch(createUrl, token, {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body: multipartBody,
+  });
+
+  if (!createRes.ok) {
+    throw new Error(
+      await parseErrorMessage(createRes, 'Konnte Sync-Datei auf Google Drive nicht anlegen')
+    );
+  }
+  const created = (await createRes.json()) as { id: string; modifiedTime?: string };
+  return { id: created.id, modifiedTime: created.modifiedTime ?? new Date().toISOString() };
+}
+
+export function prepareStateForDrive(state: LearningState, syncApiKey: boolean): LearningState {
+  return {
+    ...state,
+    updatedAt: state.updatedAt ?? new Date().toISOString(),
+    profile: {
+      ...state.profile,
+      apiKey: syncApiKey ? state.profile.apiKey : '',
+    },
+  };
+}
+
+export function mergeRemoteState(
+  remote: LearningState,
+  local: LearningState,
+  syncApiKey: boolean
+): LearningState {
+  const remoteApiKey = remote.profile?.apiKey?.trim() ?? '';
+  const localApiKey = local.profile?.apiKey?.trim() ?? '';
+  const resolvedApiKey = syncApiKey
+    ? remoteApiKey || localApiKey
+    : localApiKey;
+
+  return {
+    ...remote,
+    pendenzen: Array.isArray(remote.pendenzen) ? remote.pendenzen : buildStarterPendenzen(),
+    updatedAt: remote.updatedAt ?? new Date().toISOString(),
+    profile: {
+      ...remote.profile,
+      apiKey: resolvedApiKey,
+    },
+  };
+}

@@ -1,0 +1,227 @@
+export type WorldId = 'ph-nms' | 'bible' | 'books' | string;
+
+export type ActiveView =
+  | 'map'
+  | 'compass'
+  | 'deadlines'
+  | 'explorer'
+  | 'teddy'
+  | 'curveball'
+  | 'boss'
+  | 'bible'
+  | 'books';
+
+export type RegionStatus = 'unexplored' | 'discovered' | 'exploring' | 'mastered';
+export type DecayStatus = 'unexplored' | 'fresh' | 'due_soon' | 'overdue';
+
+export interface MindmapLeaf {
+  id: string;
+  title: string;
+  detail: string;
+  example?: string;
+}
+
+export interface MindmapBranch {
+  id: string;
+  title: string;
+  summary: string;
+  curiosityHook: string;
+  children: MindmapLeaf[];
+  isUserAdded?: boolean;
+}
+
+export interface CurveballQuestion {
+  id: string;
+  topicId: string;
+  question: string;
+  trapHint: string;
+  idealAnswer: string;
+  difficulty: 'tricky' | 'fies' | 'boss';
+  isUserCreated?: boolean;
+  isAiGenerated?: boolean;
+  createdAt?: string;
+}
+
+export interface BossQuestion {
+  id: string;
+  topicId: string;
+  prompt: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export interface TeddyPrompt {
+  id: string;
+  title: string;
+  scenario: string;
+  keyConcepts: string[];
+}
+
+export interface PrimitiveCard {
+  id: string;
+  term: string;
+  definition: string;
+  example: string;
+}
+
+export interface TopicRegion {
+  id: string;
+  subjectId: string;
+  number: number;
+  title: string;
+  subtitle: string;
+  regionName: string;
+  coords: { x: number; y: number };
+  connections: string[];
+  bigPicture: string;
+  whyItMatters: string;
+  boneStructure: MindmapBranch[];
+  lernziele: string[];
+  sourceFiles: string[];
+  curveballs: CurveballQuestion[];
+  bossQuestions: BossQuestion[];
+  teddyPrompts: TeddyPrompt[];
+  primitives: PrimitiveCard[];
+}
+
+export interface TopicProgress {
+  topicId: string;
+  status: RegionStatus;
+  mastery: number; // 0..100
+  easeFactor: number;
+  intervalDays: number;
+  repetitions: number;
+  nextReviewAt: string | null;
+  lastReviewedAt: string | null;
+  exploredBranchIds: string[];
+  starredBranchIds: string[];
+  completedLernziele: number[];
+  personalBranches: MindmapBranch[];
+  personalNotes: string;
+  masteredPrimitives: string[];
+}
+
+export interface BibleVerse {
+  id: string;
+  reference: string;
+  translation: string;
+  text: string;
+  theme: string;
+  chunks: string[];
+  mastery: number;
+  intervalDays: number;
+  easeFactor: number;
+  repetitions: number;
+  nextReviewAt: string | null;
+  lastReviewedAt: string | null;
+  streak: number;
+}
+
+export interface BookFact {
+  id: string;
+  text: string;
+  whyItMatters: string;
+  mastered: boolean;
+}
+
+export interface BookEntry {
+  id: string;
+  title: string;
+  author: string;
+  category: string;
+  bigPicture: string;
+  facts: BookFact[];
+  curveballs: CurveballQuestion[];
+  tags: string[];
+  addedAt: string;
+  lastReviewedAt?: string | null;
+}
+
+export interface DailyQuest {
+  id: string;
+  title: string;
+  description: string;
+  target: number;
+  progress: number;
+  xpReward: number;
+  completed: boolean;
+  actionView: ActiveView;
+  topicId?: string;
+}
+
+export interface CustomSubject {
+  id: string;
+  name: string;
+  subtitle: string;
+  accentColor: string;
+  bigPicture: string;
+  createdAt: string;
+}
+
+export interface BossTrophy {
+  id: string;
+  title: string;
+  earnedAt: string;
+  score: number;
+  total: number;
+}
+
+export interface ActivityEntry {
+  id: string;
+  timestamp: string;
+  type: 'discover' | 'teddy' | 'curveball' | 'boss' | 'bible' | 'book' | 'voice' | 'mindmap' | 'pendenz';
+  label: string;
+  xpEarned: number;
+}
+
+export type PendenzCategory = 'exam' | 'task';
+export type PendenzStatus = 'todo' | 'in_progress' | 'done';
+
+export interface PendenzSubtask {
+  id: string;
+  label: string;
+  done: boolean;
+}
+
+export interface PendenzItem {
+  id: string;
+  title: string;
+  category: PendenzCategory;
+  kindLabel: string;
+  dueDate: string; // YYYY-MM-DD
+  dueTime?: string; // HH:MM
+  estimatedMinutes: number;
+  subjectId?: string;
+  linkedTopicIds?: string[];
+  notes?: string;
+  subtasks?: PendenzSubtask[];
+  status: PendenzStatus;
+  createdAt: string;
+  completedAt?: string | null;
+}
+
+export interface UserProfile {
+  xp: number;
+  level: number;
+  streakDays: number;
+  lastActiveDate: string;
+  soundEnabled: boolean;
+  apiKey: string;
+  dailyQuests: DailyQuest[];
+  questsDate: string;
+  customSubjects: CustomSubject[];
+  customTopics: TopicRegion[];
+  customCurveballs: CurveballQuestion[];
+  bossTrophies: BossTrophy[];
+  activityLog: ActivityEntry[];
+}
+
+export interface LearningState {
+  profile: UserProfile;
+  topicProgress: Record<string, TopicProgress>;
+  bibleVerses: BibleVerse[];
+  books: BookEntry[];
+  pendenzen: PendenzItem[];
+  updatedAt?: string;
+}
