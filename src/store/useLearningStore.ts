@@ -34,8 +34,31 @@ import {
 } from '../types/learning';
 import { calculateNextReview, calculateVerseReview, getLevelInfo } from '../utils/spacedRepetition';
 import { soundFx } from '../utils/sounds';
+import { sanitizeApiKey } from '../services/geminiService';
 
 const STORAGE_KEY = 'lernatlas_v1_state';
+const API_KEY_STORAGE_KEY = 'lernatlas_v1_gemini_api_key';
+
+function loadSavedApiKey(): string {
+  try {
+    return sanitizeApiKey(localStorage.getItem(API_KEY_STORAGE_KEY) ?? '');
+  } catch {
+    return '';
+  }
+}
+
+function persistApiKey(key: string): void {
+  const clean = sanitizeApiKey(key);
+  try {
+    if (clean) {
+      localStorage.setItem(API_KEY_STORAGE_KEY, clean);
+    } else {
+      localStorage.removeItem(API_KEY_STORAGE_KEY);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export interface XpToast {
   id: string;
@@ -104,9 +127,16 @@ interface LearningContextValue {
 const LearningContext = createContext<LearningContextValue | null>(null);
 
 function loadStoredState(): LearningState {
+  const savedKey = loadSavedApiKey();
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialLearningState();
+    if (!raw) {
+      const initial = createInitialLearningState();
+      if (savedKey) {
+        initial.profile.apiKey = savedKey;
+      }
+      return initial;
+    }
     const parsed = JSON.parse(raw) as LearningState;
     const todayStr = new Date().toISOString().slice(0, 10);
 
@@ -135,9 +165,20 @@ function loadStoredState(): LearningState {
       parsed.updatedAt = parsed.profile?.activityLog?.[0]?.timestamp ?? new Date().toISOString();
     }
 
+    const stateKey = sanitizeApiKey(parsed.profile?.apiKey ?? '');
+    const effectiveKey = stateKey || savedKey;
+    parsed.profile.apiKey = effectiveKey;
+    if (effectiveKey && effectiveKey !== savedKey) {
+      persistApiKey(effectiveKey);
+    }
+
     return parsed;
   } catch {
-    return createInitialLearningState();
+    const initial = createInitialLearningState();
+    if (savedKey) {
+      initial.profile.apiKey = savedKey;
+    }
+    return initial;
   }
 }
 
@@ -198,7 +239,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const mutateState = useCallback(
     (updater: LearningState | ((prev: LearningState) => LearningState)) => {
-      mutateState((prev) => {
+      setState((prev) => {
         const next = typeof updater === 'function' ? updater(prev) : updater;
         if (next === prev) return prev;
         let nowIso = new Date().toISOString();
@@ -206,10 +247,16 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const bumpedMs = Date.parse(nowIso) + 1;
           nowIso = new Date(Number.isNaN(bumpedMs) ? Date.now() + 1 : bumpedMs).toISOString();
         }
-        return {
+        const updated: LearningState = {
           ...next,
           updatedAt: nowIso,
         };
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+        } catch {
+          // ignore quota errors
+        }
+        return updated;
       });
     },
     []
@@ -302,6 +349,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         if (remoteTs > localTs && !hasPendingRef.current) {
           const merged = mergeRemoteState(remoteState, stateRef.current, cfg.syncApiKey);
+          if (merged.profile.apiKey) {
+            persistApiKey(merged.profile.apiKey);
+          }
           lastRemoteAppliedAtRef.current = merged.updatedAt;
           setState(merged);
           setHasPendingChanges(false);
@@ -419,6 +469,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       const remote = await downloadSyncFile(token, fileId);
       const merged = mergeRemoteState(remote, stateRef.current, configRef.current.syncApiKey);
+      if (merged.profile.apiKey) {
+        persistApiKey(merged.profile.apiKey);
+      }
       lastRemoteAppliedAtRef.current = merged.updatedAt;
       setState(merged);
       setHasPendingChanges(false);
@@ -984,9 +1037,11 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const setApiKey = (key: string) => {
+    const clean = sanitizeApiKey(key);
+    persistApiKey(clean);
     mutateState((prev) => ({
       ...prev,
-      profile: { ...prev.profile, apiKey: key.trim() },
+      profile: { ...prev.profile, apiKey: clean },
     }));
   };
 
@@ -1156,6 +1211,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!Array.isArray(parsed.pendenzen)) {
         parsed.pendenzen = buildStarterPendenzen();
       }
+      const importedKey = sanitizeApiKey(parsed.profile.apiKey ?? '');
+      const fallbackKey = sanitizeApiKey(stateRef.current.profile.apiKey ?? '') || loadSavedApiKey();
+      const effectiveKey = importedKey || fallbackKey;
+      parsed.profile.apiKey = effectiveKey;
+      if (effectiveKey) {
+        persistApiKey(effectiveKey);
+      }
       mutateState(parsed);
       return true;
     } catch {
@@ -1164,7 +1226,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const resetAllData = () => {
+    const keptApiKey = sanitizeApiKey(stateRef.current.profile.apiKey ?? '') || loadSavedApiKey();
     const fresh = createInitialLearningState();
+    fresh.profile.apiKey = keptApiKey;
     mutateState({ ...fresh, updatedAt: new Date().toISOString() });
   };
 

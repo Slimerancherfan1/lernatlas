@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
@@ -9,6 +9,8 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
   KeyRound,
   Link2,
   Loader2,
@@ -16,12 +18,19 @@ import {
   PlusCircle,
   RefreshCw,
   RotateCcw,
+  Save,
   Sparkles,
   Upload,
   X,
 } from 'lucide-react';
 import { useLearningStore } from '../store/useLearningStore';
-import { generateModuleFromNotes, testGeminiConnection } from '../services/geminiService';
+import { generateModuleFromNotes, sanitizeApiKey, testGeminiConnection } from '../services/geminiService';
+
+function maskApiKey(key: string): string {
+  const clean = sanitizeApiKey(key);
+  if (clean.length <= 10) return '••••••••';
+  return `${clean.slice(0, 6)}••••${clean.slice(-4)}`;
+}
 
 interface SettingsModalProps {
   initialTab?: 'api' | 'subject' | 'backup';
@@ -46,8 +55,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [tab, setTab] = useState<'api' | 'subject' | 'backup'>(initialTab);
   const [keyInput, setKeyInput] = useState(state.profile.apiKey);
+  const [showKey, setShowKey] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
+
+  useEffect(() => {
+    setKeyInput(state.profile.apiKey);
+  }, [state.profile.apiKey]);
 
   const [clientIdInput, setClientIdInput] = useState(driveSync.clientId);
   const [clientIdSaved, setClientIdSaved] = useState(false);
@@ -62,12 +77,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const fileRef = useRef<HTMLInputElement | null>(null);
 
-  const handleSaveAndTestKey = async () => {
-    setApiKey(keyInput);
+  const handleSaveKeyOnly = () => {
+    const clean = sanitizeApiKey(keyInput);
+    if (!clean) {
+      setSavedNotice(null);
+      setTestResult({ ok: false, message: 'Bitte zuerst einen API-Key einfügen.' });
+      return;
+    }
+    setKeyInput(clean);
+    setApiKey(clean);
+    setTestResult(null);
+    setSavedNotice('API-Key dauerhaft gespeichert! Er bleibt nach jedem Neustart erhalten.');
+  };
+
+  const handleSaveAndTestKey = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const clean = sanitizeApiKey(keyInput);
+    if (!clean) {
+      setSavedNotice(null);
+      setTestResult({ ok: false, message: 'Bitte zuerst einen API-Key eingeben.' });
+      return;
+    }
+    setKeyInput(clean);
+    setApiKey(clean);
+    setSavedNotice('API-Key dauerhaft gespeichert!');
     setTesting(true);
-    const res = await testGeminiConnection(keyInput);
-    setTestResult(res);
-    setTesting(false);
+    setTestResult(null);
+    try {
+      const res = await testGeminiConnection(clean);
+      if (res.ok) {
+        setTestResult(res);
+      } else {
+        setTestResult({
+          ok: false,
+          message: `${res.message} (Hinweis: Der Key wurde trotzdem lokal gespeichert.)`,
+        });
+      }
+    } finally {
+      setTesting(false);
+    }
   };
 
   const handleCreateSubject = async (e: React.FormEvent) => {
@@ -223,6 +271,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="overflow-y-auto p-6">
           {tab === 'api' && (
             <div className="space-y-4">
+              {state.profile.apiKey && (
+                <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 px-4 py-3 text-xs font-medium text-emerald-200">
+                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-300" />
+                  <span>
+                    API-Key ist dauerhaft gespeichert ({maskApiKey(state.profile.apiKey)}) – du musst ihn nicht erneut einfügen.
+                  </span>
+                </div>
+              )}
+
               <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/20 p-4 text-xs leading-relaxed text-slate-200">
                 <div className="mb-1.5 font-bold text-emerald-300">
                   So bekommst du in 60 Sekunden einen kostenlosen Gemini API-Key:
@@ -249,49 +306,101 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-amber-200">
                       AIza...
                     </code>
-                    ) und füge ihn hier unten ein – er wird nur lokal in deinem Browser
-                    gespeichert.
+                    ) und füge ihn hier unten ein – er wird lokal in deinem Browser (und optional in
+                    deinem Google Drive Sync) dauerhaft gespeichert.
                   </li>
                 </ol>
               </div>
 
-              <div>
-                <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
-                  <KeyRound className="h-3.5 w-3.5 text-amber-300" />
-                  <span>Dein Gemini API-Key</span>
-                </label>
-                <input
-                  type="password"
-                  value={keyInput}
-                  onChange={(e) => setKeyInput(e.target.value)}
-                  placeholder="AIzaSy..."
-                  className="mt-1.5 w-full rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 font-mono-code text-sm text-white focus:border-amber-400 focus:outline-none"
-                />
-              </div>
+              <form onSubmit={handleSaveAndTestKey} className="space-y-4">
+                <div>
+                  <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                    <KeyRound className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Dein Gemini API-Key</span>
+                  </label>
+                  <div className="relative mt-1.5">
+                    <input
+                      type={showKey ? 'text' : 'password'}
+                      value={keyInput}
+                      autoComplete="off"
+                      autoCorrect="off"
+                      autoCapitalize="off"
+                      spellCheck={false}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setKeyInput(val);
+                        if (val !== state.profile.apiKey) {
+                          setSavedNotice(null);
+                        }
+                      }}
+                      onPaste={(e) => {
+                        const pasted = e.clipboardData?.getData('text') ?? '';
+                        const cleaned = sanitizeApiKey(pasted);
+                        if (cleaned.startsWith('AIza') && cleaned.length >= 25) {
+                          e.preventDefault();
+                          setKeyInput(cleaned);
+                          setApiKey(cleaned);
+                          setTestResult(null);
+                          setSavedNotice('API-Key automatisch erkannt & dauerhaft gespeichert!');
+                        }
+                      }}
+                      placeholder="AIzaSy..."
+                      className="w-full rounded-xl border border-slate-700 bg-slate-900 py-2.5 pr-10 pl-3.5 font-mono-code text-sm text-white focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((prev) => !prev)}
+                      aria-label={showKey ? 'API-Key verbergen' : 'API-Key anzeigen'}
+                      title={showKey ? 'API-Key verbergen' : 'API-Key anzeigen'}
+                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                    >
+                      {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={handleSaveAndTestKey}
-                  disabled={testing}
-                  className="flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
-                >
-                  {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                  <span>Speichern & Verbindung testen</span>
-                </button>
-
-                {keyInput && (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => {
-                      setKeyInput('');
-                      setApiKey('');
-                      setTestResult(null);
-                    }}
-                    className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-400 hover:text-white"
+                    type="submit"
+                    disabled={testing}
+                    className="flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300 disabled:opacity-50"
                   >
-                    Key entfernen
+                    {testing ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                    <span>Speichern & Verbindung testen</span>
                   </button>
-                )}
-              </div>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveKeyOnly}
+                    disabled={testing}
+                    className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                  >
+                    <Save className="h-4 w-4" />
+                    <span>Nur speichern</span>
+                  </button>
+
+                  {(keyInput || state.profile.apiKey) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKeyInput('');
+                        setApiKey('');
+                        setTestResult(null);
+                        setSavedNotice(null);
+                      }}
+                      className="rounded-xl border border-slate-700 px-3 py-2 text-xs text-slate-400 hover:text-white"
+                    >
+                      Key entfernen
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {savedNotice && (
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/15 p-3 text-xs text-emerald-200">
+                  {savedNotice}
+                </div>
+              )}
 
               {testResult && (
                 <div

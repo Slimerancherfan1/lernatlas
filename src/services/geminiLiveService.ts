@@ -1,4 +1,5 @@
 import { Behavior, GoogleGenAI, LiveServerMessage, Modality, Session, Type } from '@google/genai';
+import { sanitizeApiKey } from './geminiService';
 import { LearningState, PendenzCategory, TopicRegion } from '../types/learning';
 import { computePendenzPriority, formatDueCountdown, formatEffort, toLocalDateKey } from '../utils/companionGuide';
 import { getDecayStatus } from '../utils/spacedRepetition';
@@ -202,7 +203,7 @@ export class GeminiLiveCoachController {
 
     try {
       const ai = new GoogleGenAI({
-        apiKey: apiKey.trim(),
+        apiKey: sanitizeApiKey(apiKey),
         httpOptions: { apiVersion: 'v1beta' },
       });
 

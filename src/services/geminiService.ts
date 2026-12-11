@@ -28,12 +28,17 @@ function extractJsonObject<T>(raw: string): T | null {
   }
 }
 
+export function sanitizeApiKey(raw: string): string {
+  return raw.trim().replace(/^["']+|["']+$/g, '').replace(/\s+/g, '');
+}
+
 export async function testGeminiConnection(apiKey: string): Promise<{ ok: boolean; message: string }> {
-  if (!apiKey.trim()) {
+  const cleanKey = sanitizeApiKey(apiKey);
+  if (!cleanKey) {
     return { ok: false, message: 'Bitte zuerst einen API-Key eingeben.' };
   }
   try {
-    const client = new GoogleGenAI({ apiKey: apiKey.trim() });
+    const client = new GoogleGenAI({ apiKey: cleanKey });
     const interaction = await client.interactions.create({
       model: TEXT_MODEL,
       input: 'Antworte nur mit: Verbindung zu Gemini 4 Hydrogen aktiv!',
@@ -68,7 +73,7 @@ export async function teddyRespond(
   history: TeddyTurn[],
   userExplanation: string
 ): Promise<TeddyResponseResult> {
-  const client = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const client = new GoogleGenAI({ apiKey: sanitizeApiKey(apiKey) });
 
   const transcript = history
     .map((h) => `${h.role === 'user' ? 'Lehrperson' : 'Teddy'}: ${h.text}`)
@@ -124,7 +129,7 @@ export async function generateCurveball(
   topic: TopicRegion,
   existingQuestions: CurveballQuestion[]
 ): Promise<Omit<CurveballQuestion, 'id' | 'createdAt'>> {
-  const client = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const client = new GoogleGenAI({ apiKey: sanitizeApiKey(apiKey) });
 
   const boneSummary = topic.boneStructure
     .map((b) => `- ${b.title}: ${b.summary}`)
@@ -187,7 +192,7 @@ export async function evaluateCurveballAnswer(
   question: CurveballQuestion,
   userAnswer: string
 ): Promise<CurveballEvalResult> {
-  const client = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const client = new GoogleGenAI({ apiKey: sanitizeApiKey(apiKey) });
 
   const prompt = `Du bewertest eine Antwort auf eine PH-Prüfungs-Curveball-Frage.
 Frage: ${question.question}
@@ -232,7 +237,7 @@ export async function generateBossQuestions(
   topics: TopicRegion[],
   count = 5
 ): Promise<BossQuestion[]> {
-  const client = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const client = new GoogleGenAI({ apiKey: sanitizeApiKey(apiKey) });
 
   const context = topics
     .map((t) => `[${t.id}] Thema ${t.number} ${t.title}: ${t.bigPicture}`)
@@ -289,7 +294,7 @@ export async function generateModuleFromNotes(
   bigPicture: string;
   topics: Omit<TopicRegion, 'id' | 'subjectId'>[];
 }> {
-  const client = new GoogleGenAI({ apiKey: apiKey.trim() });
+  const client = new GoogleGenAI({ apiKey: sanitizeApiKey(apiKey) });
 
   const prompt = `Ein Student lernt "von aussen nach innen" (zuerst das grosse Ganze / Bone Structure, dann Verästelungen).
 Fach: "${subjectName}"
@@ -414,9 +419,10 @@ export async function parsePendenzWithGemini(
   subjects: { id: string; name: string }[],
   todayIso: string
 ): Promise<ParsedGeminiPendenz | null> {
-  if (!apiKey.trim() || !spokenText.trim()) return null;
+  const cleanKey = sanitizeApiKey(apiKey);
+  if (!cleanKey || !spokenText.trim()) return null;
   try {
-    const client = new GoogleGenAI({ apiKey: apiKey.trim() });
+    const client = new GoogleGenAI({ apiKey: cleanKey });
     const subjList = subjects.map((s) => `${s.id}: ${s.name}`).join(' | ');
     const prompt = `Du extrahierst eine Studien-Pendenz / Prüfung / Abgabe / Gruppenarbeit aus gesprochener Sprache.
 Heute ist ${todayIso}.
