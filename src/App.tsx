@@ -6,10 +6,12 @@ import { CompanionDock } from './components/CompanionDock';
 import { CurveballArena } from './components/CurveballArena';
 import { DailyCompass } from './components/DailyCompass';
 import { DeadlinesHub } from './components/DeadlinesHub';
+import { ExamReadinessTracker } from './components/ExamReadinessTracker';
 import { MyWorld } from './components/MyWorld';
 import { NavigationRail } from './components/NavigationRail';
 import { PrimitivesForge } from './components/PrimitivesForge';
 import { SettingsModal } from './components/SettingsModal';
+import { SkillTreeHub } from './components/SkillTreeHub';
 import { TeddyCoach } from './components/TeddyCoach';
 import { TopHud } from './components/TopHud';
 import { TopicExplorer } from './components/TopicExplorer';
@@ -80,6 +82,7 @@ const CockpitShell: React.FC = () => {
           setSettingsOpen(true);
         }}
         onOpenWorld={() => setActiveView('world')}
+        onOpenSkills={() => setActiveView('skills')}
       />
 
       <NavigationRail
@@ -123,6 +126,22 @@ const CockpitShell: React.FC = () => {
 
         {activeView === 'world' && <MyWorld />}
 
+        {activeView === 'tracker' && (
+          <ExamReadinessTracker
+            activeSubjectId={activeSubjectId}
+            onSelectSubject={(id) => {
+              setActiveSubjectId(id);
+              const first = allTopics.find((t) => t.subjectId === id);
+              if (first) setSelectedTopicId(first.id);
+            }}
+            onNavigate={handleNavigate}
+          />
+        )}
+
+        {activeView === 'skills' && (
+          <SkillTreeHub onOpenWorld={() => setActiveView('world')} />
+        )}
+
         {activeView === 'deadlines' && (
           <DeadlinesHub
             highlightedPendenzId={highlightedPendenzId}
@@ -165,6 +184,7 @@ const CockpitShell: React.FC = () => {
         {activeView === 'boss' && (
           <BossFight
             initialTopicId={selectedTopicId}
+            activeSubjectId={activeSubjectId}
             onOpenSettings={() => {
               setSettingsTab('gemini');
               setSettingsOpen(true);

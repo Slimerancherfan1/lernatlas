@@ -8,6 +8,7 @@ import {
   Sparkles,
   Trees,
 } from 'lucide-react';
+import { computeActiveRpgBonuses, getDiscountedWorldCost } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
 import { WORLD_ITEMS } from '../utils/workflow';
 
@@ -42,6 +43,7 @@ export const MyWorld: React.FC = () => {
   const { state, unlockWorldItem } = useLearningStore();
   const coins = state.profile.coins ?? 0;
   const unlocked = state.profile.unlockedWorldItems ?? [];
+  const rpg = computeActiveRpgBonuses(state.profile);
 
   const has = (id: string) => unlocked.includes(id);
 
@@ -261,7 +263,8 @@ export const MyWorld: React.FC = () => {
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {WORLD_ITEMS.map((item) => {
             const isUnlocked = has(item.id);
-            const canAfford = coins >= item.cost;
+            const finalCost = getDiscountedWorldCost(item.cost, rpg.worldDiscountPct);
+            const canAfford = coins >= finalCost;
 
             return (
               <div
@@ -281,7 +284,14 @@ export const MyWorld: React.FC = () => {
                     </span>
                     <span className="inline-flex items-center gap-1 font-mono-code text-xs font-bold text-amber-200">
                       <Coins className="h-3.5 w-3.5 text-amber-300" />
-                      {item.cost}
+                      {rpg.worldDiscountPct > 0 && finalCost < item.cost ? (
+                        <>
+                          <span className="text-slate-500 line-through">{item.cost}</span>
+                          <span className="text-emerald-300">{finalCost}</span>
+                        </>
+                      ) : (
+                        item.cost
+                      )}
                     </span>
                   </div>
                   <h3 className="mt-2.5 text-base font-bold text-white">{item.name}</h3>
@@ -309,12 +319,12 @@ export const MyWorld: React.FC = () => {
                       {canAfford ? (
                         <>
                           <Sparkles className="h-3.5 w-3.5" />
-                          <span>Bauen ({item.cost} Münzen)</span>
+                          <span>Bauen ({finalCost} Münzen)</span>
                         </>
                       ) : (
                         <>
                           <Lock className="h-3.5 w-3.5" />
-                          <span>Noch {item.cost - coins} Münzen</span>
+                          <span>Noch {finalCost - coins} Münzen</span>
                         </>
                       )}
                     </button>

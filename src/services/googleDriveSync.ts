@@ -1,4 +1,8 @@
-import { buildStarterPendenzen, DEFAULT_GEMINI_LINKS } from '../data/starterData';
+import {
+  buildStarterPendenzen,
+  DEFAULT_GEMINI_LINKS,
+  DEFAULT_SUBJECT_EXAM_CONFIGS,
+} from '../data/starterData';
 import { GeminiLinksConfig, LearningState } from '../types/learning';
 
 export const DRIVE_SCOPE =
@@ -769,6 +773,22 @@ export function prepareStateForDrive(state: LearningState): LearningState {
       unlockedWorldItems: Array.isArray(state.profile.unlockedWorldItems)
         ? state.profile.unlockedWorldItems
         : [],
+      subjectExamConfigs: {
+        ...DEFAULT_SUBJECT_EXAM_CONFIGS,
+        ...(state.profile.subjectExamConfigs ?? {}),
+      },
+      bossHistory: Array.isArray(state.profile.bossHistory) ? state.profile.bossHistory : [],
+      heroClass: state.profile.heroClass ?? null,
+      unlockedSkillIds: Array.isArray(state.profile.unlockedSkillIds)
+        ? state.profile.unlockedSkillIds
+        : [],
+      claimedMilestoneIds: Array.isArray(state.profile.claimedMilestoneIds)
+        ? state.profile.claimedMilestoneIds
+        : [],
+      bonusSkillPoints:
+        typeof state.profile.bonusSkillPoints === 'number' ? state.profile.bonusSkillPoints : 0,
+      spentSkillPoints:
+        typeof state.profile.spentSkillPoints === 'number' ? state.profile.spentSkillPoints : 0,
     },
   };
 }
@@ -816,6 +836,35 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
       unlockedWorldItems: Array.isArray(remote.profile?.unlockedWorldItems)
         ? remote.profile.unlockedWorldItems
         : local.profile?.unlockedWorldItems ?? [],
+      subjectExamConfigs: {
+        ...DEFAULT_SUBJECT_EXAM_CONFIGS,
+        ...(local.profile?.subjectExamConfigs ?? {}),
+        ...(remote.profile?.subjectExamConfigs ?? {}),
+      },
+      bossHistory: Array.isArray(remote.profile?.bossHistory)
+        ? remote.profile.bossHistory
+        : local.profile?.bossHistory ?? [],
+      heroClass: remote.profile?.heroClass ?? local.profile?.heroClass ?? null,
+      unlockedSkillIds: Array.from(
+        new Set([
+          ...(local.profile?.unlockedSkillIds ?? []),
+          ...(remote.profile?.unlockedSkillIds ?? []),
+        ])
+      ),
+      claimedMilestoneIds: Array.from(
+        new Set([
+          ...(local.profile?.claimedMilestoneIds ?? []),
+          ...(remote.profile?.claimedMilestoneIds ?? []),
+        ])
+      ),
+      bonusSkillPoints: Math.max(
+        remote.profile?.bonusSkillPoints ?? 0,
+        local.profile?.bonusSkillPoints ?? 0
+      ),
+      spentSkillPoints: Math.max(
+        remote.profile?.spentSkillPoints ?? 0,
+        local.profile?.spentSkillPoints ?? 0
+      ),
     },
   };
 }

@@ -1,0 +1,784 @@
+import { DEFAULT_SUBJECT_EXAM_CONFIGS } from '../data/starterData';
+import {
+  ActiveView,
+  BossFightAttempt,
+  LearningState,
+  MindmapSkinningCriterionId,
+  SpickerStatus,
+  SubjectExamConfig,
+  TopicProgress,
+  TopicRegion,
+} from '../types/learning';
+import { formatDueCountdown } from './companionGuide';
+import { getDecayStatus } from './spacedRepetition';
+
+export interface SkinningCriterionDef {
+  id: MindmapSkinningCriterionId;
+  letter: string;
+  title: string;
+  shortTitle: string;
+  description: string;
+}
+
+export const MINDMAP_SKINNING_CRITERIA: SkinningCriterionDef[] = [
+  {
+    id: 'grouped',
+    letter: 'G',
+    title: 'Gruppiert',
+    shortTitle: 'Gruppiert',
+    description: 'Verwandte Konzepte sind klar geclustert & hierarchisch geordnet.',
+  },
+  {
+    id: 'interconnected',
+    letter: 'I',
+    title: 'Verknüpft',
+    shortTitle: 'Verknüpft',
+    description: 'Querverbindungen & Pfeile zeigen Zusammenhänge zwischen Ästen.',
+  },
+  {
+    id: 'non_verbal',
+    letter: 'N',
+    title: 'Non-verbal / Visuell',
+    shortTitle: 'Visuell',
+    description: 'Viele visuelle Elemente, Symbole & Skizzen statt Textwände.',
+  },
+  {
+    id: 'directional',
+    letter: 'D',
+    title: 'Directional',
+    shortTitle: 'Pfad klar',
+    description: 'Klarer Startpunkt & eindeutiger Weg (man weiss sofort, wo man startet und wohin es geht).',
+  },
+  {
+    id: 'emphasized',
+    letter: 'E',
+    title: 'Emphasized',
+    shortTitle: 'Betont',
+    description: 'Wichtigstes ist unterstrichen, farblich hervorgehoben & klar gewichtet.',
+  },
+];
+
+export const SPICKER_STATUS_OPTIONS: Array<{
+  id: SpickerStatus;
+  label: string;
+  hint: string;
+  scoreRatio: number;
+}> = [
+  { id: 'none', label: 'Noch nicht gestartet', hint: 'Spicker noch offen', scoreRatio: 0 },
+  { id: 'draft', label: 'Entwurf / Rohfassung', hint: 'Erste Themen gesammelt', scoreRatio: 0.4 },
+  { id: 'ready', label: 'Fertig gestaltet', hint: 'Sauber & vollständig aufgebaut', scoreRatio: 0.8 },
+  { id: 'tested', label: 'Im Probe-Test erprobt', hint: 'Damit blind & unter Zeitdruck geübt', scoreRatio: 1 },
+];
+
+export function getSkinningProgress(progress?: TopicProgress): {
+  done: number;
+  total: number;
+  isPerfect: boolean;
+} {
+  const checklist = progress?.skinningChecklist;
+  const checklistCount = checklist
+    ? MINDMAP_SKINNING_CRITERIA.reduce((sum, c) => sum + (checklist[c.id] ? 1 : 0), 0)
+    : 0;
+  const done =
+    checklistCount > 0 ? checklistCount : progress?.workflowSteps?.skin_mindmap ? 5 : 0;
+  return {
+    done,
+    total: MINDMAP_SKINNING_CRITERIA.length,
+    isPerfect: done >= MINDMAP_SKINNING_CRITERIA.length,
+  };
+}
+
+export function getSubjectExamConfig(state: LearningState, subjectId: string): SubjectExamConfig {
+  const fallback: SubjectExamConfig = DEFAULT_SUBJECT_EXAM_CONFIGS[subjectId] ?? {
+    subjectId,
+    examFormat: 'Prüfung',
+    targetGrade: '5.0',
+    spickerAllowed: false,
+    spickerStatus: 'none',
+  };
+  const saved = state.profile.subjectExamConfigs?.[subjectId];
+  return {
+    ...fallback,
+    ...(saved ?? {}),
+    subjectId,
+  };
+}
+
+export interface TopicReadinessBreakdown {
+  topic: TopicRegion;
+  score: number;
+  stage: 'not_started' | 'foundation' | 'skinning' | 'testing' | 'ready';
+  preStudyDone: boolean;
+  mindmapDone: boolean;
+  seminarDone: boolean;
+  skinningDone: number;
+  isMindmapPerfect: boolean;
+  srStatus: 'none' | 'overdue' | 'due_soon' | 'fresh';
+  repetitions: number;
+  curveballPassed: number;
+  curveballAttempted: number;
+  curveballRate: number | null;
+  bossAttempts: number;
+  lastBossRatio: number | null;
+  avgBossRatio: number | null;
+  confidence: 1 | 2 | 3 | 4 | 5 | 0;
+  memorized: boolean;
+  lernzieleDone: number;
+  lernzieleTotal: number;
+  flashcardsDone: number;
+  flashcardsTotal: number;
+  illusionWarning: boolean;
+  nextStepLabel: string;
+  nextStepView: ActiveView;
+}
+
+export function computeTopicReadiness(
+  topic: TopicRegion,
+  progress: TopicProgress | undefined,
+  state: LearningState
+): TopicReadinessBreakdown {
+  const wf = progress?.workflowSteps ?? {};
+  const preStudyDone = Boolean(wf.pre_study);
+  const mindmapDone = Boolean(wf.mindmap);
+  const seminarDone = Boolean(wf.seminar_details);
+  const skinning = getSkinningProgress(progress);
+
+  const repetitions = progress?.repetitions ?? 0;
+  const decay = getDecayStatus(progress);
+  const srStatus: TopicReadinessBreakdown['srStatus'] =
+    repetitions === 0 && !progress?.lastReviewedAt
+      ? 'none'
+      : decay === 'overdue'
+      ? 'overdue'
+      : decay === 'due_soon'
+      ? 'due_soon'
+      : 'fresh';
+
+  // Combine explicit curveball counters + Gemini questionHistory for this topic
+  const topicQ = (state.profile.questionHistory ?? []).filter(
+    (q) => q.itemType === 'topic' && q.itemId === topic.id
+  );
+  const qPassed = topicQ.filter((q) => q.result === 'correct').length;
+  const qAttempted = topicQ.length;
+  const curveballPassed = (progress?.curveballsPassed ?? 0) + qPassed;
+  const curveballAttempted = (progress?.curveballsAttempted ?? 0) + qAttempted;
+  const curveballRate =
+    curveballAttempted > 0 ? Math.min(1, curveballPassed / curveballAttempted) : null;
+
+  // Boss attempts covering this topic
+  const bossRuns = (state.profile.bossHistory ?? []).filter((b) =>
+    b.topicIds.includes(topic.id)
+  );
+  const bossAttempts = bossRuns.length;
+  const lastBossRatio = bossAttempts > 0 ? bossRuns[0].ratio : null;
+  const avgBossRatio =
+    bossAttempts > 0
+      ? bossRuns.reduce((sum, b) => sum + b.ratio, 0) / bossAttempts
+      : null;
+
+  const confidence = (progress?.confidence ?? 0) as TopicReadinessBreakdown['confidence'];
+  const memorized = Boolean(progress?.memorized);
+
+  const lernzieleTotal = topic.lernziele.length;
+  const lernzieleDone = (progress?.completedLernziele ?? []).length;
+  const flashcardsTotal =
+    topic.primitives.length + (progress?.personalPrimitives?.length ?? 0);
+  const flashcardsDone = (progress?.masteredPrimitives ?? []).length;
+
+  // Weighted realistic score (0..100)
+  const foundationPts =
+    (preStudyDone ? 8 : 0) + (mindmapDone ? 10 : 0) + (seminarDone ? 4 : 0); // max 22
+  const skinningPts = (skinning.done / 5) * 18; // max 18
+
+  let srPts = 0;
+  if (srStatus === 'fresh') srPts = repetitions >= 2 ? 15 : 11;
+  else if (srStatus === 'due_soon') srPts = 10;
+  else if (srStatus === 'overdue') srPts = 5;
+
+  let recallPts = 0;
+  if (curveballRate !== null) {
+    const sampleWeight = Math.min(1, curveballAttempted / 3);
+    recallPts += curveballRate * 14 * (0.5 + 0.5 * sampleWeight);
+  } else if (wf.curveballs_flashcards) {
+    recallPts += 7;
+  }
+  if (memorized) recallPts += 8;
+  if (lernzieleTotal > 0) {
+    recallPts += (lernzieleDone / lernzieleTotal) * 3;
+  } else if (flashcardsTotal > 0) {
+    recallPts += (flashcardsDone / flashcardsTotal) * 3;
+  }
+  recallPts = Math.min(25, recallPts); // max 25
+
+  let bossPts = 0;
+  if (lastBossRatio !== null && avgBossRatio !== null) {
+    bossPts = ((lastBossRatio * 0.65 + avgBossRatio * 0.35) / 1) * 12;
+  }
+
+  const confPts = confidence > 0 ? (confidence / 5) * 8 : 0; // max 8
+
+  const score = Math.min(
+    100,
+    Math.round(foundationPts + skinningPts + srPts + recallPts + bossPts + confPts)
+  );
+
+  const hasActiveProof =
+    curveballAttempted > 0 || bossAttempts > 0 || repetitions >= 2 || memorized;
+  const illusionWarning =
+    (confidence >= 4 && !hasActiveProof) ||
+    (lastBossRatio !== null && lastBossRatio < 0.6);
+
+  let stage: TopicReadinessBreakdown['stage'] = 'not_started';
+  if (!preStudyDone && !mindmapDone && skinning.done === 0 && repetitions === 0) {
+    stage = 'not_started';
+  } else if (!preStudyDone || !mindmapDone) {
+    stage = 'foundation';
+  } else if (!skinning.isPerfect) {
+    stage = 'skinning';
+  } else if (score >= 78 && !illusionWarning && srStatus !== 'overdue') {
+    stage = 'ready';
+  } else {
+    stage = 'testing';
+  }
+
+  let nextStepLabel = 'Pre-Study starten';
+  let nextStepView: ActiveView = 'explorer';
+  if (!preStudyDone) {
+    nextStepLabel = 'Pre-Study machen';
+    nextStepView = 'explorer';
+  } else if (!mindmapDone) {
+    nextStepLabel = 'Mindmap erstellen';
+    nextStepView = 'explorer';
+  } else if (!skinning.isPerfect) {
+    nextStepLabel = `GRINDE-Skinning (${skinning.done}/5)`;
+    nextStepView = 'explorer';
+  } else if (srStatus === 'overdue' || srStatus === 'none') {
+    nextStepLabel = 'Spaced Repetition auffrischen';
+    nextStepView = 'curveball';
+  } else if (curveballAttempted === 0 || (curveballRate !== null && curveballRate < 0.7)) {
+    nextStepLabel = 'Curveballs knacken';
+    nextStepView = 'curveball';
+  } else if (bossAttempts === 0 || (lastBossRatio !== null && lastBossRatio < 0.7)) {
+    nextStepLabel = 'Boss-Fight bestehen';
+    nextStepView = 'boss';
+  } else if (!memorized) {
+    nextStepLabel = 'Auswendig-Check bestätigen';
+    nextStepView = 'tracker';
+  } else {
+    nextStepLabel = 'Sitzt · Kurze Wiederholung';
+    nextStepView = 'teddy';
+  }
+
+  return {
+    topic,
+    score,
+    stage,
+    preStudyDone,
+    mindmapDone,
+    seminarDone,
+    skinningDone: skinning.done,
+    isMindmapPerfect: skinning.isPerfect,
+    srStatus,
+    repetitions,
+    curveballPassed,
+    curveballAttempted,
+    curveballRate,
+    bossAttempts,
+    lastBossRatio,
+    avgBossRatio,
+    confidence,
+    memorized,
+    lernzieleDone,
+    lernzieleTotal,
+    flashcardsDone,
+    flashcardsTotal,
+    illusionWarning,
+    nextStepLabel,
+    nextStepView,
+  };
+}
+
+export interface ReadinessPillar {
+  id: string;
+  label: string;
+  pct: number;
+  detail: string;
+  status: 'good' | 'warn' | 'bad';
+}
+
+export interface StudyPlanItem {
+  id: string;
+  title: string;
+  detail: string;
+  effortMinutes: number;
+  done: boolean;
+  topicId?: string;
+  targetView: ActiveView;
+}
+
+export interface StudyPlanPhase {
+  id: string;
+  title: string;
+  subtitle: string;
+  items: StudyPlanItem[];
+}
+
+export interface SubjectReadinessReport {
+  subjectId: string;
+  subjectName: string;
+  config: SubjectExamConfig;
+  overallScore: number;
+  verdict: 'ready' | 'almost' | 'building' | 'not_ready';
+  verdictLabel: string;
+  verdictSubtext: string;
+  pillars: ReadinessPillar[];
+  blockers: string[];
+  daysUntilExam: number | null;
+  examCountdownLabel: string | null;
+  bossSummary: {
+    attempts: number;
+    passedCount: number;
+    avgPct: number | null;
+    lastAttempt: BossFightAttempt | null;
+  };
+  topicBreakdowns: TopicReadinessBreakdown[];
+  studyPlan: {
+    dailyRoutine: StudyPlanItem[];
+    phases: StudyPlanPhase[];
+    remainingMinutes: number;
+    recommendedDailyMinutes: number;
+  };
+}
+
+export function computeSubjectReadiness(
+  subjectId: string,
+  subjectName: string,
+  subjectTopics: TopicRegion[],
+  state: LearningState
+): SubjectReadinessReport {
+  const config = getSubjectExamConfig(state, subjectId);
+  const breakdowns = subjectTopics.map((t) =>
+    computeTopicReadiness(t, state.topicProgress[t.id], state)
+  );
+  const count = Math.max(1, breakdowns.length);
+
+  // Exam countdown: prefer explicit examDate, else nearest open exam pendenz for subject
+  let examDate = config.examDate?.trim() || '';
+  if (!examDate) {
+    const matchingExams = (state.pendenzen ?? [])
+      .filter((p) => p.status !== 'done' && p.category === 'exam' && p.subjectId === subjectId)
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+    if (matchingExams[0]) {
+      examDate = matchingExams[0].dueDate;
+    }
+  }
+  let daysUntilExam: number | null = null;
+  let examCountdownLabel: string | null = null;
+  if (examDate) {
+    const cd = formatDueCountdown(examDate);
+    daysUntilExam = cd.days;
+    examCountdownLabel = cd.text;
+  }
+
+  // Boss history for this subject
+  const topicIdSet = new Set(subjectTopics.map((t) => t.id));
+  const bossRuns = (state.profile.bossHistory ?? []).filter(
+    (b) => b.subjectId === subjectId || b.topicIds.some((tid) => topicIdSet.has(tid))
+  );
+  const passedBossCount = bossRuns.filter((b) => b.passed).length;
+  const avgBossPct =
+    bossRuns.length > 0
+      ? Math.round((bossRuns.reduce((sum, b) => sum + b.ratio, 0) / bossRuns.length) * 100)
+      : null;
+  const lastAttempt = bossRuns[0] ?? null;
+
+  // Pillar 1: Foundation (Pre-Study + Mindmap + Seminar) -> 20%
+  const foundationSum = breakdowns.reduce(
+    (s, b) =>
+      s + (b.preStudyDone ? 0.4 : 0) + (b.mindmapDone ? 0.45 : 0) + (b.seminarDone ? 0.15 : 0),
+    0
+  );
+  const foundationPct = Math.round((foundationSum / count) * 100);
+
+  // Pillar 2: GRINDE Skinning -> 15%
+  const skinningSum = breakdowns.reduce((s, b) => s + b.skinningDone / 5, 0);
+  const skinningPct = Math.round((skinningSum / count) * 100);
+  const perfectMindmaps = breakdowns.filter((b) => b.isMindmapPerfect).length;
+
+  // Pillar 3: Spaced Repetition & Freshness -> 15%
+  const srSum = breakdowns.reduce((s, b) => {
+    if (b.srStatus === 'fresh') return s + (b.repetitions >= 2 ? 1 : 0.75);
+    if (b.srStatus === 'due_soon') return s + 0.65;
+    if (b.srStatus === 'overdue') return s + 0.35;
+    return s;
+  }, 0);
+  const srPct = Math.round((srSum / count) * 100);
+  const overdueCount = breakdowns.filter((b) => b.srStatus === 'overdue').length;
+
+  // Pillar 4: Active Recall (Curveballs + Auswendig + Lernziele/Flashcards) -> 22%
+  const recallSum = breakdowns.reduce((s, b) => {
+    const cbPart =
+      b.curveballRate !== null
+        ? b.curveballRate * 0.55
+        : 0;
+    const memPart = b.memorized ? 0.3 : 0;
+    const goalPart =
+      b.lernzieleTotal > 0
+        ? (b.lernzieleDone / b.lernzieleTotal) * 0.15
+        : b.flashcardsTotal > 0
+        ? (b.flashcardsDone / b.flashcardsTotal) * 0.15
+        : b.mindmapDone
+        ? 0.08
+        : 0;
+    return s + Math.min(1, cbPart + memPart + goalPart);
+  }, 0);
+  const recallPct = Math.round((recallSum / count) * 100);
+
+  // Pillar 5: Boss-Fights -> 18%
+  let bossPct = 0;
+  if (lastAttempt) {
+    const lastPct = lastAttempt.ratio * 100;
+    const avg = avgBossPct ?? lastPct;
+    const volumeBonus = bossRuns.length >= 2 ? 10 : 0;
+    bossPct = Math.min(100, Math.round(lastPct * 0.6 + avg * 0.3 + volumeBonus));
+  }
+
+  // Pillar 6: Confidence, Spicker & Exam Readiness Extras -> 10%
+  const avgConf =
+    breakdowns.reduce((s, b) => s + (b.confidence > 0 ? b.confidence / 5 : 0), 0) / count;
+  const spickerOpt =
+    SPICKER_STATUS_OPTIONS.find((o) => o.id === config.spickerStatus) ??
+    SPICKER_STATUS_OPTIONS[0];
+  const spickerPart = config.spickerAllowed ? spickerOpt.scoreRatio : 1;
+  const extraPart =
+    (config.pastExamDone ? 0.5 : 0) + (config.oralPracticeDone ? 0.5 : 0);
+  const safetyPct = Math.round(
+    (avgConf * 0.45 + spickerPart * 0.35 + extraPart * 0.2) * 100
+  );
+
+  const overallScore = Math.min(
+    100,
+    Math.round(
+      foundationPct * 0.2 +
+        skinningPct * 0.15 +
+        srPct * 0.15 +
+        recallPct * 0.22 +
+        bossPct * 0.18 +
+        safetyPct * 0.1
+    )
+  );
+
+  // Honest blockers
+  const blockers: string[] = [];
+  const missingPreStudy = breakdowns.filter((b) => !b.preStudyDone).length;
+  const missingMindmaps = breakdowns.filter((b) => !b.mindmapDone).length;
+  const unskinnedCount = breakdowns.filter((b) => b.mindmapDone && !b.isMindmapPerfect).length;
+  const unmemorizedCount = breakdowns.filter((b) => !b.memorized).length;
+  const illusionTopics = breakdowns.filter((b) => b.illusionWarning);
+  const testedCurveballsCount = breakdowns.filter((b) => b.curveballAttempted > 0).length;
+
+  if (missingPreStudy > 0) {
+    blockers.push(`${missingPreStudy}/${subjectTopics.length} Themen noch ohne Pre-Study`);
+  }
+  if (missingMindmaps > 0) {
+    blockers.push(`${missingMindmaps}/${subjectTopics.length} Mindmaps noch nicht erstellt`);
+  }
+  if (unskinnedCount > 0) {
+    blockers.push(`${unskinnedCount} Mindmap(s) noch nicht komplett geskinnt (5/5 GRINDE)`);
+  }
+  if (overdueCount > 0) {
+    blockers.push(`${overdueCount} Thema/Themen in Spaced Repetition überfällig`);
+  }
+  if (testedCurveballsCount === 0) {
+    blockers.push('Noch keine Curveball-/Abfrage-Runden nachgewiesen');
+  }
+  if (bossRuns.length === 0) {
+    blockers.push('Noch kein Boss-Fight (Zeitdruck-Test) für dieses Fach absolviert');
+  } else if (lastAttempt && !lastAttempt.passed) {
+    blockers.push(
+      `Letzter Boss-Fight nur ${Math.round(lastAttempt.ratio * 100)}% (unter 60%-Bestehensgrenze)`
+    );
+  }
+  if (config.spickerAllowed && (config.spickerStatus === 'none' || config.spickerStatus === 'draft')) {
+    blockers.push(
+      config.spickerStatus === 'none'
+        ? 'Erlaubter Spicker noch nicht erstellt'
+        : 'Erlaubter Spicker erst im Entwurf (noch nicht fertig & geprobt)'
+    );
+  }
+  if (unmemorizedCount > Math.ceil(subjectTopics.length / 2)) {
+    blockers.push(`${unmemorizedCount}/${subjectTopics.length} Themen noch nicht als auswendig geprüft`);
+  }
+  if (illusionTopics.length > 0) {
+    blockers.push(
+      `Illusion-of-Competence-Warnung bei ${illusionTopics.length} Thema/Themen (hohes Gefühl, aber fehlender Testbeweis)`
+    );
+  }
+
+  const criticalBlockerExists =
+    missingMindmaps > 0 ||
+    overdueCount > 0 ||
+    bossRuns.length === 0 ||
+    (lastAttempt !== null && !lastAttempt.passed) ||
+    (config.spickerAllowed && (config.spickerStatus === 'none' || config.spickerStatus === 'draft'));
+
+  let verdict: SubjectReadinessReport['verdict'] = 'not_ready';
+  let verdictLabel = 'Noch nicht ready';
+  let verdictSubtext = 'Es fehlen noch zentrale Bausteine oder echte Abruf-/Boss-Beweise.';
+
+  if (overallScore >= 80 && !criticalBlockerExists) {
+    verdict = 'ready';
+    verdictLabel = 'Prüfungsreif';
+    verdictSubtext = 'Starkes Fundament, geskinnte Mindmaps und bestandene Stress-Tests sitzen.';
+  } else if (overallScore >= 60) {
+    verdict = 'almost';
+    verdictLabel = 'Fast bereit';
+    verdictSubtext = 'Gute Basis — räum die offenen Blocker unten gezielt ab, dann bist du sicher.';
+  } else if (overallScore >= 32) {
+    verdict = 'building';
+    verdictLabel = 'Im Aufbau';
+    verdictSubtext = 'Fundament wächst. Fokus auf Mindmap-Skinning, Spaced Repetition & Curveballs.';
+  }
+
+  const toStatus = (pct: number): 'good' | 'warn' | 'bad' =>
+    pct >= 75 ? 'good' : pct >= 45 ? 'warn' : 'bad';
+
+  const pillars: ReadinessPillar[] = [
+    {
+      id: 'foundation',
+      label: 'Pre-Study & Mindmaps',
+      pct: foundationPct,
+      detail: `${subjectTopics.length - missingMindmaps}/${subjectTopics.length} Mindmaps`,
+      status: toStatus(foundationPct),
+    },
+    {
+      id: 'skinning',
+      label: 'Mindmap-Skinning (GRINDE)',
+      pct: skinningPct,
+      detail: `${perfectMindmaps}/${subjectTopics.length} perfekt (5/5)`,
+      status: toStatus(skinningPct),
+    },
+    {
+      id: 'sr',
+      label: 'Spaced Repetition',
+      pct: srPct,
+      detail: overdueCount > 0 ? `${overdueCount} überfällig` : 'Im Rhythmus',
+      status: overdueCount > 0 ? 'bad' : toStatus(srPct),
+    },
+    {
+      id: 'recall',
+      label: 'Curveballs & Auswendig',
+      pct: recallPct,
+      detail: `${subjectTopics.length - unmemorizedCount}/${subjectTopics.length} auswendig`,
+      status: toStatus(recallPct),
+    },
+    {
+      id: 'boss',
+      label: 'Bosskämpfe (Zeitdruck)',
+      pct: bossPct,
+      detail: lastAttempt
+        ? `Letzter: ${Math.round(lastAttempt.ratio * 100)}% (${bossRuns.length}×)`
+        : 'Noch 0 Läufe',
+      status: lastAttempt && lastAttempt.passed ? toStatus(bossPct) : 'bad',
+    },
+    {
+      id: 'safety',
+      label: config.spickerAllowed ? 'Sicherheit & Spicker' : 'Sicherheit & Praxis',
+      pct: safetyPct,
+      detail: config.spickerAllowed
+        ? `Spicker: ${spickerOpt.label}`
+        : `Sicherheit ${Math.round(avgConf * 5 * 10) / 10}/5`,
+      status: toStatus(safetyPct),
+    },
+  ];
+
+  // Build System-Based Study Plan
+  const dailyRoutine: StudyPlanItem[] = [];
+  const overdueOrDueTopics = breakdowns.filter(
+    (b) => b.srStatus === 'overdue' || b.srStatus === 'due_soon'
+  );
+  if (overdueOrDueTopics.length > 0) {
+    for (const b of overdueOrDueTopics.slice(0, 3)) {
+      dailyRoutine.push({
+        id: `sr-${b.topic.id}`,
+        title: `Spaced Repetition: ${b.topic.title}`,
+        detail:
+          b.srStatus === 'overdue'
+            ? 'Heute fällig/überfällig — 10 Min. aktiver Abruf hält die Gedächtnisspur frisch.'
+            : 'Bald fällig — kurz auffrischen bevor es absackt.',
+        effortMinutes: 15,
+        done: false,
+        topicId: b.topic.id,
+        targetView: 'curveball',
+      });
+    }
+  } else {
+    dailyRoutine.push({
+      id: `sr-ok-${subjectId}`,
+      title: 'Spaced Repetition Routine',
+      detail: 'Alle fälligen Wiederholungen sind aktuell im grünen Bereich.',
+      effortMinutes: 0,
+      done: true,
+      targetView: 'curveball',
+    });
+  }
+
+  const nextPreStudy = breakdowns.find((b) => !b.preStudyDone);
+  dailyRoutine.push({
+    id: `prestudy-base-${subjectId}`,
+    title: nextPreStudy
+      ? `Pre-Study Basis: ${nextPreStudy.topic.title}`
+      : 'Pre-Study Basis komplett abgeschlossen',
+    detail: nextPreStudy
+      ? 'Vor dem Vertiefen kurz Unterlagen & Grobstruktur überfliegen.'
+      : 'Alle Themen dieses Fachs sind vorab gesichtet.',
+    effortMinutes: nextPreStudy ? 20 : 0,
+    done: !nextPreStudy,
+    topicId: nextPreStudy?.topic.id,
+    targetView: 'explorer',
+  });
+
+  const phase1Items: StudyPlanItem[] = breakdowns.map((b) => ({
+    id: `p1-${b.topic.id}`,
+    title: `Thema ${b.topic.number}: ${b.topic.title}`,
+    detail:
+      b.preStudyDone && b.mindmapDone
+        ? 'Pre-Study & Mindmap stehen'
+        : !b.preStudyDone
+        ? 'Pre-Study fehlt → dann eigene Mindmap zeichnen'
+        : 'Eigene Mindmap von aussen nach innen fertigstellen',
+    effortMinutes: b.preStudyDone && b.mindmapDone ? 0 : !b.preStudyDone ? 45 : 30,
+    done: b.preStudyDone && b.mindmapDone,
+    topicId: b.topic.id,
+    targetView: 'explorer',
+  }));
+
+  const phase2Items: StudyPlanItem[] = breakdowns.map((b) => ({
+    id: `p2-${b.topic.id}`,
+    title: `GRINDE-Skinning: ${b.topic.title} (${b.skinningDone}/5)`,
+    detail: b.isMindmapPerfect
+      ? 'Mindmap ist perfekt geskinnt (G·I·N·D·E erfüllt)'
+      : 'Prüfe Gruppierung, Verknüpfung, visuelle Symbole, Lesepfad & Betonung',
+    effortMinutes: b.isMindmapPerfect ? 0 : Math.max(10, (5 - b.skinningDone) * 6),
+    done: b.isMindmapPerfect,
+    topicId: b.topic.id,
+    targetView: 'explorer',
+  }));
+
+  const phase3Items: StudyPlanItem[] = breakdowns.map((b) => {
+    const hasRecall =
+      (b.curveballAttempted > 0 && (b.curveballRate ?? 0) >= 0.7) || b.memorized;
+    return {
+      id: `p3-${b.topic.id}`,
+      title: `Tiefen-Check: ${b.topic.title}`,
+      detail: hasRecall
+        ? `${b.memorized ? 'Auswendig bestätigt' : 'Curveballs bestanden'}`
+        : 'Curveball-Fragen lösen & Kernkonzepte frei auswendig prüfen',
+      effortMinutes: hasRecall ? 0 : 25,
+      done: hasRecall,
+      topicId: b.topic.id,
+      targetView: 'curveball',
+    };
+  });
+
+  if (config.spickerAllowed) {
+    const spickerDone = config.spickerStatus === 'ready' || config.spickerStatus === 'tested';
+    phase3Items.push({
+      id: `p3-spicker-${subjectId}`,
+      title: `Spicker für ${subjectName} erstellen & testen`,
+      detail:
+        config.spickerStatus === 'tested'
+          ? 'Spicker ist fertig & im Probe-Test erprobt'
+          : 'Kompakt zusammenstellen und beim Lösen testen, ob du alles sofort findest',
+      effortMinutes: spickerDone ? 0 : 40,
+      done: spickerDone,
+      targetView: 'tracker',
+    });
+  }
+
+  const phase4Items: StudyPlanItem[] = [
+    {
+      id: `p4-boss-${subjectId}`,
+      title: `${subjectName} Boss-Fight bestehen (≥ 60%)`,
+      detail:
+        lastAttempt && lastAttempt.passed
+          ? `Zuletzt bestanden mit ${Math.round(lastAttempt.ratio * 100)}% (${lastAttempt.score}/${lastAttempt.total})`
+          : 'Simulation unter echtem Zeitdruck starten und Lücken aufdecken',
+      effortMinutes: lastAttempt && lastAttempt.passed ? 0 : 20,
+      done: Boolean(lastAttempt && lastAttempt.passed),
+      targetView: 'boss',
+    },
+    {
+      id: `p4-past-${subjectId}`,
+      title: 'Altklausur / Probefragen unter Realbedingungen',
+      detail: config.pastExamDone
+        ? 'Probeklausur / Musterfragen abgehakt'
+        : 'Einmal komplett ohne Unterlagen (bzw. nur mit erlaubtem Spicker) durchspielen',
+      effortMinutes: config.pastExamDone ? 0 : 45,
+      done: Boolean(config.pastExamDone),
+      targetView: 'tracker',
+    },
+  ];
+
+  const phases: StudyPlanPhase[] = [
+    {
+      id: 'phase-1',
+      title: 'Phase 1 · Fundament (Pre-Study & Mindmap)',
+      subtitle: 'Immer zuerst: Überblick gewinnen & Grundstruktur von aussen nach innen bauen.',
+      items: phase1Items,
+    },
+    {
+      id: 'phase-2',
+      title: 'Phase 2 · Mindmap-Skinning (GRINDE)',
+      subtitle: 'Erst wenn alle 5 Punkte sitzen, stimmt die Mindmap wirklich für den Langzeitabruf.',
+      items: phase2Items,
+    },
+    {
+      id: 'phase-3',
+      title: 'Phase 3 · Curveballs, Auswendig & Spicker',
+      subtitle: 'Tiefe testen, Kernpunkte auswendig verankern und (falls erlaubt) Spicker schärfen.',
+      items: phase3Items,
+    },
+    {
+      id: 'phase-4',
+      title: 'Phase 4 · Bosskampf & Prüfungssimulation',
+      subtitle: 'Unter Zeitdruck beweisen, dass Wissen auch bei kniffligen Fragen abrufbar bleibt.',
+      items: phase4Items,
+    },
+  ];
+
+  const remainingMinutes = [...phases.flatMap((p) => p.items), ...dailyRoutine].reduce(
+    (sum, item) => sum + (item.done ? 0 : item.effortMinutes),
+    0
+  );
+  const effectiveDays = daysUntilExam !== null && daysUntilExam > 0 ? daysUntilExam : 14;
+  const recommendedDailyMinutes =
+    remainingMinutes === 0 ? 15 : Math.min(180, Math.max(20, Math.ceil(remainingMinutes / effectiveDays)));
+
+  return {
+    subjectId,
+    subjectName,
+    config,
+    overallScore,
+    verdict,
+    verdictLabel,
+    verdictSubtext,
+    pillars,
+    blockers,
+    daysUntilExam,
+    examCountdownLabel,
+    bossSummary: {
+      attempts: bossRuns.length,
+      passedCount: passedBossCount,
+      avgPct: avgBossPct,
+      lastAttempt,
+    },
+    topicBreakdowns: breakdowns,
+    studyPlan: {
+      dailyRoutine,
+      phases,
+      remainingMinutes,
+      recommendedDailyMinutes,
+    },
+  };
+}

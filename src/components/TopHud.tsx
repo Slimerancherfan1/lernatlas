@@ -10,10 +10,12 @@ import {
   Headphones,
   Loader2,
   Settings,
+  Shield,
   Sparkles,
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { computeActiveRpgBonuses } from '../data/rpgSystem';
 import { resolveNotebookUrl } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { getLevelInfo } from '../utils/spacedRepetition';
@@ -24,6 +26,7 @@ interface TopHudProps {
   onOpenSettings: () => void;
   onOpenDriveSync: () => void;
   onOpenWorld: () => void;
+  onOpenSkills: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
@@ -32,9 +35,11 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenSettings,
   onOpenDriveSync,
   onOpenWorld,
+  onOpenSkills,
 }) => {
   const { state, toggleSound, driveSync } = useLearningStore();
   const lvl = getLevelInfo(state.profile.xp);
+  const rpg = computeActiveRpgBonuses(state.profile);
   const notebookUrl = resolveNotebookUrl(state.profile.geminiLinks, activeSubjectId);
 
   const lastSyncTimeLabel = driveSync.lastSyncedAt
@@ -177,6 +182,19 @@ export const TopHud: React.FC<TopHudProps> = ({
           >
             <Coins className="h-4 w-4 text-amber-300" />
             <span className="font-mono-code">{state.profile.coins ?? 0}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenSkills}
+            className="flex items-center gap-1.5 rounded-lg border border-sky-400/35 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-300 hover:bg-sky-500/20"
+            title="Klasse, Skilltree-Netz & Meilensteine öffnen"
+          >
+            <Shield className="h-3.5 w-3.5 text-sky-300" />
+            <span className="hidden xl:inline">
+              {rpg.heroClass ? rpg.heroClass.title : 'Klasse'}
+            </span>
+            <span className="font-mono-code text-amber-200">{rpg.availableSkillPoints} SP</span>
           </button>
         </div>
 

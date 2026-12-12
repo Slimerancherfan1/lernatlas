@@ -10,10 +10,12 @@ import {
   Coins,
   ExternalLink,
   Flame,
+  Gauge,
   GraduationCap,
   Headphones,
   Layers,
   MessageSquareText,
+  Network,
   RefreshCw,
   Sparkles,
   Star,
@@ -33,11 +35,9 @@ import {
   formatEffort,
   GuideStep,
 } from '../utils/companionGuide';
-import {
-  computeDailyMission,
-  formatRelativeDue,
-  getDecayStatus,
-} from '../utils/spacedRepetition';
+import { computeActiveRpgBonuses, evaluateMilestones } from '../data/rpgSystem';
+import { computeSubjectReadiness } from '../utils/examReadiness';
+import { computeDailyMission, formatRelativeDue, getDecayStatus } from '../utils/spacedRepetition';
 import { computePendenzReward, STUDY_WORKFLOW_STEPS } from '../utils/workflow';
 import { FoxSvg } from './CompanionDock';
 
@@ -92,6 +92,16 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
       ? 'Deutsch · Linguistik'
       : (state.profile.customSubjects ?? []).find((s) => s.id === activeSubjectId)?.name ??
         'Aktives Modul';
+
+  const readinessReport = useMemo(
+    () => computeSubjectReadiness(activeSubjectId, activeSubjectName, subjectTopics, state),
+    [activeSubjectId, activeSubjectName, subjectTopics, state]
+  );
+  const rpgBonuses = useMemo(() => computeActiveRpgBonuses(state.profile), [state.profile]);
+  const claimableMilestones = useMemo(
+    () => evaluateMilestones(state, allTopics).filter((m) => m.claimable).length,
+    [state, allTopics]
+  );
 
   const recentSessions = (state.profile.geminiSessions ?? []).slice(0, 4);
   const openWeakQuestions = (() => {
@@ -308,6 +318,65 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
           </div>
         </div>
       )}
+
+      {/* Prüfungsreife & Skilltree-Status Strip */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-amber-400/35 bg-[#121a2d] p-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-amber-300">
+              <Gauge className="h-4 w-4" />
+              <span>Prüfungsreife · {activeSubjectName}</span>
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="font-mono-code text-2xl font-bold text-white">
+                {readinessReport.overallScore}%
+              </span>
+              <span className="text-xs font-semibold text-emerald-300">
+                {readinessReport.verdictLabel}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-xs text-slate-400">
+              {readinessReport.blockers[0] ?? 'Alle Hauptkriterien auf Kurs!'}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('tracker')}
+            className="shrink-0 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+          >
+            Tracker &amp; Lernplan →
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 rounded-2xl border border-sky-400/35 bg-[#121a2d] p-4">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-wider text-sky-300">
+              <Network className="h-4 w-4" />
+              <span>Klasse &amp; Skilltree</span>
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-base font-bold text-white">
+                {rpgBonuses.heroClass ? rpgBonuses.heroClass.name : 'Noch keine Klasse gewählt'}
+              </span>
+              <span className="font-mono-code text-xs font-bold text-amber-200">
+                {rpgBonuses.availableSkillPoints} SP
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-xs text-slate-400">
+              {claimableMilestones > 0
+                ? `${claimableMilestones} Meilenstein-Belohnung(en) abholbereit!`
+                : `${rpgBonuses.unlockedSkillCount} Knoten im Skilltree-Netz aktiv`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('skills')}
+            className="shrink-0 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
+          >
+            Skilltree →
+          </button>
+        </div>
+      </div>
 
       {/* 5-Schritte-Workflow Überblick für aktuelles Modul */}
       <div className="rounded-2xl border border-amber-500/25 bg-[#121a2d] p-5">

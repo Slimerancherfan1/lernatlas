@@ -4,13 +4,16 @@ import {
   BookMarked,
   CalendarClock,
   Compass,
+  Gauge,
   Map,
+  Network,
   Plus,
   Sparkles,
   Swords,
   Trees,
   Zap,
 } from 'lucide-react';
+import { computeActiveRpgBonuses, evaluateMilestones } from '../data/rpgSystem';
 import { ActiveView } from '../types/learning';
 import { useLearningStore } from '../store/useLearningStore';
 
@@ -29,18 +32,28 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   onSelectSubject,
   onOpenAddSubject,
 }) => {
-  const { state } = useLearningStore();
+  const { state, allTopics } = useLearningStore();
 
   const openPendenzenCount = (state.pendenzen ?? []).filter((p) => p.status !== 'done').length;
+  const rpgBonuses = computeActiveRpgBonuses(state.profile);
+  const claimableMilestones = evaluateMilestones(state, allTopics).filter((m) => m.claimable).length;
+  const skillBadgeTotal = rpgBonuses.availableSkillPoints + claimableMilestones;
 
   const mainNav: { id: ActiveView; label: string; icon: React.ReactNode; badge?: string }[] = [
     { id: 'compass', label: 'Fynn · Jetzt tun', icon: <Compass className="h-4 w-4" /> },
+    { id: 'tracker', label: 'Prüfungsreife', icon: <Gauge className="h-4 w-4" /> },
     { id: 'map', label: 'Weltkarte', icon: <Map className="h-4 w-4" /> },
     {
       id: 'deadlines',
       label: 'Prüfungen & Pendenzen',
       icon: <CalendarClock className="h-4 w-4" />,
       badge: openPendenzenCount > 0 ? String(openPendenzenCount) : undefined,
+    },
+    {
+      id: 'skills',
+      label: 'Skilltree',
+      icon: <Network className="h-4 w-4" />,
+      badge: skillBadgeTotal > 0 ? String(skillBadgeTotal) : undefined,
     },
     { id: 'world', label: 'Meine Welt', icon: <Trees className="h-4 w-4" /> },
     { id: 'curveball', label: 'Curveballs', icon: <Zap className="h-4 w-4" /> },
@@ -96,7 +109,13 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
                 key={subj.id}
                 onClick={() => {
                   onSelectSubject(subj.id);
-                  if (activeView === 'bible' || activeView === 'books' || activeView === 'deadlines' || activeView === 'world') {
+                  if (
+                    activeView === 'bible' ||
+                    activeView === 'books' ||
+                    activeView === 'deadlines' ||
+                    activeView === 'world' ||
+                    activeView === 'skills'
+                  ) {
                     onSelectView('map');
                   }
                 }}

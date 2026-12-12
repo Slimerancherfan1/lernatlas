@@ -34,6 +34,7 @@ import {
 import { useLearningStore } from '../store/useLearningStore';
 import { StudyWorkflowStepId, TopicRegion } from '../types/learning';
 import { downloadMarkdownFile, exportTopicToObsidianMarkdown } from '../utils/obsidian';
+import { getSkinningProgress, MINDMAP_SKINNING_CRITERIA } from '../utils/examReadiness';
 import { formatRelativeDue } from '../utils/spacedRepetition';
 import { getCompletedWorkflowCount, STUDY_WORKFLOW_STEPS } from '../utils/workflow';
 
@@ -62,6 +63,9 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
     toggleLernziel,
     togglePrimitiveMastered,
     toggleWorkflowStep,
+    toggleSkinningCriterion,
+    setTopicConfidence,
+    toggleTopicMemorized,
     setResourceLink,
     addTopicResource,
     deleteTopicResource,
@@ -207,6 +211,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
   const allBranches = [...topic.boneStructure, ...(progress?.personalBranches ?? [])];
   const allPrimitives = [...topic.primitives, ...(progress?.personalPrimitives ?? [])];
   const wfDoneCount = getCompletedWorkflowCount(progress);
+  const skinningStatus = getSkinningProgress(progress);
 
   const handleToggleBranch = (branchId: string) => {
     setExpandedBranches((prev) => {
@@ -506,6 +511,96 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
               </div>
             );
           })}
+        </div>
+
+        {/* GRINDE Skinning + Sicherheit + Auswendig */}
+        <div className="mt-4 grid gap-3 border-t border-slate-800/80 pt-4 lg:grid-cols-12">
+          <div className="space-y-2 lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
+                Mindmap-Qualität (GRINDE-Check)
+              </span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 font-mono-code text-[11px] font-bold ${
+                  skinningStatus.isPerfect
+                    ? 'bg-emerald-500/20 text-emerald-200'
+                    : 'bg-slate-800 text-amber-200'
+                }`}
+              >
+                {skinningStatus.done}/5 {skinningStatus.isPerfect ? 'Perfekt geskinnt ✓' : 'offen'}
+              </span>
+            </div>
+            <div className="grid gap-1.5 sm:grid-cols-5">
+              {MINDMAP_SKINNING_CRITERIA.map((crit) => {
+                const checked = Boolean(
+                  progress?.skinningChecklist?.[crit.id] || skinningStatus.isPerfect
+                );
+                return (
+                  <button
+                    key={crit.id}
+                    type="button"
+                    title={crit.description}
+                    onClick={() => toggleSkinningCriterion(topic.id, crit.id)}
+                    className={`rounded-xl border p-2 text-left transition ${
+                      checked
+                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
+                        : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span>{crit.letter} · {crit.shortTitle}</span>
+                      {checked && <Check className="h-3.5 w-3.5 text-emerald-300" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 lg:col-span-5">
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Sicherheitsgefühl (1–5)
+              </div>
+              <div className="mt-1 flex items-center gap-1">
+                {([1, 2, 3, 4, 5] as const).map((lvl) => {
+                  const active = (progress?.confidence ?? 0) === lvl;
+                  return (
+                    <button
+                      key={lvl}
+                      type="button"
+                      onClick={() => setTopicConfidence(topic.id, lvl)}
+                      className={`h-7 w-7 rounded-lg border font-mono-code text-xs font-bold transition ${
+                        active
+                          ? 'border-amber-400 bg-amber-400 text-slate-950'
+                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                      }`}
+                    >
+                      {lvl}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Prüfungs-Abruf
+              </div>
+              <button
+                type="button"
+                onClick={() => toggleTopicMemorized(topic.id)}
+                className={`mt-1 flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-bold transition ${
+                  progress?.memorized
+                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                    : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-amber-400/50'
+                }`}
+              >
+                <Check className="h-3.5 w-3.5" />
+                <span>{progress?.memorized ? 'Auswendig ✓' : 'Sitzt auswendig'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 

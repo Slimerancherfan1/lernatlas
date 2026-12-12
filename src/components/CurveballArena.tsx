@@ -38,6 +38,7 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
     addCustomCurveball,
     addCustomCurveballsBatch,
     recordTopicReview,
+    recordTopicCurveballResult,
   } = useLearningStore();
   const [filterTopicId, setFilterTopicId] = useState<string>(initialTopicId ?? 'all');
   const [activeIndex, setActiveIndex] = useState(0);
@@ -124,6 +125,7 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
 
   const handleSelfRate = (quality: 1 | 2 | 3 | 4 | 5) => {
     if (!currentQ) return;
+    recordTopicCurveballResult(currentQ.topicId, quality >= 3);
     recordTopicReview(
       currentQ.topicId,
       quality,

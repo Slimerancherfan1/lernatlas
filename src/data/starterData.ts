@@ -6,6 +6,7 @@ import {
   GeminiLinksConfig,
   LearningState,
   PendenzItem,
+  SubjectExamConfig,
   TopicRegion,
 } from '../types/learning';
 
@@ -49,6 +50,15 @@ export const STARTER_CUSTOM_SUBJECTS: CustomSubject[] = [
     accentColor: '#c084fc',
     bigPicture:
       'Wie Kinder und Jugendliche sich entwickeln, beobachten, denken und nachhaltig lernen — als Grundlage für jede Förderplanung.',
+    createdAt: '2026-12-12T00:00:00.000Z',
+  },
+  {
+    id: 'subj-bildungssoziologie',
+    name: 'Bildungssoziologie',
+    subtitle: 'Schule, Gesellschaft & Chancengleichheit · PH NMS',
+    accentColor: '#f59e0b',
+    bigPicture:
+      'Wie gesellschaftliche Strukturen, soziale Herkunft, Selektion und schulische Institutionen Bildungschancen prägen — und wie Lehrpersonen damit umgehen.',
     createdAt: '2026-12-12T00:00:00.000Z',
   },
 ];
@@ -175,7 +185,137 @@ export const STARTER_CUSTOM_TOPICS: TopicRegion[] = [
     ],
     primitives: [],
   },
+  {
+    id: 'bsoz-01',
+    subjectId: 'subj-bildungssoziologie',
+    number: 1,
+    title: 'Bildungsungleichheit & soziale Herkunft',
+    subtitle: 'Primäre & sekundäre Herkunftseffekte, Kapitalformen',
+    regionName: 'Hügel der Herkunft',
+    coords: { x: 340, y: 310 },
+    connections: ['bsoz-02'],
+    bigPicture:
+      'Warum hängt Schulerfolg statistisch stark mit der sozialen Herkunft zusammen? Boudons primäre/sekundäre Effekte und Bourdieus Kapitalarten erklären die Mechanismen hinter Chancenungleichheit.',
+    whyItMatters:
+      'Hilft dir, Übergangsempfehlungen, Leistungsbeurteilung und Elternkontakte fair und reflektiert zu gestalten.',
+    boneStructure: [
+      {
+        id: 'bsoz-01-b1',
+        title: '1. Boudon: Primäre vs. sekundäre Herkunftseffekte',
+        summary: 'Kompetenzunterschiede durch familiäre Förderung (primär) vs. Bildungsentscheidungen bei gleicher Leistung (sekundär).',
+        curiosityHook: 'Warum wählen Familien trotz gleicher Noten unterschiedliche Schultypen?',
+        children: [],
+      },
+      {
+        id: 'bsoz-01-b2',
+        title: '2. Bourdieu: Ökonomisches, kulturelles & soziales Kapital',
+        summary: 'Habitus und inkorporiertes kulturelles Kapital passen unterschiedlich gut zu schulischen Erwartungen.',
+        curiosityHook: 'Wo belohnt Schule unbewusst bestimmtes kulturelles Vorwissen?',
+        children: [],
+      },
+    ],
+    lernziele: [
+      'Primäre und sekundäre Herkunftseffekte sauber unterscheiden und an Beispielen erklären',
+      'Bourdieus Kapitalformen und Habitus auf schulische Situationen übertragen',
+    ],
+    sourceFiles: ['Bildungssoziologie Unterlagen & Skript verknüpfen'],
+    curveballs: [],
+    bossQuestions: [],
+    teddyPrompts: [
+      {
+        id: 'tp-bsoz-01',
+        title: 'Boudon & Bourdieu frei erklären',
+        scenario: 'Erkläre dem Teddybär den Unterschied zwischen primären und sekundären Herkunftseffekten.',
+        keyConcepts: ['Boudon', 'Bourdieu', 'Habitus', 'Kulturelles Kapital'],
+      },
+    ],
+    primitives: [],
+  },
+  {
+    id: 'bsoz-02',
+    subjectId: 'subj-bildungssoziologie',
+    number: 2,
+    title: 'Funktionen von Schule & Selektion',
+    subtitle: 'Qualifikation, Selektion, Allokation & Legitimation',
+    regionName: 'Tor der Selektion',
+    coords: { x: 560, y: 310 },
+    connections: ['bsoz-01'],
+    bigPicture:
+      'Schule erfüllt nicht nur einen Bildungsauftrag, sondern verteilt gesellschaftliche Positionen, legitimiert Ungleichheit über Leistungsprinzipien und integriert in Normen.',
+    whyItMatters:
+      'Macht dir das Spannungsfeld zwischen Fördern und Auslesen im Schulalltag bewusst.',
+    boneStructure: [
+      {
+        id: 'bsoz-02-b1',
+        title: '1. Gesellschaftliche Funktionen nach Fend',
+        summary: 'Qualifikations-, Selektions-/Allokations-, Integrations- und Enkulturationsfunktion im Gleichgewicht.',
+        curiosityHook: 'Welche zwei Funktionen von Schule geraten bei Noten und Übertritten oft in Konflikt?',
+        children: [],
+      },
+      {
+        id: 'bsoz-02-b2',
+        title: '2. Meritokratie & Illusion der Chancengleichheit',
+        summary: 'Das Leistungsversprechen („Wer sich anstrengt, schafft es“) steht im Spannungsfeld zu ungleichen Startbedingungen.',
+        curiosityHook: 'Wann kippt das meritokratische Prinzip von Motivation in Legitimation von Ungleichheit?',
+        children: [],
+      },
+    ],
+    lernziele: [
+      'Fends Schulfunktionen sicher nennen und auf den Berufsalltag beziehen',
+      'Spannungsfeld Meritokratie vs. Reproduktion sozialer Ungleichheit kritisch diskutieren',
+    ],
+    sourceFiles: ['Bildungssoziologie Spicker & Seminarfolien verknüpfen'],
+    curveballs: [],
+    bossQuestions: [],
+    teddyPrompts: [
+      {
+        id: 'tp-bsoz-02',
+        title: 'Fends Schulfunktionen erklären',
+        scenario: 'Erkläre dem Teddybär das Spannungsfeld zwischen Fördern und Selektion in der Schule.',
+        keyConcepts: ['Fend', 'Qualifikation', 'Selektion', 'Meritokratie'],
+      },
+    ],
+    primitives: [],
+  },
 ];
+
+export const DEFAULT_SUBJECT_EXAM_CONFIGS: Record<string, SubjectExamConfig> = {
+  'ph-nms': {
+    subjectId: 'ph-nms',
+    examFormat: 'Schriftlich (ohne Spicker)',
+    targetGrade: '5.0',
+    spickerAllowed: false,
+    spickerStatus: 'none',
+  },
+  'subj-psychologie': {
+    subjectId: 'subj-psychologie',
+    examFormat: 'Schriftlich (mit Spicker)',
+    targetGrade: '5.0',
+    spickerAllowed: true,
+    spickerStatus: 'none',
+  },
+  'subj-bildungssoziologie': {
+    subjectId: 'subj-bildungssoziologie',
+    examFormat: 'Schriftlich (mit Spicker)',
+    targetGrade: '5.0',
+    spickerAllowed: true,
+    spickerStatus: 'none',
+  },
+  'subj-nmg': {
+    subjectId: 'subj-nmg',
+    examFormat: 'Vortrag & Leistungsnachweis',
+    targetGrade: '5.0',
+    spickerAllowed: false,
+    spickerStatus: 'none',
+  },
+  'subj-didaktik': {
+    subjectId: 'subj-didaktik',
+    examFormat: 'Aufträge & Reflexion',
+    targetGrade: '5.0',
+    spickerAllowed: false,
+    spickerStatus: 'none',
+  },
+};
 
 export const STARTER_BIBLE_VERSES: BibleVerse[] = [
   {
@@ -539,6 +679,13 @@ export function createInitialLearningState(): LearningState {
       claimedRewardIds: [],
       resourceLinks: {},
       unlockedWorldItems: [],
+      subjectExamConfigs: { ...DEFAULT_SUBJECT_EXAM_CONFIGS },
+      bossHistory: [],
+      heroClass: null,
+      unlockedSkillIds: [],
+      claimedMilestoneIds: [],
+      bonusSkillPoints: 0,
+      spentSkillPoints: 0,
     },
     topicProgress: {},
     bibleVerses: STARTER_BIBLE_VERSES,

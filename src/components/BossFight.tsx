@@ -15,6 +15,7 @@ import {
   Upload,
   XCircle,
 } from 'lucide-react';
+import { computeActiveRpgBonuses } from '../data/rpgSystem';
 import {
   buildBossGeneratePrompt,
   launchWithPrompt,
@@ -28,23 +29,38 @@ import { soundFx } from '../utils/sounds';
 
 interface BossFightProps {
   initialTopicId?: string;
+  activeSubjectId?: string;
   onOpenSettings: () => void;
 }
 
-export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSettings }) => {
+export const BossFight: React.FC<BossFightProps> = ({
+  initialTopicId,
+  activeSubjectId = 'ph-nms',
+  onOpenSettings,
+}) => {
   const { state, allTopics, addCustomBossQuestions, recordBossVictory } = useLearningStore();
+  const rpgBonuses = computeActiveRpgBonuses(state.profile);
   const [phase, setPhase] = useState<'lobby' | 'fighting' | 'debrief'>('lobby');
   const [modeLabel, setModeLabel] = useState('Modul-Endboss');
+  const [fightSubjectId, setFightSubjectId] = useState<string>(activeSubjectId);
   const [selectedTopicId, setSelectedTopicId] = useState<string>(initialTopicId ?? 'all');
   const [questions, setQuestions] = useState<BossQuestion[]>([]);
   const [qIdx, setQIdx] = useState(0);
   const [answers, setAnswers] = useState<Record<number, number>>({});
   const [combo, setCombo] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(180);
+  const [jokersLeft, setJokersLeft] = useState(0);
+  const [eliminatedByQ, setEliminatedByQ] = useState<Record<number, number[]>>({});
   const [showImportBox, setShowImportBox] = useState(false);
   const [bossJsonInput, setBossJsonInput] = useState('');
   const [bossImportError, setBossImportError] = useState<string | null>(null);
   const [copiedTarget, setCopiedTarget] = useState<'notebook' | 'chat' | null>(null);
+
+  const activeSubjectName =
+    activeSubjectId === 'ph-nms'
+      ? 'Deutsch · Linguistik'
+      : (state.profile.customSubjects ?? []).find((s) => s.id === activeSubjectId)?.name ??
+        'Aktives Fach';
 
   useEffect(() => {
     if (phase !== 'fighting') return;
@@ -59,38 +75,62 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
 
   const startLocalFight = (scope: string) => {
     const customPool = state.profile.customBossQuestions ?? [];
+    const subjectTopicIds = new Set(
+      allTopics.filter((t) => t.subjectId === activeSubjectId).map((t) => t.id)
+    );
+    const subjectPool = [
+      ...customPool.filter((q) => subjectTopicIds.has(q.topicId)),
+      ...allTopics.filter((t) => t.subjectId === activeSubjectId).flatMap((t) => t.bossQuestions),
+    ];
     const pool =
       scope === 'all'
-        ? [...customPool, ...allTopics.flatMap((t) => t.bossQuestions)]
+        ? subjectPool.length > 0
+          ? subjectPool
+          : [...customPool, ...allTopics.flatMap((t) => t.bossQuestions)]
         : [
             ...customPool.filter((q) => q.topicId === scope),
             ...(allTopics.find((t) => t.id === scope)?.bossQuestions ?? []),
           ];
 
     const shuffled = [...pool].sort(() => Math.random() - 0.5).slice(0, scope === 'all' ? 10 : 5);
-    if (shuffled.length === 0) return;
+    if (shuffled.length === 0) {
+      setShowImportBox(true);
+      setBossImportError(
+        `Für "${activeSubjectName}" hat es noch keine Testfragen. Erstelle dir oben mit 1 Klick Testfragen im Gemini Notebook / Chat!`
+      );
+      return;
+    }
 
     const topicName =
       scope === 'all'
-        ? 'Modul-Endboss: Grundlagen Linguistik'
+        ? `Fach-Endboss: ${activeSubjectName}`
         : `Gebiets-Boss: ${allTopics.find((t) => t.id === scope)?.title ?? ''}`;
 
+    const resolvedSubj =
+      scope === 'all'
+        ? activeSubjectId
+        : allTopics.find((t) => t.id === scope)?.subjectId ?? activeSubjectId;
+
     setModeLabel(topicName);
+    setFightSubjectId(resolvedSubj);
     setQuestions(shuffled);
     setQIdx(0);
     setAnswers({});
     setCombo(0);
-    setSecondsLeft(scope === 'all' ? 300 : 120);
+    setEliminatedByQ({});
+    setJokersLeft(rpgBonuses.bossFiftyFiftyCharges);
+    setSecondsLeft((scope === 'all' ? 300 : 120) + rpgBonuses.bossExtraSeconds);
     setPhase('fighting');
   };
 
   const handleLaunchBossPrompt = (target: 'notebook' | 'chat') => {
+    const subjectTopics = allTopics.filter((t) => t.subjectId === activeSubjectId);
     const targetTopics =
       selectedTopicId === 'all'
-        ? allTopics.slice(0, 6)
+        ? (subjectTopics.length > 0 ? subjectTopics : allTopics).slice(0, 6)
         : allTopics.filter((t) => t.id === selectedTopicId);
     const prompt = buildBossGeneratePrompt(state, targetTopics, 8);
-    const subjectId = targetTopics[0]?.subjectId;
+    const subjectId = targetTopics[0]?.subjectId ?? activeSubjectId;
     const url =
       target === 'notebook'
         ? resolveNotebookUrl(state.profile.geminiLinks, subjectId)
@@ -111,15 +151,33 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
       return;
     }
     addCustomBossQuestions(imported);
-    setModeLabel('Gemini Notebook / Chat Boss-Test');
+    const resolvedSubj =
+      allTopics.find((t) => t.id === imported[0]?.topicId)?.subjectId ?? activeSubjectId;
+    setModeLabel(`Gemini Boss-Test: ${activeSubjectName}`);
+    setFightSubjectId(resolvedSubj);
     setQuestions(imported);
     setQIdx(0);
     setAnswers({});
     setCombo(0);
-    setSecondsLeft(Math.max(90, imported.length * 30));
+    setEliminatedByQ({});
+    setJokersLeft(rpgBonuses.bossFiftyFiftyCharges);
+    setSecondsLeft(Math.max(90, imported.length * 30) + rpgBonuses.bossExtraSeconds);
     setBossJsonInput('');
     setShowImportBox(false);
     setPhase('fighting');
+  };
+
+  const handleUseFiftyFifty = () => {
+    if (jokersLeft <= 0 || answers[qIdx] !== undefined || eliminatedByQ[qIdx]) return;
+    const q = questions[qIdx];
+    if (!q || q.options.length < 3) return;
+    const wrongIndices = q.options
+      .map((_, i) => i)
+      .filter((i) => i !== q.correctIndex)
+      .sort(() => Math.random() - 0.5)
+      .slice(0, Math.min(2, q.options.length - 2));
+    setEliminatedByQ((prev) => ({ ...prev, [qIdx]: wrongIndices }));
+    setJokersLeft((j) => Math.max(0, j - 1));
   };
 
   const finishFight = (finalAnswers?: Record<number, number>) => {
@@ -129,7 +187,7 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
       0
     );
     const topicIds = Array.from(new Set(questions.map((q) => q.topicId)));
-    recordBossVictory(modeLabel, score, questions.length, topicIds);
+    recordBossVictory(modeLabel, score, questions.length, topicIds, fightSubjectId);
     setPhase('debrief');
   };
 
@@ -205,16 +263,17 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
             </div>
 
             <div className="rounded-2xl border border-rose-500/40 bg-rose-950/25 p-4">
-              <div className="text-xs font-bold uppercase text-rose-300">2. Modul-Endboss</div>
+              <div className="text-xs font-bold uppercase text-rose-300">2. Fach-Endboss</div>
               <p className="mt-1 text-xs text-slate-300">
-                10 gemischte Fragen (5:00 Min.) quer durch alle 11 Linguistik-Themen!
+                Bis zu 10 gemischte Fragen (5:00 Min.{rpgBonuses.bossExtraSeconds > 0 ? ` + ${rpgBonuses.bossExtraSeconds}s Bonus` : ''}) für{' '}
+                <strong className="text-white">{activeSubjectName}</strong>!
               </p>
               <div className="mt-8" />
               <button
                 onClick={() => startLocalFight('all')}
                 className="mt-3 w-full rounded-xl bg-gradient-to-r from-rose-500 to-orange-500 py-2.5 text-xs font-bold text-white shadow-lg shadow-rose-950/50 hover:brightness-110"
               >
-                Modul-Endboss herausfordern!
+                Fach-Endboss herausfordern!
               </button>
             </div>
 
@@ -325,6 +384,43 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
           )}
         </div>
 
+        {/* Recent Boss History & Trophies */}
+        {(state.profile.bossHistory?.length ?? 0) > 0 && (
+          <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-5">
+            <h2 className="mb-3 flex items-center gap-2 font-display text-base font-bold text-rose-100">
+              <Swords className="h-5 w-5 text-rose-400" />
+              <span>Letzte Bosskampf-Resultate (fliesst in Prüfungsreife ein)</span>
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {(state.profile.bossHistory ?? []).slice(0, 6).map((run) => (
+                <div
+                  key={run.id}
+                  className={`flex items-center justify-between rounded-xl border p-3 ${
+                    run.passed
+                      ? 'border-emerald-500/30 bg-emerald-950/15'
+                      : 'border-rose-500/35 bg-rose-950/15'
+                  }`}
+                >
+                  <div>
+                    <div className="text-xs font-bold text-white">{run.title}</div>
+                    <div className="text-[11px] text-slate-400">
+                      {new Date(run.timestamp).toLocaleDateString('de-CH')} ·{' '}
+                      {run.passed ? 'Bestanden' : 'Unter 60%'}
+                    </div>
+                  </div>
+                  <span
+                    className={`font-mono-code text-sm font-bold ${
+                      run.passed ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {run.score}/{run.total}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Trophies */}
         {state.profile.bossTrophies.length > 0 && (
           <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-5">
@@ -380,6 +476,15 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
             </div>
 
             <div className="flex items-center gap-3">
+              {jokersLeft > 0 && !eliminatedByQ[qIdx] && answers[qIdx] === undefined && (
+                <button
+                  type="button"
+                  onClick={handleUseFiftyFifty}
+                  className="rounded-xl border border-purple-400/50 bg-purple-500/20 px-3 py-1.5 text-xs font-bold text-purple-200 hover:bg-purple-500/30"
+                >
+                  50/50 Joker ({jokersLeft}×)
+                </button>
+              )}
               {combo > 1 && (
                 <span className="flex items-center gap-1 rounded-full bg-orange-500/20 px-2.5 py-1 font-mono-code text-xs font-bold text-orange-300">
                   <Flame className="h-3.5 w-3.5" />
@@ -418,12 +523,15 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
           <h2 className="text-lg font-bold leading-snug text-white sm:text-xl">{q.prompt}</h2>
           <div className="mt-5 space-y-2.5">
             {q.options.map((opt, idx) => {
+              const isEliminated = (eliminatedByQ[qIdx] ?? []).includes(idx);
               const picked = answers[qIdx];
               const isSelected = picked === idx;
               const isRight = q.correctIndex === idx;
               let btnClass =
                 'border-slate-700 bg-slate-900/70 text-slate-200 hover:border-amber-400/60 hover:bg-slate-800';
-              if (picked !== undefined) {
+              if (isEliminated) {
+                btnClass = 'border-slate-800/50 bg-slate-950/40 text-slate-600 line-through opacity-40';
+              } else if (picked !== undefined) {
                 if (isRight) btnClass = 'border-emerald-400 bg-emerald-500/20 text-emerald-100';
                 else if (isSelected) btnClass = 'border-rose-400 bg-rose-500/20 text-rose-100';
                 else btnClass = 'border-slate-800 bg-slate-900/40 text-slate-500';
@@ -433,7 +541,7 @@ export const BossFight: React.FC<BossFightProps> = ({ initialTopicId, onOpenSett
                 <button
                   key={idx}
                   onClick={() => handleSelectOption(idx)}
-                  disabled={picked !== undefined}
+                  disabled={picked !== undefined || isEliminated}
                   className={`flex w-full items-center gap-3 rounded-xl border p-3.5 text-left text-sm font-medium transition ${btnClass}`}
                 >
                   <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-800 font-mono-code text-xs font-bold text-amber-300">

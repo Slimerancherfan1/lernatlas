@@ -3,6 +3,8 @@ export type WorldId = 'ph-nms' | 'bible' | 'books' | string;
 export type ActiveView =
   | 'map'
   | 'compass'
+  | 'tracker'
+  | 'skills'
   | 'deadlines'
   | 'world'
   | 'explorer'
@@ -18,6 +20,44 @@ export type StudyWorkflowStepId =
   | 'seminar_details'
   | 'skin_mindmap'
   | 'curveballs_flashcards';
+
+export type MindmapSkinningCriterionId =
+  | 'grouped'
+  | 'interconnected'
+  | 'non_verbal'
+  | 'directional'
+  | 'emphasized';
+
+export type MindmapSkinningChecklist = Partial<Record<MindmapSkinningCriterionId, boolean>>;
+
+export type SpickerStatus = 'none' | 'draft' | 'ready' | 'tested';
+
+export interface SubjectExamConfig {
+  subjectId: string;
+  examDate?: string;
+  examFormat?: string;
+  targetGrade?: string;
+  spickerAllowed: boolean;
+  spickerStatus: SpickerStatus;
+  spickerNotes?: string;
+  pastExamDone?: boolean;
+  oralPracticeDone?: boolean;
+  notes?: string;
+}
+
+export interface BossFightAttempt {
+  id: string;
+  title: string;
+  subjectId: string;
+  topicIds: string[];
+  score: number;
+  total: number;
+  ratio: number;
+  passed: boolean;
+  timestamp: string;
+}
+
+export type HeroClassId = 'knight' | 'fighter' | 'architect' | 'chronicler';
 
 export interface TopicResourceLink {
   id: string;
@@ -116,6 +156,11 @@ export interface TopicProgress {
   personalNotes: string;
   masteredPrimitives: string[];
   workflowSteps?: Partial<Record<StudyWorkflowStepId, boolean>>;
+  skinningChecklist?: MindmapSkinningChecklist;
+  confidence?: 1 | 2 | 3 | 4 | 5;
+  memorized?: boolean;
+  curveballsPassed?: number;
+  curveballsAttempted?: number;
   customResources?: TopicResourceLink[];
   personalPrimitives?: PrimitiveCard[];
 }
@@ -188,7 +233,20 @@ export interface BossTrophy {
 export interface ActivityEntry {
   id: string;
   timestamp: string;
-  type: 'discover' | 'teddy' | 'curveball' | 'boss' | 'bible' | 'book' | 'voice' | 'mindmap' | 'pendenz' | 'workflow' | 'world';
+  type:
+    | 'discover'
+    | 'teddy'
+    | 'curveball'
+    | 'boss'
+    | 'bible'
+    | 'book'
+    | 'voice'
+    | 'mindmap'
+    | 'pendenz'
+    | 'workflow'
+    | 'world'
+    | 'milestone'
+    | 'skill';
   label: string;
   xpEarned: number;
 }
@@ -278,6 +336,13 @@ export interface UserProfile {
   claimedRewardIds: string[];
   resourceLinks: Record<string, string>;
   unlockedWorldItems: string[];
+  subjectExamConfigs?: Record<string, SubjectExamConfig>;
+  bossHistory?: BossFightAttempt[];
+  heroClass?: HeroClassId | null;
+  unlockedSkillIds?: string[];
+  claimedMilestoneIds?: string[];
+  bonusSkillPoints?: number;
+  spentSkillPoints?: number;
 }
 
 export interface LearningState {

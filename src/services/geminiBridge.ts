@@ -1,4 +1,5 @@
 import { DEFAULT_GEMINI_LINKS } from '../data/starterData';
+import { HERO_CLASSES } from '../data/rpgSystem';
 import {
   BossQuestion,
   CurveballQuestion,
@@ -17,6 +18,11 @@ import {
   formatEffort,
   toLocalDateKey,
 } from '../utils/companionGuide';
+import {
+  computeSubjectReadiness,
+  getSkinningProgress,
+  MINDMAP_SKINNING_CRITERIA,
+} from '../utils/examReadiness';
 import { formatRelativeDue, getDecayStatus } from '../utils/spacedRepetition';
 import {
   getCompletedWorkflowCount,
@@ -201,8 +207,10 @@ export function buildProgressSnapshotMarkdown(
   lines.push('');
 
   lines.push('## 1. Profil & Tages-Quests');
+  const heroClassName =
+    HERO_CLASSES.find((c) => c.id === state.profile.heroClass)?.name ?? 'Noch nicht gewählt';
   lines.push(
-    `- **Level:** ${state.profile.level} (${state.profile.xp} XP) | **Münzen:** ${state.profile.coins ?? 0} | **Streak:** ${state.profile.streakDays} Tage`
+    `- **Level:** ${state.profile.level} (${state.profile.xp} XP) | **Münzen:** ${state.profile.coins ?? 0} | **Streak:** ${state.profile.streakDays} Tage | **Klasse:** ${heroClassName}`
   );
   for (const q of state.profile.dailyQuests) {
     lines.push(`- [${q.completed ? 'x' : ' '}] ${q.title}: ${q.description} (${q.progress}/${q.target})`);
@@ -249,7 +257,20 @@ export function buildProgressSnapshotMarkdown(
   }
 
   for (const [subjId, topics] of topicsBySubject.entries()) {
-    lines.push(`### ${subjectNames.get(subjId) ?? subjId}`);
+    const subjName = subjectNames.get(subjId) ?? subjId;
+    const report = computeSubjectReadiness(subjId, subjName, topics, state);
+    const spickerTxt = report.config.spickerAllowed
+      ? `Spicker erlaubt (${report.config.spickerStatus})`
+      : 'Ohne Spicker';
+    const bossTxt = report.bossSummary.lastAttempt
+      ? `Letzter Boss: ${Math.round(report.bossSummary.lastAttempt.ratio * 100)}% (${report.bossSummary.attempts}×)`
+      : 'Boss: noch offen';
+    lines.push(
+      `### ${subjName} — Prüfungsreife: ${report.overallScore}% (${report.verdictLabel}) | ${spickerTxt} | ${bossTxt}`
+    );
+    if (report.blockers.length > 0) {
+      lines.push(`- **Offene Blocker:** ${report.blockers.slice(0, 4).join(' ; ')}`);
+    }
     for (const t of topics) {
       const p = state.topicProgress[t.id];
       const decay = getDecayStatus(p);
@@ -261,12 +282,15 @@ export function buildProgressSnapshotMarkdown(
           : `${decay.toUpperCase()} (${formatRelativeDue(p?.nextReviewAt ?? null)})`;
 
       const wfDone = getCompletedWorkflowCount(p);
+      const skin = getSkinningProgress(p);
+      const confTxt = p?.confidence ? `Sicherheit ${p.confidence}/5` : 'Sicherheit offen';
+      const memTxt = p?.memorized ? 'Auswendig ✓' : 'Auswendig offen';
       const wfSummary = `${wfDone}/5 Schritte (${STUDY_WORKFLOW_STEPS.map(
         (s) => `${p?.workflowSteps?.[s.id] ? '✓' : '⬜'} ${s.shortLabel}`
       ).join(', ')})`;
 
       lines.push(
-        `- **[${t.id}] Thema ${t.number}: ${t.title}** — Status: ${status} | Mastery: ${mastery}% | Ablauf: ${wfSummary} | Spaced Repetition: ${dueLabel}`
+        `- **[${t.id}] Thema ${t.number}: ${t.title}** — Status: ${status} | Mastery: ${mastery}% | GRINDE: ${skin.done}/5 | ${confTxt} | ${memTxt} | Ablauf: ${wfSummary} | Spaced Repetition: ${dueLabel}`
       );
       if (p) {
         const exploredBranches = t.boneStructure
@@ -847,17 +871,27 @@ export function buildMindmapSkinningPrompt(
 ): string {
   const p = state.topicProgress[topic.id];
   const branches = topic.boneStructure.map((b) => `- ${b.title}: ${b.summary}`).join('\n');
+  const grindeLines = MINDMAP_SKINNING_CRITERIA.map((c) => {
+    const checked = Boolean(p?.skinningChecklist?.[c.id]);
+    return `  - [${checked ? 'x' : ' '}] **${c.letter} (${c.title}):** ${c.description}`;
+  }).join('\n');
+
   return [
-    `Hilf mir beim "Mindmap-Skinning" (Schritt 4/5) zum Thema "${topic.title}" (ID: ${topic.id}).`,
+    `Hilf mir beim "Mindmap-Skinning" (Schritt 4/5 nach GRINDE) zum Thema "${topic.title}" (ID: ${topic.id}).`,
     `Das grosse Ganze: ${topic.bigPicture}`,
     branches ? `Aktuelle Hauptstruktur:\n${branches}` : '',
     p?.personalNotes?.trim() ? `Meine bisherigen Notizen:\n${p.personalNotes.trim()}` : '',
     '',
+    'Mein aktueller GRINDE-Skinning-Check:',
+    grindeLines,
+    '',
     'Ich lade dir gleich ein Foto / einen Screenshot oder Stichpunkte meiner Mindmap hoch (oder beschreibe sie dir).',
-    'Sag mir konkret:',
-    '1. Wo die grosse Struktur (von aussen nach innen) noch klarer oder hierarchischer werden kann,',
-    '2. Welche Punkte ich stärker visuell (Symbole, Pfeile, Farben, kurze Schlüsselwörter statt Sätze) darstellen soll,',
-    '3. Ob wichtige Prüfungsbegriffe oder Querverbindungen noch fehlen.',
+    'Prüfe meine Mindmap gezielt auf alle 5 GRINDE-Kriterien:',
+    '1. **Gruppiert:** Sind verwandte Äste sauber geclustert (von aussen nach innen)?',
+    '2. **Interconnected (Verknüpft):** Wo fehlen Pfeile/Querverbindungen zwischen Zusammenhängen?',
+    '3. **Non-verbal:** Wo kann ich Textwände durch visuelle Symbole, Skizzen oder kurze Schlüsselwörter ersetzen?',
+    '4. **Directional:** Sieht man sofort, wo man startet und welchem Lesepfad man folgt?',
+    '5. **Emphasized:** Ist das Prüfungsrelevanteste stark hervorgehoben (Unterstreichung, Farbe, Gewichtung)?',
   ]
     .filter(Boolean)
     .join('\n');

@@ -81,6 +81,10 @@
    - **Klickbare PH-Unterlagen & PDF/ZIP-Server (`server.mjs`, `googleDriveSync.ts`, `TopicExplorer.tsx`):** Alle `sourceFiles` sind direkt anklickbar (gespeicherter Direktlink → lokaler `/api/ph-file`-Server inkl. ZIP-Direktauslieferung aus `../NMS` → Google-Drive-Suche via `findDriveFileByName`), plus eigene Links/Mindmaps pro Thema.
    - **Echte Dezember-Termine & Module (`starterData.ts`):** Enthält neben Deutsch Linguistik die Module **NMG**, **Didaktik** und **Psychologie · Entwicklung & Lernen** sowie die 6 konkreten Abgaben & Vorträge (Spracherwerb-Reflexion morgen 13.12., NMG-PPT/Psychologie/Didaktik am 14.12., NMG-Vortrag & Deutsch-Reflexion am 16.12.).
    - **Phase 1 „Meine Lern-Welt“ (`MyWorld.tsx`, `TopHud.tsx`):** Klick auf die Münzen öffnet die eigene 2D-Lerninsel mit Fynn und 6 freischaltbaren Bauwerken (`WORLD_ITEMS`).
+9. **Neu umgesetzt (12.12.2026, v3): Realistischer Prüfungsreife-Tracker, GRINDE-Skinning, Spicker, Klassen, Skilltree-Netz & Meilensteine:**
+   - **Prüfungsreife-Tracker & System-Lernplan (`ExamReadinessTracker.tsx`, `src/utils/examReadiness.ts`):** Ehrliche 0–100%-Prüfungsreife-Ampel pro Fach (**Deutsch ohne Spicker**, **Psychologie & Bildungssoziologie mit Spicker-Tracking**, **NMG**, **Didaktik**) inkl. 6-Säulen-Auswertung, Illusion-of-Competence-Warnung, Sicherheitsgefühl (1–5), Auswendig-Check, Curveball-Quote, 5-Punkte-**GRINDE-Skinning** (`Gruppiert`, `Verknüpft/Interconnected`, `Non-verbal/Visuell`, `Directional`, `Emphasized`), verknüpftem **Bosskampf-Verlauf** (inkl. nicht bestandener Versuche) und 4-Phasen-Lernplan mit dauerhafter **Spaced-Repetition & Pre-Study Basis-Routine**.
+   - **Neues Fach Bildungssoziologie (`starterData.ts`):** Direkt mit Starter-Themen und Spicker-Setup integriert.
+   - **RPG-Klassen, 49-Knoten Skilltree-Netz & 24 Meilensteine (`SkillTreeHub.tsx`, `src/data/rpgSystem.ts`):** 4 Klassen (*Ritter*, *Kämpfer*, *Architekt*, *Chronist*), interaktives SVG-Skilltree-Netz über 6 Zweige (inkl. **Reallife-Meisterschaft**, Boss-Zeitbonus, 50/50-Boss-Joker, Insel-Shop-Rabatt & Münz-/XP-Multiplikatoren) sowie 24 Meilensteine mit Skillpoints & Münzbelohnungen.
 
 ---
 

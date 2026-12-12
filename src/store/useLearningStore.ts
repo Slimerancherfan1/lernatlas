@@ -5,10 +5,18 @@ import {
   buildStarterPendenzen,
   createInitialLearningState,
   DEFAULT_GEMINI_LINKS,
+  DEFAULT_SUBJECT_EXAM_CONFIGS,
   LEGACY_STARTER_PENDENZ_IDS,
   STARTER_CUSTOM_SUBJECTS,
   STARTER_CUSTOM_TOPICS,
 } from '../data/starterData';
+import {
+  computeActiveRpgBonuses,
+  evaluateMilestones,
+  getDiscountedWorldCost,
+  HERO_CLASSES,
+  SKILL_TREE_NODES,
+} from '../data/rpgSystem';
 import {
   buildProgressSnapshotHtml,
   ImportedSessionSummary,
@@ -42,23 +50,29 @@ import {
   ActivityEntry,
   BibleVerse,
   BookEntry,
+  BossFightAttempt,
   BossQuestion,
   BossTrophy,
   CurveballQuestion,
   CustomSubject,
   GeminiLinksConfig,
   GeminiSessionRecord,
+  HeroClassId,
   LearningState,
   MindmapBranch,
+  MindmapSkinningCriterionId,
   PendenzItem,
   PendenzStatus,
   PrimitiveCard,
   QuizQuestionRecord,
   StudyWorkflowStepId,
+  SubjectExamConfig,
   TopicProgress,
   TopicRegion,
   TopicResourceLink,
+  UserProfile,
 } from '../types/learning';
+import { MINDMAP_SKINNING_CRITERIA } from '../utils/examReadiness';
 import { calculateNextReview, calculateVerseReview, getLevelInfo } from '../utils/spacedRepetition';
 import { soundFx } from '../utils/sounds';
 import {
@@ -134,6 +148,14 @@ interface LearningContextValue {
   toggleLernziel: (topicId: string, index: number) => void;
   togglePrimitiveMastered: (topicId: string, primitiveId: string) => void;
   toggleWorkflowStep: (topicId: string, stepId: StudyWorkflowStepId) => void;
+  toggleSkinningCriterion: (topicId: string, criterionId: MindmapSkinningCriterionId) => void;
+  setTopicConfidence: (topicId: string, confidence: 1 | 2 | 3 | 4 | 5) => void;
+  toggleTopicMemorized: (topicId: string) => void;
+  recordTopicCurveballResult: (topicId: string, passed: boolean) => void;
+  updateSubjectExamConfig: (subjectId: string, patch: Partial<SubjectExamConfig>) => void;
+  selectHeroClass: (classId: HeroClassId) => void;
+  unlockSkillNode: (nodeId: string, payWith: 'sp' | 'coins') => boolean;
+  claimMilestone: (milestoneId: string) => boolean;
   setResourceLink: (fileKey: string, url: string) => void;
   addTopicResource: (topicId: string, resource: Omit<TopicResourceLink, 'id'>) => void;
   deleteTopicResource: (topicId: string, resourceId: string) => void;
@@ -146,7 +168,13 @@ interface LearningContextValue {
   addCustomCurveball: (cb: Omit<CurveballQuestion, 'id' | 'createdAt'>) => void;
   addCustomCurveballsBatch: (items: Omit<CurveballQuestion, 'id' | 'createdAt'>[]) => void;
   addCustomBossQuestions: (questions: BossQuestion[]) => void;
-  recordBossVictory: (title: string, score: number, total: number, topicIds: string[]) => void;
+  recordBossVictory: (
+    title: string,
+    score: number,
+    total: number,
+    topicIds: string[],
+    subjectId?: string
+  ) => void;
   reviewBibleVerse: (verseId: string, quality: 1 | 2 | 3 | 4 | 5) => void;
   addBibleVerse: (reference: string, text: string, theme: string, translation?: string) => void;
   deleteBibleVerse: (verseId: string) => void;
@@ -659,6 +687,13 @@ function migrateStateToV2(parsed: LearningState): LearningState {
             ? parsed.profile.resourceLinks
             : {},
         unlockedWorldItems: [],
+        subjectExamConfigs: { ...DEFAULT_SUBJECT_EXAM_CONFIGS },
+        bossHistory: [],
+        heroClass: null,
+        unlockedSkillIds: [],
+        claimedMilestoneIds: [],
+        bonusSkillPoints: 0,
+        spentSkillPoints: 0,
       },
       topicProgress: {},
       bibleVerses: resetVerses.length > 0 ? resetVerses : createInitialLearningState().bibleVerses,
@@ -719,6 +754,51 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   }
   if (!Array.isArray(parsed.profile.unlockedWorldItems)) {
     parsed.profile.unlockedWorldItems = [];
+  }
+
+  // Non-destructively append new starter subjects & topics (e.g. Bildungssoziologie)
+  const existingSubjIds = new Set((parsed.profile.customSubjects ?? []).map((s) => s.id));
+  const missingSubjs = STARTER_CUSTOM_SUBJECTS.filter((s) => !existingSubjIds.has(s.id));
+  if (missingSubjs.length > 0) {
+    parsed.profile.customSubjects = [...(parsed.profile.customSubjects ?? []), ...missingSubjs];
+  }
+  const existingTopicIds = new Set((parsed.profile.customTopics ?? []).map((t) => t.id));
+  const missingTopics = STARTER_CUSTOM_TOPICS.filter((t) => !existingTopicIds.has(t.id));
+  if (missingTopics.length > 0) {
+    parsed.profile.customTopics = [...(parsed.profile.customTopics ?? []), ...missingTopics];
+  }
+
+  parsed.profile.subjectExamConfigs = {
+    ...DEFAULT_SUBJECT_EXAM_CONFIGS,
+    ...(parsed.profile.subjectExamConfigs ?? {}),
+  };
+  if (!Array.isArray(parsed.profile.bossHistory)) {
+    parsed.profile.bossHistory = (parsed.profile.bossTrophies ?? []).map((tr) => ({
+      id: tr.id,
+      title: tr.title,
+      subjectId: 'ph-nms',
+      topicIds: [],
+      score: tr.score,
+      total: tr.total,
+      ratio: tr.total > 0 ? tr.score / tr.total : 0,
+      passed: tr.total > 0 ? tr.score / tr.total >= 0.6 : false,
+      timestamp: tr.earnedAt,
+    }));
+  }
+  if (parsed.profile.heroClass === undefined) {
+    parsed.profile.heroClass = null;
+  }
+  if (!Array.isArray(parsed.profile.unlockedSkillIds)) {
+    parsed.profile.unlockedSkillIds = [];
+  }
+  if (!Array.isArray(parsed.profile.claimedMilestoneIds)) {
+    parsed.profile.claimedMilestoneIds = [];
+  }
+  if (typeof parsed.profile.bonusSkillPoints !== 'number') {
+    parsed.profile.bonusSkillPoints = 0;
+  }
+  if (typeof parsed.profile.spentSkillPoints !== 'number') {
+    parsed.profile.spentSkillPoints = 0;
   }
 
   return parsed;
@@ -1434,6 +1514,35 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  const computeRpgScaled = (
+    profile: UserProfile,
+    baseXp: number,
+    baseCoins: number,
+    type: ActivityEntry['type']
+  ): { xp: number; coins: number } => {
+    const bonuses = computeActiveRpgBonuses(profile);
+    const xpMult = 1 + bonuses.globalXpPct / 100;
+    let catCoinsPct = 0;
+    if (type === 'workflow' || type === 'teddy' || type === 'mindmap') {
+      catCoinsPct = bonuses.workflowCoinsPct;
+    } else if (type === 'pendenz') {
+      catCoinsPct = bonuses.pendenzCoinsPct;
+    } else if (type === 'boss') {
+      catCoinsPct = bonuses.bossCoinsPct;
+    } else if (type === 'curveball') {
+      catCoinsPct = bonuses.curveballCoinsPct;
+    } else if (type === 'bible' || type === 'book' || type === 'voice') {
+      catCoinsPct = bonuses.memoryCoinsPct;
+    } else if (type === 'milestone') {
+      catCoinsPct = bonuses.milestoneCoinsPct;
+    }
+    const coinMult = 1 + (bonuses.globalCoinsPct + catCoinsPct) / 100;
+    return {
+      xp: baseXp > 0 ? Math.max(baseXp, Math.round(baseXp * xpMult)) : 0,
+      coins: baseCoins > 0 ? Math.max(baseCoins, Math.round(baseCoins * coinMult)) : 0,
+    };
+  };
+
   const applyXpAndQuest = (
     prev: LearningState,
     amount: number,
@@ -1441,7 +1550,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     type: ActivityEntry['type'],
     questId?: string,
     explicitCoins?: number
-  ): { next: LearningState; leveledUp?: number; coinsEarned: number } => {
+  ): { next: LearningState; leveledUp?: number; xpEarned: number; coinsEarned: number } => {
     const oldLevel = getLevelInfo(prev.profile.xp).level;
     let totalBonus = 0;
 
@@ -1453,8 +1562,10 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { ...q, progress: nextProg, completed: nowDone };
     });
 
-    const newXp = prev.profile.xp + amount + totalBonus;
-    const coinsEarned = explicitCoins ?? Math.max(2, Math.round((amount + totalBonus) * 0.5));
+    const baseCoins = explicitCoins ?? Math.max(2, Math.round((amount + totalBonus) * 0.5));
+    const scaled = computeRpgScaled(prev.profile, amount + totalBonus, baseCoins, type);
+    const newXp = prev.profile.xp + scaled.xp;
+    const coinsEarned = scaled.coins;
     const newCoins = (prev.profile.coins ?? 0) + coinsEarned;
     const newLevelInfo = getLevelInfo(newXp);
     const leveledUp = newLevelInfo.level > oldLevel ? newLevelInfo.level : undefined;
@@ -1464,11 +1575,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       timestamp: new Date().toISOString(),
       type,
       label: totalBonus > 0 ? `${label} (+Quest-Bonus!)` : label,
-      xpEarned: amount + totalBonus,
+      xpEarned: scaled.xp,
     };
 
     return {
       leveledUp,
+      xpEarned: scaled.xp,
       coinsEarned,
       next: {
         ...prev,
@@ -1495,13 +1607,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     label: string,
     type: ActivityEntry['type'],
     questId?: string
-  ): { next: LearningState; granted: boolean; leveledUp?: number; coinsEarned: number } => {
+  ): { next: LearningState; granted: boolean; leveledUp?: number; xpEarned: number; coinsEarned: number } => {
     const claimed = prev.profile.claimedRewardIds ?? [];
     const alreadyClaimed = claimed.includes(rewardKey);
 
     if (shouldClaim) {
       if (alreadyClaimed) {
-        return { next: prev, granted: false, coinsEarned: 0 };
+        return { next: prev, granted: false, xpEarned: 0, coinsEarned: 0 };
       }
       const res = applyXpAndQuest(
         {
@@ -1521,12 +1633,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         next: res.next,
         granted: true,
         leveledUp: res.leveledUp,
+        xpEarned: res.xpEarned,
         coinsEarned: res.coinsEarned,
       };
     }
 
     if (!alreadyClaimed) {
-      return { next: prev, granted: false, coinsEarned: 0 };
+      return { next: prev, granted: false, xpEarned: 0, coinsEarned: 0 };
     }
 
     const nextXp = Math.max(0, prev.profile.xp - xp);
@@ -1534,6 +1647,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const nextLevel = getLevelInfo(nextXp).level;
     return {
       granted: false,
+      xpEarned: 0,
       coinsEarned: 0,
       next: {
         ...prev,
@@ -1550,9 +1664,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const awardXp = (amount: number, label: string, type: ActivityEntry['type'], questId?: string) => {
     mutateState((prev) => {
-      const { next, leveledUp, coinsEarned } = applyXpAndQuest(prev, amount, label, type, questId);
+      const { next, leveledUp, xpEarned, coinsEarned } = applyXpAndQuest(prev, amount, label, type, questId);
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(amount, label, leveledUp, coinsEarned);
+      pushToast(xpEarned, label, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -1820,29 +1934,301 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const unlockWorldItem = (itemId: string): boolean => {
-    const item = WORLD_ITEMS.find((w) => w.id === itemId);
-    if (!item) return false;
+  const toggleSkinningCriterion = (topicId: string, criterionId: MindmapSkinningCriterionId) => {
+    const skinDef = getWorkflowStepDef('skin_mindmap');
+    mutateState((prev) => {
+      const existing = ensureProgress(prev, topicId);
+      const prevChecklist = existing.skinningChecklist ?? {};
+      const nextVal = !prevChecklist[criterionId];
+      const nextChecklist = {
+        ...prevChecklist,
+        [criterionId]: nextVal,
+      };
+      const doneCount = MINDMAP_SKINNING_CRITERIA.reduce(
+        (sum, c) => sum + (nextChecklist[c.id] ? 1 : 0),
+        0
+      );
+      const allFiveDone = doneCount >= MINDMAP_SKINNING_CRITERIA.length;
+      const prevSteps = existing.workflowSteps ?? {};
+      const shouldAutoCompleteSkinStep = allFiveDone && !prevSteps.skin_mindmap;
+      const nextSteps = shouldAutoCompleteSkinStep
+        ? { ...prevSteps, skin_mindmap: true }
+        : prevSteps;
+
+      const wfCount = STUDY_WORKFLOW_STEPS.reduce((sum, s) => sum + (nextSteps[s.id] ? 1 : 0), 0);
+      const nextMastery = Math.max(Math.min(65, wfCount * 13), existing.mastery);
+      const updatedTopic: TopicProgress = {
+        ...existing,
+        skinningChecklist: nextChecklist,
+        workflowSteps: nextSteps,
+        mastery: nextMastery,
+        status:
+          existing.status === 'unexplored' && doneCount > 0
+            ? 'exploring'
+            : existing.status,
+      };
+
+      const baseNext: LearningState = {
+        ...prev,
+        topicProgress: { ...prev.topicProgress, [topicId]: updatedTopic },
+      };
+
+      if (shouldAutoCompleteSkinStep) {
+        const topic = [...LINGUISTIK_TOPICS, ...(prev.profile.customTopics ?? [])].find(
+          (t) => t.id === topicId
+        );
+        const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
+          baseNext,
+          `step:${topicId}:skin_mindmap`,
+          true,
+          skinDef.xp,
+          skinDef.coins,
+          `GRINDE-Skinning 5/5: ${topic?.title ?? topicId}`,
+          'workflow',
+          'quest-workflow'
+        );
+        if (granted) {
+          soundFx.playCorrect(prev.profile.soundEnabled);
+          pushToast(xpEarned, 'Mindmap komplett geskinnt (5/5 GRINDE)!', leveledUp, coinsEarned);
+        }
+        return next;
+      }
+      return baseNext;
+    });
+  };
+
+  const setTopicConfidence = (topicId: string, confidence: 1 | 2 | 3 | 4 | 5) => {
+    mutateState((prev) => {
+      const existing = ensureProgress(prev, topicId);
+      return {
+        ...prev,
+        topicProgress: {
+          ...prev.topicProgress,
+          [topicId]: {
+            ...existing,
+            confidence,
+            status: existing.status === 'unexplored' ? 'discovered' : existing.status,
+          },
+        },
+      };
+    });
+  };
+
+  const toggleTopicMemorized = (topicId: string) => {
+    mutateState((prev) => {
+      const existing = ensureProgress(prev, topicId);
+      const nextMem = !existing.memorized;
+      const updatedTopic: TopicProgress = {
+        ...existing,
+        memorized: nextMem,
+        status: existing.status === 'unexplored' && nextMem ? 'exploring' : existing.status,
+      };
+      const topic = [...LINGUISTIK_TOPICS, ...(prev.profile.customTopics ?? [])].find(
+        (t) => t.id === topicId
+      );
+      const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
+        {
+          ...prev,
+          topicProgress: { ...prev.topicProgress, [topicId]: updatedTopic },
+        },
+        `mem:${topicId}`,
+        nextMem,
+        25,
+        15,
+        `Auswendig bestätigt: ${topic?.title ?? topicId}`,
+        'workflow'
+      );
+      if (granted) {
+        soundFx.playCorrect(prev.profile.soundEnabled);
+        pushToast(xpEarned, 'Auswendig-Kern bestätigt!', leveledUp, coinsEarned);
+      }
+      return next;
+    });
+  };
+
+  const recordTopicCurveballResult = (topicId: string, passed: boolean) => {
+    mutateState((prev) => {
+      const existing = ensureProgress(prev, topicId);
+      return {
+        ...prev,
+        topicProgress: {
+          ...prev.topicProgress,
+          [topicId]: {
+            ...existing,
+            curveballsAttempted: (existing.curveballsAttempted ?? 0) + 1,
+            curveballsPassed: (existing.curveballsPassed ?? 0) + (passed ? 1 : 0),
+          },
+        },
+      };
+    });
+  };
+
+  const updateSubjectExamConfig = (subjectId: string, patch: Partial<SubjectExamConfig>) => {
+    mutateState((prev) => {
+      const base = prev.profile.subjectExamConfigs?.[subjectId] ??
+        DEFAULT_SUBJECT_EXAM_CONFIGS[subjectId] ?? {
+          subjectId,
+          examFormat: 'Prüfung',
+          targetGrade: '5.0',
+          spickerAllowed: false,
+          spickerStatus: 'none' as const,
+        };
+      const merged: SubjectExamConfig = {
+        ...base,
+        ...patch,
+        subjectId,
+      };
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          subjectExamConfigs: {
+            ...(prev.profile.subjectExamConfigs ?? {}),
+            [subjectId]: merged,
+          },
+        },
+      };
+    });
+  };
+
+  const selectHeroClass = (classId: HeroClassId) => {
+    const classDef = HERO_CLASSES.find((c) => c.id === classId);
+    if (!classDef) return;
+    mutateState((prev) => {
+      const existingSkills = prev.profile.unlockedSkillIds ?? [];
+      const unlockedSkillIds = existingSkills.includes('core-awakening')
+        ? existingSkills
+        : ['core-awakening', ...existingSkills];
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          heroClass: classId,
+          unlockedSkillIds,
+        },
+      };
+    });
+    soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
+    pushToast(0, `Klasse gewählt: ${classDef.name}`, undefined, 0);
+  };
+
+  const unlockSkillNode = (nodeId: string, payWith: 'sp' | 'coins'): boolean => {
+    const node = SKILL_TREE_NODES.find((n) => n.id === nodeId);
+    if (!node) return false;
     const current = stateRef.current;
-    const unlocked = current.profile.unlockedWorldItems ?? [];
-    if (unlocked.includes(itemId)) return false;
-    if ((current.profile.coins ?? 0) < item.cost) return false;
+    const unlocked = current.profile.unlockedSkillIds ?? [];
+    if (unlocked.includes(nodeId)) return false;
+    if (
+      node.requiresAny.length > 0 &&
+      !node.requiresAny.some((reqId) => unlocked.includes(reqId))
+    ) {
+      return false;
+    }
+
+    const bonuses = computeActiveRpgBonuses(current.profile);
+    if (payWith === 'sp' && bonuses.availableSkillPoints < node.spCost) return false;
+    if (payWith === 'coins' && (current.profile.coins ?? 0) < node.coinCost) return false;
 
     mutateState((prev) => {
-      const prevUnlocked = prev.profile.unlockedWorldItems ?? [];
-      if (prevUnlocked.includes(itemId) || (prev.profile.coins ?? 0) < item.cost) return prev;
+      const prevUnlocked = prev.profile.unlockedSkillIds ?? [];
+      if (prevUnlocked.includes(nodeId)) return prev;
+      const curBonuses = computeActiveRpgBonuses(prev.profile);
+      if (payWith === 'sp' && curBonuses.availableSkillPoints < node.spCost) return prev;
+      if (payWith === 'coins' && (prev.profile.coins ?? 0) < node.coinCost) return prev;
+
+      const costText = payWith === 'sp' ? `${node.spCost} SP` : `${node.coinCost} Münzen`;
       const entry: ActivityEntry = {
-        id: `act-world-${Date.now()}`,
+        id: `act-skill-${Date.now()}`,
         timestamp: new Date().toISOString(),
-        type: 'world',
-        label: `Lern-Welt erweitert: ${item.name} (-${item.cost} Münzen)`,
+        type: 'skill',
+        label: `Skill freigeschaltet: ${node.name} (-${costText})`,
         xpEarned: 0,
       };
       return {
         ...prev,
         profile: {
           ...prev.profile,
-          coins: (prev.profile.coins ?? 0) - item.cost,
+          unlockedSkillIds: [...prevUnlocked, nodeId],
+          spentSkillPoints:
+            payWith === 'sp'
+              ? (prev.profile.spentSkillPoints ?? 0) + node.spCost
+              : prev.profile.spentSkillPoints ?? 0,
+          coins:
+            payWith === 'coins'
+              ? Math.max(0, (prev.profile.coins ?? 0) - node.coinCost)
+              : prev.profile.coins ?? 0,
+          activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
+        },
+      };
+    });
+    soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
+    pushToast(0, `Skill aktiv: ${node.name}`, undefined, 0);
+    return true;
+  };
+
+  const claimMilestone = (milestoneId: string): boolean => {
+    const evaluated = evaluateMilestones(stateRef.current, allTopicsRef.current).find(
+      (m) => m.def.id === milestoneId
+    );
+    if (!evaluated || !evaluated.claimable) return false;
+
+    mutateState((prev) => {
+      const claimed = prev.profile.claimedMilestoneIds ?? [];
+      if (claimed.includes(milestoneId)) return prev;
+      const res = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            claimedMilestoneIds: [...claimed, milestoneId],
+            bonusSkillPoints: (prev.profile.bonusSkillPoints ?? 0) + evaluated.def.rewardSp,
+          },
+        },
+        evaluated.def.rewardXp,
+        `Meilenstein: ${evaluated.def.title} (+${evaluated.def.rewardSp} SP)`,
+        'milestone',
+        undefined,
+        evaluated.def.rewardCoins
+      );
+      soundFx.playBossVictory(prev.profile.soundEnabled);
+      pushToast(
+        res.xpEarned,
+        `Meilenstein: ${evaluated.def.title} (+${evaluated.def.rewardSp} SP)`,
+        res.leveledUp,
+        res.coinsEarned
+      );
+      return res.next;
+    });
+    return true;
+  };
+
+  const unlockWorldItem = (itemId: string): boolean => {
+    const item = WORLD_ITEMS.find((w) => w.id === itemId);
+    if (!item) return false;
+    const current = stateRef.current;
+    const unlocked = current.profile.unlockedWorldItems ?? [];
+    if (unlocked.includes(itemId)) return false;
+    const discountPct = computeActiveRpgBonuses(current.profile).worldDiscountPct;
+    const finalCost = getDiscountedWorldCost(item.cost, discountPct);
+    if ((current.profile.coins ?? 0) < finalCost) return false;
+
+    mutateState((prev) => {
+      const prevUnlocked = prev.profile.unlockedWorldItems ?? [];
+      const curDiscount = computeActiveRpgBonuses(prev.profile).worldDiscountPct;
+      const curCost = getDiscountedWorldCost(item.cost, curDiscount);
+      if (prevUnlocked.includes(itemId) || (prev.profile.coins ?? 0) < curCost) return prev;
+      const entry: ActivityEntry = {
+        id: `act-world-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'world',
+        label: `Lern-Welt erweitert: ${item.name} (-${curCost} Münzen)`,
+        xpEarned: 0,
+      };
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          coins: (prev.profile.coins ?? 0) - curCost,
           unlockedWorldItems: [...prevUnlocked, itemId],
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
@@ -1999,9 +2385,16 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const recordBossVictory = (title: string, score: number, total: number, topicIds: string[]) => {
+  const recordBossVictory = (
+    title: string,
+    score: number,
+    total: number,
+    topicIds: string[],
+    subjectId?: string
+  ) => {
     mutateState((prev) => {
       const ratio = total > 0 ? score / total : 0;
+      const passed = ratio >= 0.6;
       const quality: 1 | 2 | 3 | 4 | 5 = ratio >= 0.85 ? 5 : ratio >= 0.65 ? 4 : ratio >= 0.45 ? 3 : 2;
       const nextProgressMap = { ...prev.topicProgress };
       for (const tid of topicIds) {
@@ -2009,10 +2402,28 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         nextProgressMap[tid] = { ...existing, ...calculateNextReview(existing, quality) };
       }
 
+      const resolvedSubjectId =
+        subjectId ||
+        allTopicsRef.current.find((t) => topicIds.includes(t.id))?.subjectId ||
+        'ph-nms';
+
+      const attempt: BossFightAttempt = {
+        id: `boss-${Date.now()}`,
+        title,
+        subjectId: resolvedSubjectId,
+        topicIds,
+        score,
+        total,
+        ratio,
+        passed,
+        timestamp: new Date().toISOString(),
+      };
+      const nextBossHistory = [attempt, ...(prev.profile.bossHistory ?? [])].slice(0, 60);
+
       const trophy: BossTrophy = {
         id: `trophy-${Date.now()}`,
         title,
-        earnedAt: new Date().toISOString(),
+        earnedAt: attempt.timestamp,
         score,
         total,
       };
@@ -2020,17 +2431,22 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         return {
           ...prev,
           topicProgress: nextProgressMap,
+          profile: {
+            ...prev.profile,
+            bossHistory: nextBossHistory,
+          },
         };
       }
       const xpGain = Math.round(score * 15 + (ratio >= 0.7 ? 25 : 0));
       const coinGain = Math.round(score * 10 + (ratio >= 0.7 ? 15 : 0));
-      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
+      const { next, leveledUp, xpEarned, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: nextProgressMap,
           profile: {
             ...prev.profile,
-            bossTrophies: ratio >= 0.6 ? [trophy, ...prev.profile.bossTrophies] : prev.profile.bossTrophies,
+            bossHistory: nextBossHistory,
+            bossTrophies: passed ? [trophy, ...prev.profile.bossTrophies] : prev.profile.bossTrophies,
           },
         },
         xpGain,
@@ -2039,8 +2455,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'quest-active-recall',
         coinGain
       );
-      if (ratio >= 0.6) soundFx.playBossVictory(prev.profile.soundEnabled);
-      pushToast(xpGain, `Boss-Fight abgeschlossen (${score}/${total})`, leveledUp, coinsEarned);
+      if (passed) soundFx.playBossVictory(prev.profile.soundEnabled);
+      pushToast(xpEarned, `Boss-Fight abgeschlossen (${score}/${total})`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -2383,6 +2799,18 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!Array.isArray(parsed.profile.unlockedWorldItems)) {
         parsed.profile.unlockedWorldItems = [];
       }
+      if (!parsed.profile.subjectExamConfigs || typeof parsed.profile.subjectExamConfigs !== 'object') {
+        parsed.profile.subjectExamConfigs = { ...DEFAULT_SUBJECT_EXAM_CONFIGS };
+      }
+      if (!Array.isArray(parsed.profile.bossHistory)) {
+        parsed.profile.bossHistory = [];
+      }
+      if (!Array.isArray(parsed.profile.unlockedSkillIds)) {
+        parsed.profile.unlockedSkillIds = [];
+      }
+      if (!Array.isArray(parsed.profile.claimedMilestoneIds)) {
+        parsed.profile.claimedMilestoneIds = [];
+      }
       mutateState(migrateStateToV2(parsed));
       return true;
     } catch {
@@ -2531,6 +2959,14 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleLernziel,
         togglePrimitiveMastered,
         toggleWorkflowStep,
+        toggleSkinningCriterion,
+        setTopicConfidence,
+        toggleTopicMemorized,
+        recordTopicCurveballResult,
+        updateSubjectExamConfig,
+        selectHeroClass,
+        unlockSkillNode,
+        claimMilestone,
         setResourceLink,
         addTopicResource,
         deleteTopicResource,
