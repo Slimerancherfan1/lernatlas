@@ -11,7 +11,7 @@ import {
 import { computeActiveRpgBonuses, getDiscountedWorldCost } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
 import { FocusRealm } from '../types/learning';
-import { WORLD_ITEMS } from '../utils/workflow';
+import { SHOP_GEAR_ITEMS, WORLD_ITEMS, WorldItemDef } from '../utils/workflow';
 
 interface MyWorldProps {
   focusRealm?: FocusRealm;
@@ -21,14 +21,14 @@ const ROADMAP_PHASES = [
   {
     phase: 'Phase 1 (Aktiv)',
     title: '2D-Lerninsel & Münz-Ausbau',
-    desc: 'Verdiene Münzen durch echte Lernschritte, Mindmaps, Bibelverse & Pendenzen und baue damit deine Insel Stück für Stück aus.',
+    desc: 'Verdiene Münzen durch echte Lernschritte und Weisheits-Funken durch Bibel & Bücher, um deine Insel auszubauen.',
     active: true,
   },
   {
-    phase: 'Phase 2 (Nächster Schritt)',
-    title: 'Gefährten-Upgrades & Modul-Trophäen',
-    desc: 'Freischaltbare Outfits & Dekorationen für Fynn & Ollie sowie eigene Modul-Banner pro bestandener Prüfung.',
-    active: false,
+    phase: 'Phase 2 (Aktiv · Starter)',
+    title: 'Gefährten-Upgrades & Prüfungs-Banner',
+    desc: 'Freischaltbare Ausrüstung für Fynn, Ollie & deinen Meilenstein-Helden sowie goldene Sterne für bestandene Prüfungen.',
+    active: true,
   },
   {
     phase: 'Phase 3 (Ausbau)',
@@ -44,7 +44,12 @@ const ROADMAP_PHASES = [
   },
 ];
 
-const PERSONAL_ITEM_IDS = new Set(['garden_sanctuary', 'ollie_treehouse', 'script_library']);
+const PERSONAL_ITEM_IDS = new Set([
+  'garden_sanctuary',
+  'ollie_treehouse',
+  'script_library',
+  'ollie_lantern',
+]);
 
 export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
   const { state, unlockWorldItem } = useLearningStore();
@@ -52,23 +57,132 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
   const [shopFilter, setShopFilter] = useState<'all' | 'study' | 'personal'>('all');
 
   const coins = state.profile.coins ?? 0;
+  const wisdomSparks = state.profile.wisdomSparks ?? 0;
   const unlocked = state.profile.unlockedWorldItems ?? [];
   const rpg = computeActiveRpgBonuses(state.profile);
 
   const has = (id: string) => unlocked.includes(id);
-  const showOllieOnIsland = focusRealm !== 'study' || has('ollie_treehouse') || has('garden_sanctuary');
+  const showOllieOnIsland =
+    focusRealm !== 'study' ||
+    has('ollie_treehouse') ||
+    has('garden_sanctuary') ||
+    has('ollie_lantern');
 
-  const filteredItems = useMemo(() => {
+  const passedExamsCount = useMemo(
+    () =>
+      Object.values(state.profile.subjectExamConfigs ?? {}).filter(
+        (cfg) => cfg.examOutcome === 'passed'
+      ).length,
+    [state.profile.subjectExamConfigs]
+  );
+
+  const filterList = (items: WorldItemDef[]) => {
     if (shopFilter === 'personal') {
-      return WORLD_ITEMS.filter((i) => PERSONAL_ITEM_IDS.has(i.id));
+      return items.filter((i) => PERSONAL_ITEM_IDS.has(i.id));
     }
     if (shopFilter === 'study') {
-      return WORLD_ITEMS.filter((i) => !PERSONAL_ITEM_IDS.has(i.id) || i.id === 'script_library');
+      return items.filter((i) => !PERSONAL_ITEM_IDS.has(i.id) || i.id === 'script_library');
     }
-    return WORLD_ITEMS;
-  }, [shopFilter]);
+    return items;
+  };
 
-  const progressPct = Math.round((unlocked.length / WORLD_ITEMS.length) * 100);
+  const filteredBuildings = useMemo(() => filterList(WORLD_ITEMS), [shopFilter]);
+  const filteredGear = useMemo(() => filterList(SHOP_GEAR_ITEMS), [shopFilter]);
+
+  const builtCount = WORLD_ITEMS.filter((i) => has(i.id)).length;
+  const progressPct = Math.round((builtCount / WORLD_ITEMS.length) * 100);
+
+  const renderShopCard = (item: WorldItemDef) => {
+    const isUnlocked = has(item.id);
+    const finalCost = getDiscountedWorldCost(item.cost, rpg.worldDiscountPct);
+    const wisdomReq = item.wisdomCost ?? 0;
+    const enoughCoins = coins >= finalCost;
+    const enoughWisdom = wisdomSparks >= wisdomReq;
+    const canAfford = enoughCoins && enoughWisdom;
+
+    const missingParts: string[] = [];
+    if (!enoughCoins) missingParts.push(`${finalCost - coins} Münzen`);
+    if (!enoughWisdom) missingParts.push(`${wisdomReq - wisdomSparks} ✨`);
+
+    return (
+      <div
+        key={item.id}
+        onMouseEnter={() => setHoveredItemId(item.id)}
+        onMouseLeave={() => setHoveredItemId(null)}
+        className={`portal-card flex flex-col justify-between rounded-2xl border p-4 transition ${
+          isUnlocked
+            ? 'border-emerald-400/50 bg-emerald-950/20'
+            : canAfford
+            ? 'border-amber-400/50 bg-[#141f35]'
+            : 'border-slate-800 bg-[#101728] opacity-90'
+        }`}
+      >
+        <div>
+          <div className="flex items-center justify-between gap-2">
+            <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
+              {item.badge}
+            </span>
+            <div className="flex items-center gap-2 font-mono-code text-xs font-bold">
+              <span className="inline-flex items-center gap-1 text-amber-200">
+                <Coins className="h-3.5 w-3.5 text-amber-300" />
+                {rpg.worldDiscountPct > 0 && finalCost < item.cost ? (
+                  <>
+                    <span className="text-slate-500 line-through">{item.cost}</span>
+                    <span className="text-emerald-300">{finalCost}</span>
+                  </>
+                ) : (
+                  finalCost
+                )}
+              </span>
+              {wisdomReq > 0 && (
+                <span className="rounded bg-teal-500/20 px-1.5 py-0.5 text-[11px] text-teal-200">
+                  +{wisdomReq} ✨
+                </span>
+              )}
+            </div>
+          </div>
+          <h3 className="mt-2.5 text-base font-bold text-white">{item.name}</h3>
+          <p className="mt-0.5 text-xs font-medium text-emerald-300">{item.tagline}</p>
+          <p className="mt-2 text-xs leading-relaxed text-slate-300">{item.description}</p>
+        </div>
+
+        <div className="mt-4">
+          {isUnlocked ? (
+            <div className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-xs font-bold text-emerald-200">
+              <Check className="h-4 w-4" />
+              <span>{item.kind === 'gear' ? 'Ausgerüstet ✓' : 'Auf deiner Insel gebaut'}</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={!canAfford}
+              onClick={() => unlockWorldItem(item.id)}
+              className={`flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition ${
+                canAfford
+                  ? 'animate-shimmer bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md hover:brightness-110'
+                  : 'cursor-not-allowed border border-slate-700 bg-slate-800/70 text-slate-400'
+              }`}
+            >
+              {canAfford ? (
+                <>
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>
+                    {item.kind === 'gear' ? 'Freischalten' : 'Bauen'} ({finalCost} M
+                    {wisdomReq > 0 ? ` + ${wisdomReq} ✨` : ''})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Fehlt: {missingParts.join(' & ')}</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
@@ -80,24 +194,41 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
           </div>
           <div>
             <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
-              Phase 1 · Gamified Lern-Welt
+              Lern-Insel &amp; Ausrüstungs-Shop
             </div>
             <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
               Deine Lern-Insel mit Fynn &amp; Ollie
             </h1>
             <p className="text-xs text-slate-300">
-              Nur durch echte erledigte Aufgaben, Bibelverse &amp; Lernschritte verdiente Münzen bauen deine eigene Welt auf.
+              Verdiente <strong>Münzen</strong> bauen deine Insel — <strong>✨ Weisheits-Funken</strong> aus Bibel &amp; Büchern schalten besondere Heiligtümer frei.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-3 rounded-2xl border border-amber-400/45 bg-amber-500/15 px-4 py-2.5">
-          <Coins className="h-5 w-5 text-amber-300" />
-          <div>
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-200/80">
-              Verdiente Münzen
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-amber-400/45 bg-amber-500/15 px-4 py-2.5">
+            <Coins className="h-5 w-5 text-amber-300" />
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-200/80">
+                Münzen
+              </div>
+              <div className="font-mono-code text-xl font-bold text-amber-200">{coins}</div>
             </div>
-            <div className="font-mono-code text-xl font-bold text-amber-200">{coins}</div>
+          </div>
+
+          <div
+            className="flex items-center gap-2.5 rounded-2xl border border-teal-400/45 bg-teal-500/15 px-4 py-2.5"
+            title="Weisheits-Funken verdienst du durch Bibelverse & Bücher"
+          >
+            <Sparkles className="h-5 w-5 text-teal-300" />
+            <div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-teal-200/80">
+                Weisheits-Funken
+              </div>
+              <div className="font-mono-code text-xl font-bold text-teal-200">
+                {wisdomSparks} ✨
+              </div>
+            </div>
           </div>
         </div>
       </div>
@@ -109,7 +240,7 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
             <span className="flex items-center gap-1.5 font-semibold text-emerald-200">
               <Compass className="h-4 w-4 text-amber-300" />
               <span>
-                Ausbaustand: {unlocked.length} / {WORLD_ITEMS.length} Bauwerke ({progressPct}%)
+                Bauwerke: {builtCount} / {WORLD_ITEMS.length} ({progressPct}%)
               </span>
             </span>
             <div className="hidden h-2 w-32 overflow-hidden rounded-full bg-slate-800 sm:block">
@@ -218,7 +349,7 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
             </g>
           )}
 
-          {/* 3. Garten der Stille (Bible Sanctuary) */}
+          {/* 3. Garten der Stille */}
           {has('garden_sanctuary') ? (
             <g transform="translate(302, 165)" opacity={hoveredItemId && hoveredItemId !== 'garden_sanctuary' ? 0.55 : 1}>
               <circle cx="30" cy="40" r="24" fill="#38bdf8" opacity="0.14" />
@@ -319,7 +450,18 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
             </g>
           )}
 
-          {/* Fynn standing in camp */}
+          {/* Gear: Ruhmes-Banner der Prüfungen */}
+          {has('trophy_banner') && (
+            <g transform="translate(544, 232)">
+              <rect x="14" y="0" width="3.5" height="36" fill="#e2e8f0" />
+              <path d="M17.5 2 L44 8 L17.5 18 Z" fill="#f59e0b" />
+              {Array.from({ length: Math.max(1, Math.min(4, passedExamsCount)) }).map((_, idx) => (
+                <circle key={idx} cx={23 + idx * 5} cy={9.5} r={1.8} fill="#fef08a" />
+              ))}
+            </g>
+          )}
+
+          {/* Fynn standing in camp (+ optional Forscher-Schal) */}
           <g transform="translate(422, 224)">
             <ellipse cx="22" cy="40" rx="14" ry="4" fill="#000000" opacity="0.25" />
             <g transform="scale(0.68)">
@@ -329,15 +471,28 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
               <path d="M49 24 L48 12 L39 20 Z" fill="#fed7aa" />
               <ellipse cx="32" cy="36" rx="22" ry="18" fill="#fb923c" />
               <path d="M11 37 C16 34 24 38 32 52 C40 38 48 34 53 37 C49 48 41 55 32 55 C23 55 15 48 11 37 Z" fill="#fff7ed" />
+              {has('fynn_scarf') && (
+                <g>
+                  <path d="M16 49 Q32 58 48 49" stroke="#fbbf24" strokeWidth="6" fill="none" strokeLinecap="round" />
+                  <path d="M38 51 L46 62 L35 61 Z" fill="#f59e0b" />
+                </g>
+              )}
               <circle cx="23" cy="33" r="3" fill="#0f172a" />
               <circle cx="41" cy="33" r="3" fill="#0f172a" />
               <ellipse cx="32" cy="45" rx="3.2" ry="2.2" fill="#1e293b" />
             </g>
           </g>
 
-          {/* Ollie standing near sanctuary / library */}
+          {/* Ollie standing near sanctuary / library (+ optional Weisheits-Laterne) */}
           {showOllieOnIsland && (
             <g transform="translate(465, 226)">
+              {has('ollie_lantern') && (
+                <g transform="translate(38, 6)">
+                  <circle cx="0" cy="14" r="14" fill="#2dd4bf" opacity="0.25" />
+                  <rect x="-4" y="8" width="8" height="11" rx="2" fill="#fde047" stroke="#0f766e" strokeWidth="1.5" />
+                  <line x1="0" y1="2" x2="0" y2="8" stroke="#cbd5e1" strokeWidth="1.5" />
+                </g>
+              )}
               <ellipse cx="18" cy="37" rx="12" ry="3.5" fill="#000000" opacity="0.25" />
               <g transform="scale(0.56)">
                 <path d="M13 20 L18 10 L25 18 Z" fill="#38bdf8" />
@@ -355,115 +510,54 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
         </svg>
       </div>
 
-      {/* World Upgrade Shop */}
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-amber-100">
-            <Sparkles className="h-5 w-5 text-amber-400" />
-            <span>Bauwerke für deine Lern-Insel</span>
-          </h2>
+      {/* Filter Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 font-display text-lg font-bold text-amber-100">
+          <Sparkles className="h-5 w-5 text-amber-400" />
+          <span>Bauwerke für deine Lern-Insel ({filteredBuildings.length})</span>
+        </h2>
 
-          <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 p-1">
-            {(
-              [
-                { id: 'all', label: 'Alle' },
-                { id: 'study', label: 'Studium & Basis' },
-                { id: 'personal', label: 'Bibel & Bücher' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setShopFilter(tab.id)}
-                className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                  shopFilter === tab.id
-                    ? 'bg-amber-400 text-slate-950'
-                    : 'text-slate-300 hover:text-white'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredItems.map((item) => {
-            const isUnlocked = has(item.id);
-            const finalCost = getDiscountedWorldCost(item.cost, rpg.worldDiscountPct);
-            const canAfford = coins >= finalCost;
-
-            return (
-              <div
-                key={item.id}
-                onMouseEnter={() => setHoveredItemId(item.id)}
-                onMouseLeave={() => setHoveredItemId(null)}
-                className={`portal-card flex flex-col justify-between rounded-2xl border p-4 transition ${
-                  isUnlocked
-                    ? 'border-emerald-400/50 bg-emerald-950/20'
-                    : canAfford
-                    ? 'border-amber-400/50 bg-[#141f35]'
-                    : 'border-slate-800 bg-[#101728] opacity-85'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300">
-                      {item.badge}
-                    </span>
-                    <span className="inline-flex items-center gap-1 font-mono-code text-xs font-bold text-amber-200">
-                      <Coins className="h-3.5 w-3.5 text-amber-300" />
-                      {rpg.worldDiscountPct > 0 && finalCost < item.cost ? (
-                        <>
-                          <span className="text-slate-500 line-through">{item.cost}</span>
-                          <span className="text-emerald-300">{finalCost}</span>
-                        </>
-                      ) : (
-                        item.cost
-                      )}
-                    </span>
-                  </div>
-                  <h3 className="mt-2.5 text-base font-bold text-white">{item.name}</h3>
-                  <p className="mt-0.5 text-xs font-medium text-emerald-300">{item.tagline}</p>
-                  <p className="mt-2 text-xs leading-relaxed text-slate-300">{item.description}</p>
-                </div>
-
-                <div className="mt-4">
-                  {isUnlocked ? (
-                    <div className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-xs font-bold text-emerald-200">
-                      <Check className="h-4 w-4" />
-                      <span>Auf deiner Insel gebaut</span>
-                    </div>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!canAfford}
-                      onClick={() => unlockWorldItem(item.id)}
-                      className={`flex w-full items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold transition ${
-                        canAfford
-                          ? 'animate-shimmer bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 shadow-md hover:brightness-110'
-                          : 'cursor-not-allowed border border-slate-700 bg-slate-800/70 text-slate-400'
-                      }`}
-                    >
-                      {canAfford ? (
-                        <>
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>Bauen ({finalCost} Münzen)</span>
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>Noch {finalCost - coins} Münzen</span>
-                        </>
-                      )}
-                    </button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+        <div className="flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-950/70 p-1">
+          {(
+            [
+              { id: 'all', label: 'Alle' },
+              { id: 'study', label: 'Studium & Basis' },
+              { id: 'personal', label: 'Bibel & Bücher' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setShopFilter(tab.id)}
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                shopFilter === tab.id
+                  ? 'bg-amber-400 text-slate-950'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </div>
+
+      {/* Buildings Shop Grid */}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {filteredBuildings.map(renderShopCard)}
+      </div>
+
+      {/* Companion & Hero Gear Shop Section */}
+      {filteredGear.length > 0 && (
+        <div className="space-y-3 pt-2">
+          <h2 className="flex items-center gap-2 font-display text-lg font-bold text-sky-100">
+            <Sparkles className="h-5 w-5 text-sky-400" />
+            <span>Gefährten- &amp; Helden-Ausrüstung ({filteredGear.length})</span>
+          </h2>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {filteredGear.map(renderShopCard)}
+          </div>
+        </div>
+      )}
 
       {/* Zukunfts-Roadmap: Phasen 1-4 */}
       <div className="rounded-2xl border border-sky-500/25 bg-[#121a2d] p-5">

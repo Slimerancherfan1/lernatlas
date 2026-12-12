@@ -4,13 +4,14 @@ import {
   BookMarked,
   Check,
   CheckCircle2,
-  Coins,
   Compass,
   Crown,
+  Flame,
   Gift,
   HeartHandshake,
   List,
   Lock,
+  Map as MapIcon,
   Network,
   RotateCcw,
   Shield,
@@ -22,10 +23,12 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import {
+  AchievementCategory,
+  AchievementRarity,
   computeActiveRpgBonuses,
-  evaluateMilestones,
+  evaluateAchievements,
   HERO_CLASSES,
-  MilestoneCategory,
+  RPG_BONUS_CAPS,
   SKILL_BRANCHES,
   SKILL_TREE_NODES,
   SkillBranchId,
@@ -33,10 +36,15 @@ import {
 } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
 import { FocusRealm, HeroClassId } from '../types/learning';
+import {
+  getLevelInfo,
+  getXpRequiredForLevelStep,
+} from '../utils/spacedRepetition';
 
 interface SkillTreeHubProps {
   focusRealm?: FocusRealm;
   onOpenWorld: () => void;
+  onOpenTracker: () => void;
 }
 
 const BRANCH_COLOR_MAP: Record<SkillBranchId, string> = {
@@ -49,30 +57,58 @@ const BRANCH_COLOR_MAP: Record<SkillBranchId, string> = {
   reallife: '#2dd4bf',
 };
 
+const RARITY_STYLES: Record<
+  AchievementRarity,
+  { label: string; badgeCls: string; borderCls: string }
+> = {
+  bronze: {
+    label: 'Bronze',
+    badgeCls: 'bg-amber-700/25 text-amber-200 border border-amber-600/40',
+    borderCls: 'border-slate-800',
+  },
+  silver: {
+    label: 'Silber',
+    badgeCls: 'bg-slate-300/15 text-slate-200 border border-slate-400/40',
+    borderCls: 'border-slate-700/90',
+  },
+  gold: {
+    label: 'Gold',
+    badgeCls: 'bg-amber-400/20 text-amber-200 border border-amber-400/50',
+    borderCls: 'border-amber-400/45',
+  },
+  legendary: {
+    label: 'Legendär',
+    badgeCls: 'bg-purple-500/25 text-purple-200 border border-purple-400/60',
+    borderCls: 'border-purple-400/55',
+  },
+};
+
 export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
   focusRealm = 'both',
   onOpenWorld,
+  onOpenTracker,
 }) => {
-  const { state, allTopics, selectHeroClass, unlockSkillNode, claimMilestone } =
+  const { state, allTopics, selectHeroClass, unlockSkillNode, claimAchievement } =
     useLearningStore();
 
-  const [subTab, setSubTab] = useState<'tree' | 'milestones' | 'effects'>('tree');
+  const [subTab, setSubTab] = useState<'tree' | 'achievements' | 'effects'>('tree');
   const [branchFilter, setBranchFilter] = useState<'all' | SkillBranchId>('all');
   const [onlyUnlockable, setOnlyUnlockable] = useState(false);
   const [listMode, setListMode] = useState(false);
   const [svgZoom, setSvgZoom] = useState(1);
   const [selectedNodeId, setSelectedNodeId] = useState<string>('core-awakening');
   const [showClassPicker, setShowClassPicker] = useState(false);
-  const [milestoneCat, setMilestoneCat] = useState<'Alle' | MilestoneCategory>('Alle');
+  const [achievementCat, setAchievementCat] = useState<'Alle' | AchievementCategory>('Alle');
 
   const bonuses = useMemo(() => computeActiveRpgBonuses(state.profile), [state.profile]);
-  const evaluatedMilestones = useMemo(
-    () => evaluateMilestones(state, allTopics),
+  const levelInfo = useMemo(() => getLevelInfo(state.profile.xp ?? 0), [state.profile.xp]);
+  const evaluatedAchievements = useMemo(
+    () => evaluateAchievements(state, allTopics),
     [state, allTopics]
   );
 
-  const claimableCount = evaluatedMilestones.filter((m) => m.claimable).length;
-  const completedMilestoneCount = evaluatedMilestones.filter((m) => m.completed).length;
+  const claimableCount = evaluatedAchievements.filter((a) => a.claimable).length;
+  const completedAchievementCount = evaluatedAchievements.filter((a) => a.completed).length;
 
   const unlockedSet = useMemo(
     () => new Set(state.profile.unlockedSkillIds ?? []),
@@ -105,12 +141,27 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
     return true;
   });
 
-  const filteredMilestones = evaluatedMilestones.filter(
-    (m) => milestoneCat === 'Alle' || m.def.category === milestoneCat
+  const filteredAchievements = evaluatedAchievements.filter(
+    (a) => achievementCat === 'Alle' || a.def.category === achievementCat
   );
+
+  const rarityCounts = useMemo(() => {
+    const counts: Record<AchievementRarity, { done: number; total: number }> = {
+      bronze: { done: 0, total: 0 },
+      silver: { done: 0, total: 0 },
+      gold: { done: 0, total: 0 },
+      legendary: { done: 0, total: 0 },
+    };
+    for (const a of evaluatedAchievements) {
+      counts[a.def.rarity].total += 1;
+      if (a.completed) counts[a.def.rarity].done += 1;
+    }
+    return counts;
+  }, [evaluatedAchievements]);
 
   const selectedUnlocked = unlockedSet.has(selectedNode.id);
   const selectedReachable = isNodeUnlockable(selectedNode);
+  const xpToNextSp = Math.max(0, levelInfo.nextLevelXp - levelInfo.currentLevelXp);
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6">
@@ -146,12 +197,12 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
               <p className="text-xs text-slate-300">
                 {bonuses.heroClass
                   ? bonuses.heroClass.tagline
-                  : 'Jede Klasse verstärkt deinen Spielstil — schalte im riesigen Skilltree-Netz App- & Reallife-Upgrades frei.'}
+                  : 'Jede Klasse verstärkt deinen Spielstil — schalte im Skilltree-Netz echte App- & Reallife-Upgrades mit deinen verdienten Skillpoints frei.'}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <div className="rounded-2xl border border-sky-400/40 bg-sky-500/15 px-3.5 py-2 text-center">
               <div className="text-[10px] font-bold uppercase text-sky-200">Skillpoints</div>
               <div className="font-mono-code text-lg font-bold text-white">
@@ -162,6 +213,12 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
               <div className="text-[10px] font-bold uppercase text-amber-200">Münzen</div>
               <div className="font-mono-code text-lg font-bold text-amber-200">
                 {state.profile.coins ?? 0}
+              </div>
+            </div>
+            <div className="rounded-2xl border border-teal-400/40 bg-teal-500/15 px-3.5 py-2 text-center">
+              <div className="text-[10px] font-bold uppercase text-teal-200">Weisheit</div>
+              <div className="font-mono-code text-lg font-bold text-teal-200">
+                {state.profile.wisdomSparks ?? 0} ✨
               </div>
             </div>
             <div className="rounded-2xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-center">
@@ -180,7 +237,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
           </div>
         </div>
 
-        {/* Class Picker (shown automatically until picked, or toggled) */}
+        {/* Class Picker */}
         {(!bonuses.heroClass || showClassPicker) && (
           <div className="mt-5 grid gap-3 border-t border-slate-800 pt-4 sm:grid-cols-2 lg:grid-cols-4">
             {HERO_CLASSES.map((cls) => {
@@ -247,21 +304,20 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
           <div className="flex items-center gap-2">
             <BookMarked className="h-4 w-4 shrink-0 text-sky-300" />
             <span>
-              <strong>Auch für Bibelverse &amp; Bücher:</strong> Der Ast{' '}
-              <strong className="text-emerald-300">Gedächtnis &amp; Spaced Rep</strong> (+Münzen bei Versen &amp; Büchern),{' '}
-              <strong className="text-teal-300">Reallife-Meisterschaft</strong> und die neuen{' '}
-              <strong className="text-sky-200">Bibel &amp; Bücher-Meilensteine</strong> zahlen direkt auf dein persönliches Wachstum ein.
+              <strong>Bibel &amp; Bücher zahlen doppelt ein:</strong> Du sammelst{' '}
+              <strong className="text-teal-200">✨ Weisheits-Funken</strong> für exklusive Heiligtümer &amp; Ollie-Upgrades und aktivierst{' '}
+              <strong className="text-amber-200">+10% Tages-Harmonie</strong> auf Studiums-XP!
             </span>
           </div>
           <button
             type="button"
             onClick={() => {
-              setSubTab('milestones');
-              setMilestoneCat('Bibel & Bücher');
+              setSubTab('achievements');
+              setAchievementCat('Bibel & Bücher');
             }}
             className="rounded-lg border border-sky-400/40 bg-sky-500/20 px-3 py-1 font-bold text-sky-100 hover:bg-sky-500/30"
           >
-            Bibel &amp; Bücher-Meilensteine →
+            Bibel &amp; Bücher-Achievements →
           </button>
         </div>
       )}
@@ -283,15 +339,15 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setSubTab('milestones')}
+            onClick={() => setSubTab('achievements')}
             className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
-              subTab === 'milestones'
+              subTab === 'achievements'
                 ? 'border border-amber-400/50 bg-amber-500/15 text-amber-200'
                 : 'border border-slate-800 bg-[#121a2d] text-slate-300 hover:text-white'
             }`}
           >
             <Award className="h-4 w-4" />
-            <span>Meilensteine ({completedMilestoneCount}/{evaluatedMilestones.length})</span>
+            <span>Achievements ({completedAchievementCount}/{evaluatedAchievements.length})</span>
             {claimableCount > 0 && (
               <span className="rounded-full bg-emerald-500 px-1.5 py-0.5 font-mono-code text-[10px] font-bold text-slate-950">
                 {claimableCount} neu!
@@ -308,18 +364,28 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
             }`}
           >
             <Zap className="h-4 w-4" />
-            <span>Aktive Boni &amp; Insel-Shop</span>
+            <span>Aktive Boni &amp; Ökonomie</span>
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onOpenWorld}
-          className="flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
-        >
-          <Trees className="h-4 w-4" />
-          <span>Zur Lern-Insel (Shop)</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenTracker}
+            className="flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3.5 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+          >
+            <MapIcon className="h-4 w-4" />
+            <span>Fach-Meilensteine</span>
+          </button>
+          <button
+            type="button"
+            onClick={onOpenWorld}
+            className="flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
+          >
+            <Trees className="h-4 w-4" />
+            <span>Zur Lern-Insel (Shop)</span>
+          </button>
+        </div>
       </div>
 
       {/* TAB 1: Interactive Skilltree Web */}
@@ -455,8 +521,8 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                                 >
                                   <div className="flex items-center justify-between gap-2">
                                     <span className="text-xs font-bold text-white">{n.name}</span>
-                                    <span className="font-mono-code text-[10px] text-amber-300">
-                                      {unlocked ? 'Aktiv ✓' : `${n.spCost} SP / ${n.coinCost}M`}
+                                    <span className="font-mono-code text-[10px] text-sky-300">
+                                      {unlocked ? 'Aktiv ✓' : `${n.spCost} SP`}
                                     </span>
                                   </div>
                                   <div className="mt-1 text-[11px] text-emerald-300">
@@ -643,7 +709,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                             fontWeight="800"
                             fill={unlocked ? '#0f172a' : '#e2e8f0'}
                           >
-                            {node.tier === 0 ? '★' : unlocked ? '✓' : `T${node.tier}`}
+                            {node.tier === 0 ? '★' : unlocked ? '✓' : `${node.spCost}SP`}
                           </text>
                           <text
                             y={r + 14}
@@ -662,7 +728,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
               )}
             </div>
 
-            {/* Node Inspector */}
+            {/* Node Inspector (SP-only unlocks!) */}
             <div className="space-y-4 rounded-3xl border border-slate-800 bg-[#121a2d] p-5 lg:col-span-4">
               <div className="flex items-center justify-between gap-2">
                 <span
@@ -741,7 +807,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
               )}
 
               {!selectedUnlocked && (
-                <div className="space-y-2 border-t border-slate-800 pt-3">
+                <div className="space-y-2.5 border-t border-slate-800 pt-3">
                   {!selectedReachable && (
                     <div className="flex items-center gap-1.5 rounded-lg bg-slate-900/90 px-3 py-2 text-xs text-slate-400">
                       <Lock className="h-4 w-4 shrink-0" />
@@ -754,24 +820,21 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                     disabled={
                       !selectedReachable || bonuses.availableSkillPoints < selectedNode.spCost
                     }
-                    onClick={() => unlockSkillNode(selectedNode.id, 'sp')}
+                    onClick={() => unlockSkillNode(selectedNode.id)}
                     className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-400 py-2.5 text-xs font-bold text-slate-950 transition hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Sparkles className="h-4 w-4" />
-                    <span>Mit {selectedNode.spCost} Skillpoint freischalten</span>
+                    <span>
+                      Mit {selectedNode.spCost} Skillpoint{selectedNode.spCost === 1 ? '' : 's'} freischalten
+                    </span>
                   </button>
 
-                  <button
-                    type="button"
-                    disabled={
-                      !selectedReachable || (state.profile.coins ?? 0) < selectedNode.coinCost
-                    }
-                    onClick={() => unlockSkillNode(selectedNode.id, 'coins')}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-400/50 bg-amber-500/15 py-2.5 text-xs font-bold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    <Coins className="h-4 w-4" />
-                    <span>Mit {selectedNode.coinCost} Münzen freischalten</span>
-                  </button>
+                  <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-[11px] leading-relaxed text-slate-400">
+                    <strong className="text-sky-300">SP-Disziplin:</strong> Skills lassen sich nur mit{' '}
+                    <strong className="text-white">Skillpoints</strong> freischalten (nicht mit Münzen kaufbar). Nächster Level-SP in{' '}
+                    <strong className="font-mono-code text-amber-200">{xpToNextSp} XP</strong> — oder durch{' '}
+                    <em>Prüfungsreif</em> &amp; <em>Prüfung bestanden</em> auf den Fach-Meilenstein-Karten sowie legendäre Achievements.
+                  </div>
                 </div>
               )}
             </div>
@@ -779,29 +842,68 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
         </div>
       )}
 
-      {/* TAB 2: 24 Milestones */}
-      {subTab === 'milestones' && (
+      {/* TAB 2: Achievements */}
+      {subTab === 'achievements' && (
         <div className="space-y-4">
+          {/* Distinction Banner: Achievements vs. Fach-Meilensteine */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs text-amber-100">
+            <div className="flex items-center gap-2.5">
+              <Award className="h-5 w-5 shrink-0 text-amber-300" />
+              <span>
+                <strong>Achievements sind Abzeichen &amp; Erfolge:</strong> Deine visuellen{' '}
+                <strong className="text-white">Fach-Meilensteine mit Zeitstrahl bis zur Prüfung</strong>{' '}
+                findest du pro Fach direkt unter <em>Meilensteine &amp; Reife</em>.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenTracker}
+              className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-400/20 px-3 py-1.5 font-bold text-amber-100 hover:bg-amber-400/30"
+            >
+              <MapIcon className="h-3.5 w-3.5" />
+              <span>Zu den Fach-Meilenstein-Karten →</span>
+            </button>
+          </div>
+
+          {/* Abzeichen-Vitrine (Rarity Summary) */}
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {(
+              [
+                { key: 'bronze', label: 'Bronze-Abzeichen', cls: 'border-amber-700/40 bg-amber-950/20 text-amber-200' },
+                { key: 'silver', label: 'Silber-Abzeichen', cls: 'border-slate-500/40 bg-slate-800/40 text-slate-200' },
+                { key: 'gold', label: 'Gold-Abzeichen', cls: 'border-amber-400/45 bg-amber-500/15 text-amber-200' },
+                { key: 'legendary', label: 'Legendär (+1 SP)', cls: 'border-purple-400/50 bg-purple-500/15 text-purple-200' },
+              ] as const
+            ).map((r) => (
+              <div key={r.key} className={`rounded-2xl border px-3.5 py-2.5 ${r.cls}`}>
+                <div className="text-[10px] font-bold uppercase tracking-wider opacity-85">
+                  {r.label}
+                </div>
+                <div className="mt-0.5 font-mono-code text-lg font-bold">
+                  {rarityCounts[r.key].done} / {rarityCounts[r.key].total}
+                </div>
+              </div>
+            ))}
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
                   'Alle',
-                  'Fundament',
-                  'GRINDE',
-                  'Spaced Rep',
-                  'Curveballs & Auswendig',
-                  'Bosskämpfe',
+                  'Studium & Struktur',
+                  'GRINDE & Mindmaps',
+                  'Gedächtnis & Arena',
                   'Bibel & Bücher',
-                  'Welt & Klasse',
+                  'Prüfungen & Welt',
                 ] as const
               ).map((cat) => (
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => setMilestoneCat(cat)}
+                  onClick={() => setAchievementCat(cat)}
                   className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    milestoneCat === cat
+                    achievementCat === cat
                       ? 'bg-amber-400 text-slate-950'
                       : 'border border-slate-700 bg-slate-900 text-slate-300 hover:text-white'
                   }`}
@@ -813,140 +915,247 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
             {claimableCount > 0 && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/50 bg-emerald-500/15 px-3 py-1 text-xs font-bold text-emerald-200">
                 <Gift className="h-3.5 w-3.5" />
-                <span>{claimableCount} Belohnung(en) abholbereit!</span>
+                <span>{claimableCount} Abzeichen abholbereit!</span>
               </span>
             )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredMilestones.map((m) => (
-              <div
-                key={m.def.id}
-                className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
-                  m.claimable
-                    ? 'border-amber-400 bg-[#1a2540] shadow-lg shadow-amber-950/30'
-                    : m.claimed
-                    ? 'border-emerald-500/40 bg-emerald-950/15'
-                    : 'border-slate-800 bg-[#121a2d]'
-                }`}
-              >
-                <div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-sky-300">
-                      {m.def.category}
-                    </span>
-                    <span className="font-mono-code text-xs font-bold text-slate-300">
-                      {m.current}/{m.target}
-                    </span>
-                  </div>
-                  <h3 className="mt-2 text-sm font-bold text-white">{m.def.title}</h3>
-                  <p className="mt-1 text-xs text-slate-400">{m.def.description}</p>
+            {filteredAchievements.map((ach) => {
+              const rStyle = RARITY_STYLES[ach.def.rarity];
+              return (
+                <div
+                  key={ach.def.id}
+                  className={`flex flex-col justify-between rounded-2xl border p-4 transition ${
+                    ach.claimable
+                      ? 'border-amber-400 bg-[#1a2540] shadow-lg shadow-amber-950/30'
+                      : ach.claimed
+                      ? 'border-emerald-500/40 bg-emerald-950/15'
+                      : `${rStyle.borderCls} bg-[#121a2d]`
+                  }`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${rStyle.badgeCls}`}>
+                          {rStyle.label}
+                        </span>
+                        <span className="text-[10px] font-semibold text-slate-400">
+                          {ach.def.category}
+                        </span>
+                      </div>
+                      <span className="font-mono-code text-xs font-bold text-slate-300">
+                        {ach.current}/{ach.target}
+                      </span>
+                    </div>
+                    <h3 className="mt-2 text-sm font-bold text-white">{ach.def.title}</h3>
+                    <p className="mt-1 text-xs text-slate-400">{ach.def.description}</p>
 
-                  <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
-                    <div
-                      className={`h-full rounded-full transition-all ${
-                        m.completed ? 'bg-emerald-400' : 'bg-amber-400'
-                      }`}
-                      style={{ width: `${m.progressPct}%` }}
-                    />
+                    <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          ach.completed ? 'bg-emerald-400' : 'bg-amber-400'
+                        }`}
+                        style={{ width: `${ach.progressPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="mt-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-1.5 font-mono-code text-[11px] font-bold">
+                      <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-200">
+                        +{ach.def.rewardCoins} Münzen
+                      </span>
+                      <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
+                        +{ach.def.rewardXp} XP
+                      </span>
+                      {(ach.def.rewardWisdomSparks ?? 0) > 0 && (
+                        <span className="rounded bg-teal-500/20 px-2 py-0.5 text-teal-200">
+                          +{ach.def.rewardWisdomSparks} ✨
+                        </span>
+                      )}
+                      {ach.def.rewardSp > 0 && (
+                        <span className="rounded bg-purple-500/25 px-2 py-0.5 text-purple-200">
+                          +{ach.def.rewardSp} SP
+                        </span>
+                      )}
+                    </div>
+
+                    {ach.claimed ? (
+                      <div className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-xs font-bold text-emerald-200">
+                        <Check className="h-4 w-4" />
+                        <span>Abzeichen erhalten</span>
+                      </div>
+                    ) : ach.claimable ? (
+                      <button
+                        type="button"
+                        onClick={() => claimAchievement(ach.def.id)}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2 text-xs font-bold text-slate-950 shadow hover:brightness-110"
+                      >
+                        <Gift className="h-4 w-4" />
+                        <span>Achievement abholen!</span>
+                      </button>
+                    ) : (
+                      <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-2 text-center text-[11px] text-slate-500">
+                        Noch {ach.target - ach.current} bis zum Erfolg
+                      </div>
+                    )}
                   </div>
                 </div>
-
-                <div className="mt-4 space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-code font-bold">
-                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-amber-200">
-                      +{m.def.rewardCoins} Münzen
-                    </span>
-                    <span className="rounded bg-slate-800 px-2 py-0.5 text-slate-200">
-                      +{m.def.rewardXp} XP
-                    </span>
-                    <span className="rounded bg-sky-500/15 px-2 py-0.5 text-sky-200">
-                      +{m.def.rewardSp} SP
-                    </span>
-                  </div>
-
-                  {m.claimed ? (
-                    <div className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-xs font-bold text-emerald-200">
-                      <Check className="h-4 w-4" />
-                      <span>Abgeholt</span>
-                    </div>
-                  ) : m.claimable ? (
-                    <button
-                      type="button"
-                      onClick={() => claimMilestone(m.def.id)}
-                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2 text-xs font-bold text-slate-950 shadow hover:brightness-110"
-                    >
-                      <Gift className="h-4 w-4" />
-                      <span>Belohnung abholen!</span>
-                    </button>
-                  ) : (
-                    <div className="rounded-xl border border-slate-800 bg-slate-900/60 py-2 text-center text-[11px] text-slate-500">
-                      Noch {m.target - m.current} bis zum Meilenstein
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* TAB 3: Active Bonuses & Shop Link */}
+      {/* TAB 3: Active Bonuses & Economy Balance */}
       {subTab === 'effects' && (
-        <div className="grid gap-5 lg:grid-cols-12">
-          <div className="grid gap-3 sm:grid-cols-2 lg:col-span-8 lg:grid-cols-3">
-            {[
-              { label: 'Globale XP', val: `+${bonuses.globalXpPct}%`, color: 'text-amber-300' },
-              { label: 'Globale Münzen', val: `+${bonuses.globalCoinsPct}%`, color: 'text-amber-200' },
-              { label: 'Workflow & GRINDE', val: `+${bonuses.workflowCoinsPct}% Münzen`, color: 'text-sky-300' },
-              { label: 'Pendenzen', val: `+${bonuses.pendenzCoinsPct}% Münzen`, color: 'text-orange-300' },
-              { label: 'Bosskämpfe', val: `+${bonuses.bossCoinsPct}% Münzen`, color: 'text-rose-300' },
-              { label: 'Curveballs', val: `+${bonuses.curveballCoinsPct}% Münzen`, color: 'text-sky-200' },
-              { label: 'Spaced Rep & Verse', val: `+${bonuses.memoryCoinsPct}% Münzen`, color: 'text-emerald-300' },
-              { label: 'Meilensteine', val: `+${bonuses.milestoneCoinsPct}% Münzen`, color: 'text-yellow-300' },
-              { label: 'Boss-Zeitbonus', val: `+${bonuses.bossExtraSeconds} Sek.`, color: 'text-rose-200' },
-              { label: '50/50 Boss-Joker', val: `${bonuses.bossFiftyFiftyCharges}× pro Fight`, color: 'text-purple-300' },
-              { label: 'Insel-Shop Rabatt', val: `-${bonuses.worldDiscountPct}%`, color: 'text-emerald-200' },
-            ].map((stat) => (
-              <div
-                key={stat.label}
-                className="rounded-2xl border border-slate-800 bg-[#121a2d] p-4"
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  {stat.label}
+        <div className="space-y-5">
+          <div className="grid gap-5 lg:grid-cols-12">
+            {/* Active Bonuses with Hard Caps */}
+            <div className="grid gap-3 sm:grid-cols-2 lg:col-span-8 lg:grid-cols-3">
+              {[
+                { label: 'Globale XP', val: `+${bonuses.globalXpPct}%`, cap: `max. ${RPG_BONUS_CAPS.globalXpPct}%`, color: 'text-amber-300' },
+                { label: 'Globale Münzen', val: `+${bonuses.globalCoinsPct}%`, cap: `max. ${RPG_BONUS_CAPS.globalCoinsPct}%`, color: 'text-amber-200' },
+                { label: 'Workflow & GRINDE', val: `+${bonuses.workflowCoinsPct}% Münzen`, cap: `max. ${RPG_BONUS_CAPS.categoryCoinsPct}%`, color: 'text-sky-300' },
+                { label: 'Pendenzen', val: `+${bonuses.pendenzCoinsPct}% Münzen`, cap: `max. ${RPG_BONUS_CAPS.categoryCoinsPct}%`, color: 'text-orange-300' },
+                { label: 'Bosskämpfe', val: `+${bonuses.bossCoinsPct}% Münzen`, cap: `max. ${RPG_BONUS_CAPS.categoryCoinsPct}%`, color: 'text-rose-300' },
+                { label: 'Curveballs', val: `+${bonuses.curveballCoinsPct}% Münzen`, cap: `max. ${RPG_BONUS_CAPS.categoryCoinsPct}%`, color: 'text-sky-200' },
+                { label: 'Bibel, Buch & SR', val: `+${bonuses.memoryCoinsPct}% Münzen`, cap: `max. ${RPG_BONUS_CAPS.categoryCoinsPct}%`, color: 'text-emerald-300' },
+                { label: 'Achievements', val: `+${bonuses.achievementCoinsPct}% Münzen`, cap: `max. ${RPG_BONUS_CAPS.categoryCoinsPct}%`, color: 'text-yellow-300' },
+                { label: 'Boss-Zeitbonus', val: `+${bonuses.bossExtraSeconds} Sek.`, cap: `max. ${RPG_BONUS_CAPS.bossExtraSeconds}s`, color: 'text-rose-200' },
+                { label: '50/50 Boss-Joker', val: `${bonuses.bossFiftyFiftyCharges}× pro Fight`, cap: `max. ${RPG_BONUS_CAPS.bossFiftyFiftyCharges}×`, color: 'text-purple-300' },
+                { label: 'Insel-Shop Rabatt', val: `-${bonuses.worldDiscountPct}%`, cap: `max. ${RPG_BONUS_CAPS.worldDiscountPct}%`, color: 'text-emerald-200' },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="rounded-2xl border border-slate-800 bg-[#121a2d] p-4"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    <span>{stat.label}</span>
+                    <span className="font-mono-code text-[10px] text-slate-500">{stat.cap}</span>
+                  </div>
+                  <div className={`mt-1 font-mono-code text-xl font-bold ${stat.color}`}>
+                    {stat.val}
+                  </div>
                 </div>
-                <div className={`mt-1 font-mono-code text-xl font-bold ${stat.color}`}>
-                  {stat.val}
+              ))}
+            </div>
+
+            {/* Shop CTA */}
+            <div className="flex flex-col justify-between rounded-2xl border border-emerald-400/35 bg-gradient-to-b from-emerald-950/30 to-[#121a2d] p-5 lg:col-span-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
+                  <Trees className="h-4 w-4" />
+                  <span>Insel-Shop &amp; Ausrüstung</span>
+                </div>
+                <h3 className="font-display text-lg font-bold text-white">
+                  Münzen &amp; Weisheits-Funken einsetzen
+                </h3>
+                <p className="text-xs leading-relaxed text-slate-300">
+                  Baue die 8 Insel-Bauwerke und schalte Ausrüstung für Fynn, Ollie und deinen Helden auf den Meilenstein-Karten frei.
+                </p>
+                <div className="inline-block rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono-code text-sm font-bold text-emerald-200">
+                  {bonuses.worldDiscountPct}% Bau-Rabatt aktiv
                 </div>
               </div>
-            ))}
+
+              <button
+                type="button"
+                onClick={onOpenWorld}
+                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
+              >
+                <Trees className="h-4 w-4" />
+                <span>Zum Insel-Shop (Meine Welt)</span>
+              </button>
+            </div>
           </div>
 
-          <div className="flex flex-col justify-between rounded-2xl border border-emerald-400/35 bg-gradient-to-b from-emerald-950/30 to-[#121a2d] p-5 lg:col-span-4">
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
-                <Trees className="h-4 w-4" />
-                <span>Insel-Shop &amp; Bauwerke</span>
+          {/* Escalating XP Curve & Studium vs. Bibel/Bücher Balance */}
+          <div className="grid gap-5 md:grid-cols-2">
+            {/* XP Curve & SP Progression */}
+            <div className="rounded-2xl border border-sky-400/30 bg-[#121a2d] p-5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-300">
+                <Sparkles className="h-4 w-4" />
+                <span>Steigende XP-Kurve &amp; Skillpoints</span>
               </div>
-              <h3 className="font-display text-lg font-bold text-white">
-                Verdiente Münzen einsetzen
+              <h3 className="mt-1.5 font-display text-lg font-bold text-white">
+                Level {levelInfo.level} · {levelInfo.rankTitle}
               </h3>
-              <p className="text-xs leading-relaxed text-slate-300">
-                Baue deine 2D-Lerninsel mit deinen verdienten Münzen aus. Dein aktueller Rabatt aus dem Skilltree:
+              <p className="mt-1 text-xs text-slate-300">
+                Jeder neue Skillpoint durch Level-Ups benötigt spürbar mehr XP als der vorherige — so bleiben Skills ein echtes Langzeit-Ziel.
               </p>
-              <div className="inline-block rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono-code text-sm font-bold text-emerald-200">
-                {bonuses.worldDiscountPct}% Bau-Rabatt aktiv
+
+              <div className="mt-3 space-y-1.5">
+                <div className="flex justify-between text-xs">
+                  <span className="text-slate-300">Fortschritt bis Lv.{levelInfo.level + 1} (+1 SP)</span>
+                  <span className="font-mono-code font-bold text-amber-200">
+                    {levelInfo.currentLevelXp} / {levelInfo.nextLevelXp} XP
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-800">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-sky-400 to-amber-300"
+                    style={{ width: `${levelInfo.progressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+                {[0, 1, 2].map((offset) => {
+                  const targetLv = levelInfo.level + offset;
+                  return (
+                    <div
+                      key={targetLv}
+                      className="rounded-xl border border-slate-800 bg-slate-900/75 p-2.5"
+                    >
+                      <div className="text-[10px] font-semibold text-slate-400">
+                        Lv.{targetLv} → Lv.{targetLv + 1}
+                      </div>
+                      <div className="mt-0.5 font-mono-code text-xs font-bold text-sky-200">
+                        {getXpRequiredForLevelStep(targetLv)} XP
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={onOpenWorld}
-              className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
-            >
-              <Trees className="h-4 w-4" />
-              <span>Zum Insel-Shop (Meine Welt)</span>
-            </button>
+            {/* Studium vs Bibel & Bücher Balance */}
+            <div className="rounded-2xl border border-teal-400/30 bg-[#121a2d] p-5">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-teal-300">
+                <Flame className="h-4 w-4" />
+                <span>Balance: Studium vs. Bibel &amp; Bücher</span>
+              </div>
+              <h3 className="mt-1.5 font-display text-lg font-bold text-white">
+                Fair abgestimmt &amp; gegenseitig verstärkend
+              </h3>
+              <ul className="mt-2.5 space-y-2 text-xs leading-relaxed text-slate-300">
+                <li className="flex items-start gap-2">
+                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-amber-400" />
+                  <span>
+                    <strong className="text-amber-200">Studium (100% Haupt-XP &amp; Münzen):</strong>{' '}
+                    Der anspruchsvollste Brocken bringt am meisten Basis-XP, Münzen und SP über Fach-Meilensteine.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-teal-400" />
+                  <span>
+                    <strong className="text-teal-200">Bibel &amp; Bücher (~65% XP + ✨ Weisheits-Funken):</strong>{' '}
+                    Exklusive Funken schalten <em>Garten der Stille</em>, <em>Ollies Baumhaus</em> &amp; <em>Weisheits-Laterne</em> frei.
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
+                  <span>
+                    <strong className="text-emerald-200">Tages-Harmonie (+10% Studiums-XP):</strong>{' '}
+                    {bonuses.harmonyBoostActive
+                      ? 'Heute AKTIV! Jede Studiums-Aktion gibt heute +10% Bonus-XP.'
+                      : 'Noch inaktiv — 1 Bibelvers oder Buch-Fact heute schaltet +10% Studiums-XP frei.'}
+                  </span>
+                </li>
+              </ul>
+            </div>
           </div>
         </div>
       )}

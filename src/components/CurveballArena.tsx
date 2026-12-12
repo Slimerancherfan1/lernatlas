@@ -256,7 +256,7 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
       );
     } else {
       awardXp(
-        quality >= 3 ? 25 : 10,
+        quality >= 3 ? 16 : 7,
         `Curveball gemeistert (${currentQ.sourceBadge})`,
         currentQ.sourceKind === 'bible' ? 'bible' : 'book'
       );

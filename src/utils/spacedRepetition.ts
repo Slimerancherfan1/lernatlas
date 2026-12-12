@@ -214,41 +214,68 @@ export function computeDailyMission(
   };
 }
 
+export function getXpRequiredForLevelStep(level: number): number {
+  const safeLevel = Math.max(1, Math.floor(level));
+  const idx = safeLevel - 1;
+  return 180 + 65 * idx + 15 * idx * idx;
+}
+
+export function getTotalXpForLevel(targetLevel: number): number {
+  const safeTarget = Math.max(1, Math.floor(targetLevel));
+  let total = 0;
+  for (let l = 1; l < safeTarget; l++) {
+    total += getXpRequiredForLevelStep(l);
+  }
+  return total;
+}
+
 export function getLevelInfo(xp: number): {
   level: number;
   rankTitle: string;
   currentLevelXp: number;
   nextLevelXp: number;
   progressPct: number;
+  totalXpForNextLevel: number;
 } {
-  const thresholds = [0, 150, 350, 650, 1050, 1550, 2200, 3000, 4000, 5200];
   const titles = [
     'Karten-Lehrling',
     'Spurenleser:in',
     'Struktur-Pfadfinder:in',
-    'Syntax-Navigator:in',
-    'Morphem-Alchemist:in',
-    'Laut-Kartograph:in',
+    'Mindmap-Navigator:in',
+    'Wissens-Alchemist:in',
+    'Modul-Kartograf:in',
     'Didaktik-Meister:in',
-    'Sprach-Architekt:in',
+    'Prüfungs-Stratege',
     'Wissens-Kapitän:in',
-    'Grandmaster der Linguistik',
+    'Akademie-Champion',
+    'Grossmeister:in des Wissens',
+    'Legende des LernAtlas',
   ];
 
+  const safeXp = Math.max(0, Math.floor(xp || 0));
   let level = 1;
-  for (let i = 0; i < thresholds.length; i++) {
-    if (xp >= thresholds[i]) level = i + 1;
+  let currentMin = 0;
+  let step = getXpRequiredForLevelStep(level);
+
+  while (safeXp >= currentMin + step) {
+    currentMin += step;
+    level += 1;
+    step = getXpRequiredForLevelStep(level);
   }
-  const currentMin = thresholds[level - 1] ?? 0;
-  const nextMin = thresholds[level] ?? currentMin + 1500;
-  const span = Math.max(1, nextMin - currentMin);
-  const progressPct = Math.min(100, Math.round(((xp - currentMin) / span) * 100));
+
+  const currentLevelXp = safeXp - currentMin;
+  const progressPct = Math.min(100, Math.round((currentLevelXp / Math.max(1, step)) * 100));
+  const rankTitle =
+    level <= titles.length
+      ? titles[level - 1]
+      : `${titles[titles.length - 1]} · Rang ${level - titles.length + 1}`;
 
   return {
     level,
-    rankTitle: titles[level - 1] ?? titles[titles.length - 1],
-    currentLevelXp: xp - currentMin,
-    nextLevelXp: span,
+    rankTitle,
+    currentLevelXp,
+    nextLevelXp: step,
     progressPct,
+    totalXpForNextLevel: currentMin + step,
   };
 }

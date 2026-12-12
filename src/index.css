@@ -240,6 +240,21 @@
   animation: beam-sweep 4.5s ease-in-out infinite;
 }
 
+@keyframes hero-walk {
+  0%, 100% {
+    transform: translateY(0px) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-4px) rotate(1.5deg);
+  }
+}
+
+.animate-hero-walk {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: hero-walk 1.7s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-view-enter,
   .animate-shimmer::after,
@@ -249,7 +264,8 @@
   .animate-flame,
   .animate-wave,
   .animate-twinkle,
-  .animate-beam {
+  .animate-beam,
+  .animate-hero-walk {
     animation: none !important;
   }
   .portal-card:hover {

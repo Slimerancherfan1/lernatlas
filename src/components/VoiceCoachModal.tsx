@@ -150,13 +150,13 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
       setSessionLogs((prev) => [`Bibelvers (${quality}/5): ${verse?.reference ?? quickItemId}`, ...prev]);
     } else {
       const book = state.books.find((b) => b.id === quickItemId);
-      const xp = quality >= 4 ? 35 : 20;
+      const xp = quality >= 4 ? 18 : 10;
       awardXp(
         xp,
         quickSummary.trim()
           ? `Gemini-Coach Buch: ${quickSummary.trim()}`
           : `Gemini-Coach Buch: ${book?.title ?? quickItemId}`,
-        'voice'
+        'book'
       );
       setSessionLogs((prev) => [`Buch-Session (+${xp} XP): ${book?.title ?? quickItemId}`, ...prev]);
     }

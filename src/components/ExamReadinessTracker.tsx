@@ -24,11 +24,13 @@ import { useLearningStore } from '../store/useLearningStore';
 import { ActiveView, SpickerStatus } from '../types/learning';
 import { formatEffort } from '../utils/companionGuide';
 import {
+  computeSubjectMilestones,
   computeSubjectReadiness,
   MINDMAP_SKINNING_CRITERIA,
   SPICKER_STATUS_OPTIONS,
   SubjectReadinessReport,
 } from '../utils/examReadiness';
+import { SubjectMilestoneMap } from './SubjectMilestoneMap';
 
 interface ExamReadinessTrackerProps {
   activeSubjectId: string;
@@ -144,10 +146,10 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
           </div>
           <div>
             <div className="text-xs font-bold uppercase tracking-wider text-amber-300">
-              Realistischer Prüfungsreife-Tracker
+              Meilenstein-Pfad &amp; Realistischer Prüfungsreife-Tracker
             </div>
             <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
-              Bin ich ready für die Prüfung?
+              Meilensteine &amp; Prüfungsreife
             </h1>
             <p className="text-xs text-slate-300">
               Pre-Study · Mindmap · 5/5 GRINDE-Skinning · Spaced Repetition · Curveballs · Auswendig · Spicker · Bosskämpfe
@@ -161,6 +163,7 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
         {reports.map((rep) => {
           const selected = rep.subjectId === activeReport.subjectId;
           const st = verdictStyle(rep.verdict);
+          const track = computeSubjectMilestones(rep, state);
           return (
             <button
               key={rep.subjectId}
@@ -177,14 +180,22 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
                   <span className="truncate text-xs font-bold text-white">
                     {rep.subjectName}
                   </span>
-                  <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${st.dot}`} />
+                  <div className="flex items-center gap-1.5">
+                    {track.claimableCount > 0 && (
+                      <span
+                        className="h-2 w-2 animate-pulse rounded-full bg-amber-300"
+                        title="Meilenstein-Belohnung abholbereit"
+                      />
+                    )}
+                    <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${st.dot}`} />
+                  </div>
                 </div>
                 <div className="mt-2 flex items-baseline justify-between">
                   <span className={`font-mono-code text-2xl font-bold ${st.ring}`}>
                     {rep.overallScore}%
                   </span>
                   <span className="text-[11px] font-semibold text-slate-300">
-                    {rep.verdictLabel}
+                    {track.completedCount}/{track.totalCount} Etappen
                   </span>
                 </div>
                 <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
@@ -196,15 +207,25 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
               </div>
 
               <div className="mt-3 flex flex-wrap items-center gap-1.5 text-[10px]">
-                <span
-                  className={`rounded-full px-2 py-0.5 font-semibold ${
-                    rep.config.spickerAllowed
-                      ? 'bg-emerald-500/15 text-emerald-300'
-                      : 'bg-slate-800 text-slate-400'
-                  }`}
-                >
-                  {rep.config.spickerAllowed ? 'Spicker erlaubt' : 'Ohne Spicker'}
-                </span>
+                {track.examOutcome === 'passed' ? (
+                  <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 font-bold text-emerald-200">
+                    Bestanden{rep.config.achievedGrade ? ` (${rep.config.achievedGrade})` : ' ✓'}
+                  </span>
+                ) : track.examOutcome === 'failed' ? (
+                  <span className="rounded-full bg-rose-500/20 px-2 py-0.5 font-bold text-rose-200">
+                    2. Anlauf
+                  </span>
+                ) : (
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-semibold ${
+                      rep.config.spickerAllowed
+                        ? 'bg-emerald-500/15 text-emerald-300'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {rep.config.spickerAllowed ? 'Spicker erlaubt' : 'Ohne Spicker'}
+                  </span>
+                )}
                 {rep.bossSummary.lastAttempt && (
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono-code font-semibold ${
@@ -221,6 +242,15 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
           );
         })}
       </div>
+
+      {/* Visual Per-Subject Milestone Journey Map */}
+      <SubjectMilestoneMap
+        report={activeReport}
+        subjectAccentColor={
+          subjects.find((s) => s.id === activeReport.subjectId)?.accentColor ?? '#f59e0b'
+        }
+        onNavigate={onNavigate}
+      />
 
       {/* Main Subject Verdict + Exam/Spicker Settings */}
       <div className="grid gap-5 lg:grid-cols-12">

@@ -260,7 +260,7 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({
     if (resolvedItem.kind === 'bible') {
       reviewBibleVerse(resolvedItem.id, quality);
     } else if (resolvedItem.kind === 'book') {
-      awardXp(30, `Teddybär-Erklärung: ${resolvedItem.title}`, 'book');
+      awardXp(16, `Teddybär-Erklärung: ${resolvedItem.title}`, 'book');
     } else {
       recordTopicReview(
         resolvedItem.id,

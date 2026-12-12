@@ -786,6 +786,19 @@ export function prepareStateForDrive(state: LearningState): LearningState {
       claimedMilestoneIds: Array.isArray(state.profile.claimedMilestoneIds)
         ? state.profile.claimedMilestoneIds
         : [],
+      claimedAchievementIds: Array.isArray(state.profile.claimedAchievementIds)
+        ? state.profile.claimedAchievementIds
+        : [],
+      claimedSubjectMilestoneIds: Array.isArray(state.profile.claimedSubjectMilestoneIds)
+        ? state.profile.claimedSubjectMilestoneIds
+        : [],
+      wisdomSparks:
+        typeof state.profile.wisdomSparks === 'number' ? state.profile.wisdomSparks : 0,
+      lastPersonalActivityDate: state.profile.lastPersonalActivityDate,
+      dailyReviewCounts:
+        state.profile.dailyReviewCounts && typeof state.profile.dailyReviewCounts === 'object'
+          ? state.profile.dailyReviewCounts
+          : {},
       bonusSkillPoints:
         typeof state.profile.bonusSkillPoints === 'number' ? state.profile.bonusSkillPoints : 0,
       spentSkillPoints:
@@ -859,6 +872,37 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
           ...(remote.profile?.claimedMilestoneIds ?? []),
         ])
       ),
+      claimedAchievementIds: Array.from(
+        new Set([
+          ...(local.profile?.claimedAchievementIds ?? []),
+          ...(remote.profile?.claimedAchievementIds ?? []),
+          ...(local.profile?.claimedMilestoneIds ?? []),
+          ...(remote.profile?.claimedMilestoneIds ?? []),
+        ])
+      ),
+      claimedSubjectMilestoneIds: Array.from(
+        new Set([
+          ...(local.profile?.claimedSubjectMilestoneIds ?? []),
+          ...(remote.profile?.claimedSubjectMilestoneIds ?? []),
+        ])
+      ),
+      wisdomSparks:
+        typeof remote.profile?.wisdomSparks === 'number'
+          ? remote.profile.wisdomSparks
+          : typeof local.profile?.wisdomSparks === 'number'
+          ? local.profile.wisdomSparks
+          : 0,
+      lastPersonalActivityDate: [
+        remote.profile?.lastPersonalActivityDate ?? '',
+        local.profile?.lastPersonalActivityDate ?? '',
+      ]
+        .filter(Boolean)
+        .sort()
+        .pop(),
+      dailyReviewCounts: {
+        ...(local.profile?.dailyReviewCounts ?? {}),
+        ...(remote.profile?.dailyReviewCounts ?? {}),
+      },
       bonusSkillPoints: Math.max(
         remote.profile?.bonusSkillPoints ?? 0,
         local.profile?.bonusSkillPoints ?? 0

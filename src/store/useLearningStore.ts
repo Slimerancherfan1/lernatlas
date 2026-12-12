@@ -12,9 +12,10 @@ import {
 } from '../data/starterData';
 import {
   computeActiveRpgBonuses,
-  evaluateMilestones,
+  evaluateAchievements,
   getDiscountedWorldCost,
   HERO_CLASSES,
+  LEGACY_MILESTONE_TO_ACHIEVEMENT_ID,
   SKILL_TREE_NODES,
 } from '../data/rpgSystem';
 import {
@@ -73,15 +74,20 @@ import {
   TopicResourceLink,
   UserProfile,
 } from '../types/learning';
-import { MINDMAP_SKINNING_CRITERIA } from '../utils/examReadiness';
+import {
+  computeSubjectMilestones,
+  computeSubjectReadiness,
+  MINDMAP_SKINNING_CRITERIA,
+  SubjectMilestoneId,
+} from '../utils/examReadiness';
 import { calculateNextReview, calculateVerseReview, getLevelInfo } from '../utils/spacedRepetition';
 import { soundFx } from '../utils/sounds';
 import {
+  ALL_SHOP_ITEMS,
   computePendenzReward,
   getCompletedWorkflowCount,
   getWorkflowStepDef,
   STUDY_WORKFLOW_STEPS,
-  WORLD_ITEMS,
 } from '../utils/workflow';
 
 const STORAGE_KEY = 'lernatlas_v1_state';
@@ -100,6 +106,8 @@ export interface XpToast {
   id: string;
   amount: number;
   coins?: number;
+  wisdomSparks?: number;
+  skillPoints?: number;
   label: string;
   leveledUp?: number;
 }
@@ -156,8 +164,9 @@ interface LearningContextValue {
   updateSubjectExamConfig: (subjectId: string, patch: Partial<SubjectExamConfig>) => void;
   selectHeroClass: (classId: HeroClassId) => void;
   setFocusRealm: (realm: FocusRealm) => void;
-  unlockSkillNode: (nodeId: string, payWith: 'sp' | 'coins') => boolean;
-  claimMilestone: (milestoneId: string) => boolean;
+  unlockSkillNode: (nodeId: string) => boolean;
+  claimAchievement: (achievementId: string) => boolean;
+  claimSubjectMilestone: (subjectId: string, milestoneId: SubjectMilestoneId) => boolean;
   setResourceLink: (fileKey: string, url: string) => void;
   addTopicResource: (topicId: string, resource: Omit<TopicResourceLink, 'id'>) => void;
   deleteTopicResource: (topicId: string, resourceId: string) => void;
@@ -288,9 +297,12 @@ function applyGeminiSessionsToState(
     const sessionTimestamp = session.date ? `${session.date}T12:00:00.000Z` : nowIso;
     let sessionXp = 0;
     let sessionCoins = 0;
+    let sessionWisdomSparks = 0;
     let qCorrect = 0;
     let qPartial = 0;
     let qMissed = 0;
+    let personalCorrectCount = 0;
+    let hasPersonalActivity = false;
     const touchedTopicIds = new Set<string>();
     const reviewedTopicIds = new Set<string>();
     const reviewedVerseIds = new Set<string>();
@@ -298,19 +310,27 @@ function applyGeminiSessionsToState(
     const newQRecords: QuizQuestionRecord[] = [];
     session.questions.forEach((q, idx) => {
       totalQuestions += 1;
+      const isPersonalQ = q.itemType === 'bible' || q.itemType === 'book';
+      if (isPersonalQ) hasPersonalActivity = true;
+
       if (q.result === 'correct') {
         qCorrect += 1;
         totalCorrect += 1;
-        sessionXp += 10;
-        sessionCoins += 6;
+        if (isPersonalQ) {
+          sessionXp += 4;
+          sessionCoins += 2;
+          personalCorrectCount += 1;
+        } else {
+          sessionXp += 6;
+          sessionCoins += 3;
+        }
       } else if (q.result === 'partial') {
         qPartial += 1;
-        sessionXp += 5;
-        sessionCoins += 3;
+        sessionXp += isPersonalQ ? 2 : 3;
+        sessionCoins += 1;
       } else {
         qMissed += 1;
-        sessionXp += 2;
-        sessionCoins += 1;
+        sessionXp += 1;
       }
       if (q.itemType === 'topic' && allTopics.some((t) => t.id === q.itemId)) {
         touchedTopicIds.add(q.itemId);
@@ -330,9 +350,13 @@ function applyGeminiSessionsToState(
       });
     });
 
+    if (personalCorrectCount >= 2) {
+      sessionWisdomSparks += Math.floor(personalCorrectCount / 2);
+    }
+
     if (session.questions.length >= 3) {
-      sessionXp += 15;
-      sessionCoins += 10;
+      sessionXp += 10;
+      sessionCoins += 5;
     }
 
     if (newQRecords.length > 0) {
@@ -350,30 +374,34 @@ function applyGeminiSessionsToState(
         reviewedTopicIds.add(r.itemId);
         touchedTopicIds.add(r.itemId);
         if (session.questions.length === 0) {
-          const rXp = r.quality >= 4 ? 25 : r.quality === 3 ? 18 : 12;
+          const rXp = r.quality >= 4 ? 20 : r.quality === 3 ? 14 : 8;
           sessionXp += rXp;
-          sessionCoins += Math.round(rXp * 0.6);
+          sessionCoins += Math.round(rXp * 0.45);
         }
         logs.push(`Thema ${r.itemId} (${r.quality}/5): ${r.summary}`);
       } else if (r.itemType === 'bible') {
         const idx = nextBibleVerses.findIndex((v) => v.id === r.itemId);
         if (idx !== -1) {
+          hasPersonalActivity = true;
           nextBibleVerses[idx] = {
             ...nextBibleVerses[idx],
             ...calculateVerseReview(nextBibleVerses[idx], r.quality),
           };
           reviewedVerseIds.add(r.itemId);
           if (session.questions.length === 0) {
-            const rXp = r.quality >= 4 ? 20 : 12;
+            const rXp = r.quality >= 4 ? 12 : 8;
             sessionXp += rXp;
-            sessionCoins += Math.round(rXp * 0.5);
+            sessionCoins += Math.round(rXp * 0.45);
+            sessionWisdomSparks += 1;
           }
           logs.push(`Bibelvers ${nextBibleVerses[idx].reference} (${r.quality}/5)`);
         }
       } else if (r.itemType === 'book') {
+        hasPersonalActivity = true;
         if (session.questions.length === 0) {
-          sessionXp += 18;
-          sessionCoins += 10;
+          sessionXp += 12;
+          sessionCoins += 5;
+          sessionWisdomSparks += 1;
         }
         logs.push(`Buch-Review: ${r.summary}`);
       }
@@ -508,14 +536,15 @@ function applyGeminiSessionsToState(
     }
 
     if (sessionXp === 0) {
-      sessionXp = 15;
-      sessionCoins = 8;
+      sessionXp = 10;
+      sessionCoins = 4;
     }
 
     // Progress daily quests if relevant
     const hasTopicActivity = touchedTopicIds.size > 0;
     const hasBibleActivity =
       reviewedVerseIds.size > 0 || session.questions.some((q) => q.itemType === 'bible');
+    if (hasBibleActivity) hasPersonalActivity = true;
 
     nextQuests = nextQuests.map((q) => {
       if (q.completed) return q;
@@ -527,13 +556,23 @@ function applyGeminiSessionsToState(
       const nowDone = nextProg >= q.target;
       if (nowDone) {
         sessionXp += q.xpReward;
-        sessionCoins += Math.round(q.xpReward * 0.6);
+        sessionCoins += Math.round(q.xpReward * 0.45);
       }
       return { ...q, progress: nextProg, completed: nowDone };
     });
 
     totalXpEarned += sessionXp;
     totalCoinsEarned += sessionCoins;
+    working = {
+      ...working,
+      profile: {
+        ...working.profile,
+        wisdomSparks: (working.profile.wisdomSparks ?? 0) + sessionWisdomSparks,
+        lastPersonalActivityDate: hasPersonalActivity
+          ? todayStr
+          : working.profile.lastPersonalActivityDate,
+      },
+    };
 
     const summaryLabel =
       session.sessionSummary ||
@@ -695,6 +734,10 @@ function migrateStateToV2(parsed: LearningState): LearningState {
         focusRealm: 'both',
         unlockedSkillIds: [],
         claimedMilestoneIds: [],
+        claimedAchievementIds: [],
+        claimedSubjectMilestoneIds: [],
+        wisdomSparks: 0,
+        dailyReviewCounts: {},
         bonusSkillPoints: 0,
         spentSkillPoints: 0,
       },
@@ -800,12 +843,31 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   if (!Array.isArray(parsed.profile.claimedMilestoneIds)) {
     parsed.profile.claimedMilestoneIds = [];
   }
+  if (!Array.isArray(parsed.profile.claimedAchievementIds)) {
+    parsed.profile.claimedAchievementIds = Array.from(
+      new Set(
+        (parsed.profile.claimedMilestoneIds ?? []).map(
+          (id) => LEGACY_MILESTONE_TO_ACHIEVEMENT_ID[id] ?? id
+        )
+      )
+    );
+  }
+  if (!Array.isArray(parsed.profile.claimedSubjectMilestoneIds)) {
+    parsed.profile.claimedSubjectMilestoneIds = [];
+  }
+  if (typeof parsed.profile.wisdomSparks !== 'number') {
+    parsed.profile.wisdomSparks = 0;
+  }
+  if (!parsed.profile.dailyReviewCounts || typeof parsed.profile.dailyReviewCounts !== 'object') {
+    parsed.profile.dailyReviewCounts = {};
+  }
   if (typeof parsed.profile.bonusSkillPoints !== 'number') {
     parsed.profile.bonusSkillPoints = 0;
   }
   if (typeof parsed.profile.spentSkillPoints !== 'number') {
     parsed.profile.spentSkillPoints = 0;
   }
+  parsed.profile.level = getLevelInfo(parsed.profile.xp ?? 0).level;
 
   return parsed;
 }
@@ -935,12 +997,22 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const pushToast = useCallback(
-    (amount: number, label: string, leveledUp?: number, coins?: number) => {
+    (
+      amount: number,
+      label: string,
+      leveledUp?: number,
+      coins?: number,
+      wisdomSparks?: number,
+      skillPoints?: number
+    ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, amount, coins, label, leveledUp }]);
+      setToasts((prev) => [
+        ...prev.slice(-3),
+        { id, amount, coins, wisdomSparks, skillPoints, label, leveledUp },
+      ]);
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 3800);
+      }, 4200);
     },
     []
   );
@@ -1520,6 +1592,47 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
 
+  const computeDailyRepeat = (
+    prev: LearningState,
+    key: string,
+    mode: 'review' | 'boss' = 'review'
+  ): {
+    factor: number;
+    isReduced: boolean;
+    canEarnWisdom: boolean;
+    nextCounts: Record<string, { date: string; count: number }>;
+  } => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const cutoffMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const prevCounts = prev.profile.dailyReviewCounts ?? {};
+    const pruned: Record<string, { date: string; count: number }> = {};
+    for (const [k, v] of Object.entries(prevCounts)) {
+      if (v && v.date && Date.parse(v.date) >= cutoffMs) {
+        pruned[k] = v;
+      }
+    }
+    const current = pruned[key]?.date === todayStr ? pruned[key].count : 0;
+    pruned[key] = { date: todayStr, count: current + 1 };
+
+    if (current === 0) {
+      return { factor: 1, isReduced: false, canEarnWisdom: true, nextCounts: pruned };
+    }
+    if (current === 1) {
+      return {
+        factor: mode === 'boss' ? 0.4 : 0.35,
+        isReduced: true,
+        canEarnWisdom: false,
+        nextCounts: pruned,
+      };
+    }
+    return {
+      factor: mode === 'boss' ? 0.2 : 0.15,
+      isReduced: true,
+      canEarnWisdom: false,
+      nextCounts: pruned,
+    };
+  };
+
   const computeRpgScaled = (
     profile: UserProfile,
     baseXp: number,
@@ -1527,7 +1640,18 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     type: ActivityEntry['type']
   ): { xp: number; coins: number } => {
     const bonuses = computeActiveRpgBonuses(profile);
-    const xpMult = 1 + bonuses.globalXpPct / 100;
+    const isStudyAction =
+      type === 'workflow' ||
+      type === 'pendenz' ||
+      type === 'boss' ||
+      type === 'curveball' ||
+      type === 'teddy' ||
+      type === 'mindmap' ||
+      type === 'milestone' ||
+      type === 'voice';
+    const harmonyBonusPct = isStudyAction && bonuses.harmonyBoostActive ? bonuses.harmonyStudyXpPct : 0;
+    const xpMult = 1 + (bonuses.globalXpPct + harmonyBonusPct) / 100;
+
     let catCoinsPct = 0;
     if (type === 'workflow' || type === 'teddy' || type === 'mindmap') {
       catCoinsPct = bonuses.workflowCoinsPct;
@@ -1539,8 +1663,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       catCoinsPct = bonuses.curveballCoinsPct;
     } else if (type === 'bible' || type === 'book' || type === 'voice') {
       catCoinsPct = bonuses.memoryCoinsPct;
-    } else if (type === 'milestone') {
-      catCoinsPct = bonuses.milestoneCoinsPct;
+    } else if (type === 'achievement' || type === 'milestone') {
+      catCoinsPct = bonuses.achievementCoinsPct;
     }
     const coinMult = 1 + (bonuses.globalCoinsPct + catCoinsPct) / 100;
     return {
@@ -1555,8 +1679,17 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     label: string,
     type: ActivityEntry['type'],
     questId?: string,
-    explicitCoins?: number
-  ): { next: LearningState; leveledUp?: number; xpEarned: number; coinsEarned: number } => {
+    explicitCoins?: number,
+    wisdomSparksGain = 0,
+    activateHarmony?: boolean
+  ): {
+    next: LearningState;
+    leveledUp?: number;
+    xpEarned: number;
+    coinsEarned: number;
+    wisdomSparksEarned: number;
+  } => {
+    const todayStr = new Date().toISOString().slice(0, 10);
     const oldLevel = getLevelInfo(prev.profile.xp).level;
     let totalBonus = 0;
 
@@ -1568,11 +1701,14 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { ...q, progress: nextProg, completed: nowDone };
     });
 
-    const baseCoins = explicitCoins ?? Math.max(2, Math.round((amount + totalBonus) * 0.5));
+    const baseCoins = explicitCoins ?? Math.max(1, Math.round((amount + totalBonus) * 0.42));
     const scaled = computeRpgScaled(prev.profile, amount + totalBonus, baseCoins, type);
     const newXp = prev.profile.xp + scaled.xp;
     const coinsEarned = scaled.coins;
     const newCoins = (prev.profile.coins ?? 0) + coinsEarned;
+    const wisdomSparksEarned = Math.max(0, Math.round(wisdomSparksGain));
+    const newWisdomSparks = (prev.profile.wisdomSparks ?? 0) + wisdomSparksEarned;
+    const shouldActivateHarmony = activateHarmony ?? (type === 'bible' || type === 'book');
     const newLevelInfo = getLevelInfo(newXp);
     const leveledUp = newLevelInfo.level > oldLevel ? newLevelInfo.level : undefined;
 
@@ -1588,15 +1724,20 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       leveledUp,
       xpEarned: scaled.xp,
       coinsEarned,
+      wisdomSparksEarned,
       next: {
         ...prev,
         profile: {
           ...prev.profile,
           xp: newXp,
           coins: newCoins,
+          wisdomSparks: newWisdomSparks,
+          lastPersonalActivityDate: shouldActivateHarmony
+            ? todayStr
+            : prev.profile.lastPersonalActivityDate,
           level: newLevelInfo.level,
           streakDays: Math.max(1, prev.profile.streakDays ?? 0),
-          lastActiveDate: new Date().toISOString().slice(0, 10),
+          lastActiveDate: todayStr,
           dailyQuests: updatedQuests,
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
@@ -1612,14 +1753,22 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     coins: number,
     label: string,
     type: ActivityEntry['type'],
-    questId?: string
-  ): { next: LearningState; granted: boolean; leveledUp?: number; xpEarned: number; coinsEarned: number } => {
+    questId?: string,
+    wisdomSparksGain = 0
+  ): {
+    next: LearningState;
+    granted: boolean;
+    leveledUp?: number;
+    xpEarned: number;
+    coinsEarned: number;
+    wisdomSparksEarned: number;
+  } => {
     const claimed = prev.profile.claimedRewardIds ?? [];
     const alreadyClaimed = claimed.includes(rewardKey);
 
     if (shouldClaim) {
       if (alreadyClaimed) {
-        return { next: prev, granted: false, xpEarned: 0, coinsEarned: 0 };
+        return { next: prev, granted: false, xpEarned: 0, coinsEarned: 0, wisdomSparksEarned: 0 };
       }
       const res = applyXpAndQuest(
         {
@@ -1633,7 +1782,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         label,
         type,
         questId,
-        coins
+        coins,
+        wisdomSparksGain
       );
       return {
         next: res.next,
@@ -1641,26 +1791,30 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         leveledUp: res.leveledUp,
         xpEarned: res.xpEarned,
         coinsEarned: res.coinsEarned,
+        wisdomSparksEarned: res.wisdomSparksEarned,
       };
     }
 
     if (!alreadyClaimed) {
-      return { next: prev, granted: false, xpEarned: 0, coinsEarned: 0 };
+      return { next: prev, granted: false, xpEarned: 0, coinsEarned: 0, wisdomSparksEarned: 0 };
     }
 
     const nextXp = Math.max(0, prev.profile.xp - xp);
     const nextCoins = Math.max(0, (prev.profile.coins ?? 0) - coins);
+    const nextSparks = Math.max(0, (prev.profile.wisdomSparks ?? 0) - wisdomSparksGain);
     const nextLevel = getLevelInfo(nextXp).level;
     return {
       granted: false,
       xpEarned: 0,
       coinsEarned: 0,
+      wisdomSparksEarned: 0,
       next: {
         ...prev,
         profile: {
           ...prev.profile,
           xp: nextXp,
           coins: nextCoins,
+          wisdomSparks: nextSparks,
           level: nextLevel,
           claimedRewardIds: claimed.filter((id) => id !== rewardKey),
         },
@@ -1670,9 +1824,20 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const awardXp = (amount: number, label: string, type: ActivityEntry['type'], questId?: string) => {
     mutateState((prev) => {
-      const { next, leveledUp, xpEarned, coinsEarned } = applyXpAndQuest(prev, amount, label, type, questId);
+      const isPersonal = type === 'bible' || type === 'book';
+      const sparks = isPersonal && amount >= 10 ? 1 : 0;
+      const { next, leveledUp, xpEarned, coinsEarned, wisdomSparksEarned } = applyXpAndQuest(
+        prev,
+        amount,
+        label,
+        type,
+        questId,
+        undefined,
+        sparks,
+        isPersonal
+      );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(xpEarned, label, leveledUp, coinsEarned);
+      pushToast(xpEarned, label, leveledUp, coinsEarned, wisdomSparksEarned);
       return next;
     });
   };
@@ -1757,7 +1922,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (t) => t.id === topicId
       );
       const label = `${def.shortLabel}: ${topic?.title ?? topicId}`;
-      const { next, granted, leveledUp, coinsEarned } = adjustClaimedReward(
+      const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updatedTopic },
@@ -1773,7 +1938,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (granted) {
         soundFx.playCorrect(prev.profile.soundEnabled);
-        pushToast(def.xp, `${def.title} abgeschlossen`, leveledUp, coinsEarned);
+        pushToast(xpEarned, `${def.title} abgeschlossen`, leveledUp, coinsEarned);
       }
       return next;
     });
@@ -1802,21 +1967,21 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const topic = [...LINGUISTIK_TOPICS, ...(prev.profile.customTopics ?? [])].find(
         (t) => t.id === topicId
       );
-      const { next, granted, leveledUp, coinsEarned } = adjustClaimedReward(
+      const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updatedTopic },
         },
         `lz:${topicId}:${index}`,
         nextChecked,
-        10,
-        5,
+        6,
+        2,
         `Lernziel abgehakt (${topic?.title ?? topicId})`,
         'workflow'
       );
       if (granted) {
         soundFx.playXp(prev.profile.soundEnabled);
-        pushToast(10, 'Lernziel abgehakt', leveledUp, coinsEarned);
+        pushToast(xpEarned, 'Lernziel abgehakt', leveledUp, coinsEarned);
       }
       return next;
     });
@@ -1834,21 +1999,21 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         ...existing,
         masteredPrimitives: nextList,
       };
-      const { next, granted, leveledUp, coinsEarned } = adjustClaimedReward(
+      const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updatedTopic },
         },
         `prim:${topicId}:${primitiveId}`,
         nextChecked,
-        5,
-        3,
+        4,
+        1,
         'Flashcard gemeistert',
         'workflow'
       );
       if (granted) {
         soundFx.playXp(prev.profile.soundEnabled);
-        pushToast(5, 'Flashcard sitzt!', leveledUp, coinsEarned);
+        pushToast(xpEarned, 'Flashcard sitzt!', leveledUp, coinsEarned);
       }
       return next;
     });
@@ -2039,8 +2204,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         `mem:${topicId}`,
         nextMem,
-        25,
-        15,
+        18,
+        8,
         `Auswendig bestätigt: ${topic?.title ?? topicId}`,
         'workflow'
       );
@@ -2129,7 +2294,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     soundFx.playCompanionHop(stateRef.current.profile.soundEnabled);
   };
 
-  const unlockSkillNode = (nodeId: string, payWith: 'sp' | 'coins'): boolean => {
+  const unlockSkillNode = (nodeId: string): boolean => {
     const node = SKILL_TREE_NODES.find((n) => n.id === nodeId);
     if (!node) return false;
     const current = stateRef.current;
@@ -2143,22 +2308,19 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const bonuses = computeActiveRpgBonuses(current.profile);
-    if (payWith === 'sp' && bonuses.availableSkillPoints < node.spCost) return false;
-    if (payWith === 'coins' && (current.profile.coins ?? 0) < node.coinCost) return false;
+    if (bonuses.availableSkillPoints < node.spCost) return false;
 
     mutateState((prev) => {
       const prevUnlocked = prev.profile.unlockedSkillIds ?? [];
       if (prevUnlocked.includes(nodeId)) return prev;
       const curBonuses = computeActiveRpgBonuses(prev.profile);
-      if (payWith === 'sp' && curBonuses.availableSkillPoints < node.spCost) return prev;
-      if (payWith === 'coins' && (prev.profile.coins ?? 0) < node.coinCost) return prev;
+      if (curBonuses.availableSkillPoints < node.spCost) return prev;
 
-      const costText = payWith === 'sp' ? `${node.spCost} SP` : `${node.coinCost} Münzen`;
       const entry: ActivityEntry = {
         id: `act-skill-${Date.now()}`,
         timestamp: new Date().toISOString(),
         type: 'skill',
-        label: `Skill freigeschaltet: ${node.name} (-${costText})`,
+        label: `Skill freigeschaltet: ${node.name} (-${node.spCost} SP)`,
         xpEarned: 0,
       };
       return {
@@ -2166,14 +2328,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         profile: {
           ...prev.profile,
           unlockedSkillIds: [...prevUnlocked, nodeId],
-          spentSkillPoints:
-            payWith === 'sp'
-              ? (prev.profile.spentSkillPoints ?? 0) + node.spCost
-              : prev.profile.spentSkillPoints ?? 0,
-          coins:
-            payWith === 'coins'
-              ? Math.max(0, (prev.profile.coins ?? 0) - node.coinCost)
-              : prev.profile.coins ?? 0,
+          spentSkillPoints: (prev.profile.spentSkillPoints ?? 0) + node.spCost,
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
       };
@@ -2183,36 +2338,91 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return true;
   };
 
-  const claimMilestone = (milestoneId: string): boolean => {
-    const evaluated = evaluateMilestones(stateRef.current, allTopicsRef.current).find(
-      (m) => m.def.id === milestoneId
+  const claimAchievement = (achievementId: string): boolean => {
+    const evaluated = evaluateAchievements(stateRef.current, allTopicsRef.current).find(
+      (a) => a.def.id === achievementId
     );
     if (!evaluated || !evaluated.claimable) return false;
 
     mutateState((prev) => {
-      const claimed = prev.profile.claimedMilestoneIds ?? [];
-      if (claimed.includes(milestoneId)) return prev;
+      const claimed =
+        prev.profile.claimedAchievementIds ?? prev.profile.claimedMilestoneIds ?? [];
+      if (claimed.includes(achievementId)) return prev;
+      const spGain = evaluated.def.rewardSp ?? 0;
+      const sparksGain = evaluated.def.rewardWisdomSparks ?? 0;
       const res = applyXpAndQuest(
         {
           ...prev,
           profile: {
             ...prev.profile,
-            claimedMilestoneIds: [...claimed, milestoneId],
-            bonusSkillPoints: (prev.profile.bonusSkillPoints ?? 0) + evaluated.def.rewardSp,
+            claimedAchievementIds: [...claimed, achievementId],
+            bonusSkillPoints: (prev.profile.bonusSkillPoints ?? 0) + spGain,
           },
         },
         evaluated.def.rewardXp,
-        `Meilenstein: ${evaluated.def.title} (+${evaluated.def.rewardSp} SP)`,
-        'milestone',
+        `Achievement: ${evaluated.def.title}${spGain > 0 ? ` (+${spGain} SP)` : ''}`,
+        'achievement',
         undefined,
-        evaluated.def.rewardCoins
+        evaluated.def.rewardCoins,
+        sparksGain,
+        sparksGain > 0
       );
       soundFx.playBossVictory(prev.profile.soundEnabled);
       pushToast(
         res.xpEarned,
-        `Meilenstein: ${evaluated.def.title} (+${evaluated.def.rewardSp} SP)`,
+        `Achievement: ${evaluated.def.title}`,
         res.leveledUp,
-        res.coinsEarned
+        res.coinsEarned,
+        res.wisdomSparksEarned,
+        spGain
+      );
+      return res.next;
+    });
+    return true;
+  };
+
+  const claimSubjectMilestone = (
+    subjectId: string,
+    milestoneId: SubjectMilestoneId
+  ): boolean => {
+    const subjName =
+      subjectId === 'ph-nms'
+        ? 'Deutsch · Linguistik'
+        : (stateRef.current.profile.customSubjects ?? []).find((s) => s.id === subjectId)?.name ??
+          subjectId;
+    const subjTopics = allTopicsRef.current.filter((t) => t.subjectId === subjectId);
+    const report = computeSubjectReadiness(subjectId, subjName, subjTopics, stateRef.current);
+    const track = computeSubjectMilestones(report, stateRef.current);
+    const node = track.milestones.find((m) => m.id === milestoneId);
+    if (!node || !node.claimable) return false;
+
+    mutateState((prev) => {
+      const claimed = prev.profile.claimedSubjectMilestoneIds ?? [];
+      if (claimed.includes(node.rewardKey)) return prev;
+      const spGain = node.rewardSp ?? 0;
+      const res = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            claimedSubjectMilestoneIds: [...claimed, node.rewardKey],
+            bonusSkillPoints: (prev.profile.bonusSkillPoints ?? 0) + spGain,
+          },
+        },
+        node.rewardXp,
+        `Meilenstein (${subjName}): ${node.title}`,
+        'milestone',
+        undefined,
+        node.rewardCoins
+      );
+      soundFx.playBossVictory(prev.profile.soundEnabled);
+      pushToast(
+        res.xpEarned,
+        `${subjName}: ${node.shortTitle} erreicht!`,
+        res.leveledUp,
+        res.coinsEarned,
+        0,
+        spGain
       );
       return res.next;
     });
@@ -2220,25 +2430,33 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const unlockWorldItem = (itemId: string): boolean => {
-    const item = WORLD_ITEMS.find((w) => w.id === itemId);
+    const item = ALL_SHOP_ITEMS.find((w) => w.id === itemId);
     if (!item) return false;
     const current = stateRef.current;
     const unlocked = current.profile.unlockedWorldItems ?? [];
     if (unlocked.includes(itemId)) return false;
     const discountPct = computeActiveRpgBonuses(current.profile).worldDiscountPct;
     const finalCost = getDiscountedWorldCost(item.cost, discountPct);
+    const wisdomReq = item.wisdomCost ?? 0;
     if ((current.profile.coins ?? 0) < finalCost) return false;
+    if ((current.profile.wisdomSparks ?? 0) < wisdomReq) return false;
 
     mutateState((prev) => {
       const prevUnlocked = prev.profile.unlockedWorldItems ?? [];
       const curDiscount = computeActiveRpgBonuses(prev.profile).worldDiscountPct;
       const curCost = getDiscountedWorldCost(item.cost, curDiscount);
-      if (prevUnlocked.includes(itemId) || (prev.profile.coins ?? 0) < curCost) return prev;
+      if (
+        prevUnlocked.includes(itemId) ||
+        (prev.profile.coins ?? 0) < curCost ||
+        (prev.profile.wisdomSparks ?? 0) < wisdomReq
+      ) {
+        return prev;
+      }
       const entry: ActivityEntry = {
         id: `act-world-${Date.now()}`,
         timestamp: new Date().toISOString(),
         type: 'world',
-        label: `Lern-Welt erweitert: ${item.name} (-${curCost} Münzen)`,
+        label: `Lern-Welt erweitert: ${item.name} (-${curCost} Münzen${wisdomReq > 0 ? `, -${wisdomReq} ✨` : ''})`,
         xpEarned: 0,
       };
       return {
@@ -2246,6 +2464,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         profile: {
           ...prev.profile,
           coins: (prev.profile.coins ?? 0) - curCost,
+          wisdomSparks: Math.max(0, (prev.profile.wisdomSparks ?? 0) - wisdomReq),
           unlockedWorldItems: [...prevUnlocked, itemId],
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
@@ -2325,26 +2544,35 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const existing = ensureProgress(prev, topicId);
       const sm2 = calculateNextReview(existing, quality);
       const updated: TopicProgress = { ...existing, ...sm2 };
-      const xpGain = quality >= 4 ? 40 : quality === 3 ? 30 : 20;
-      const coinGain = quality >= 4 ? 20 : quality === 3 ? 15 : 10;
+      const rep = computeDailyRepeat(prev, `topic:${topicId}`, 'review');
+      const baseXp = quality >= 4 ? 28 : quality === 3 ? 20 : 10;
+      const baseCoins = quality >= 4 ? 12 : quality === 3 ? 8 : 4;
+      const xpGain = Math.max(2, Math.round(baseXp * rep.factor));
+      const coinGain = rep.factor < 0.2 ? 0 : Math.max(1, Math.round(baseCoins * rep.factor));
+      const finalLabel = rep.isReduced ? `${label} (Wiederholung)` : label;
+
       const questId =
         type === 'teddy' || type === 'curveball' || type === 'voice'
           ? 'quest-active-recall'
           : undefined;
-      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
+      const { next, leveledUp, xpEarned, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updated },
+          profile: {
+            ...prev.profile,
+            dailyReviewCounts: rep.nextCounts,
+          },
         },
         xpGain,
-        label,
+        finalLabel,
         type,
         questId,
         coinGain
       );
       if (quality >= 3) soundFx.playCorrect(prev.profile.soundEnabled);
       else soundFx.playWrong(prev.profile.soundEnabled);
-      pushToast(xpGain, label, leveledUp, coinsEarned);
+      pushToast(xpEarned, finalLabel, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -2454,8 +2682,19 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           },
         };
       }
-      const xpGain = Math.round(score * 15 + (ratio >= 0.7 ? 25 : 0));
-      const coinGain = Math.round(score * 10 + (ratio >= 0.7 ? 15 : 0));
+      const rep = computeDailyRepeat(prev, `boss:${resolvedSubjectId}`, 'boss');
+      const baseXp = passed
+        ? Math.round(score * 8 + (ratio >= 0.8 ? 20 : 10))
+        : Math.round(score * 4);
+      const baseCoins = passed
+        ? Math.round(score * 4 + (ratio >= 0.8 ? 10 : 5))
+        : Math.round(score * 2);
+      const xpGain = Math.max(3, Math.round(baseXp * rep.factor));
+      const coinGain = rep.factor <= 0.2 ? 0 : Math.max(1, Math.round(baseCoins * rep.factor));
+      const bossLabel = rep.isReduced
+        ? `Boss-Fight: ${score}/${total} richtig (Wiederholung)`
+        : `Boss-Fight: ${score}/${total} richtig`;
+
       const { next, leveledUp, xpEarned, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
@@ -2464,10 +2703,11 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ...prev.profile,
             bossHistory: nextBossHistory,
             bossTrophies: passed ? [trophy, ...prev.profile.bossTrophies] : prev.profile.bossTrophies,
+            dailyReviewCounts: rep.nextCounts,
           },
         },
         xpGain,
-        `Boss-Fight: ${score}/${total} richtig`,
+        bossLabel,
         'boss',
         'quest-active-recall',
         coinGain
@@ -2484,18 +2724,41 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!verse) return prev;
       const updatedFields = calculateVerseReview(verse, quality);
       const nextVerses = prev.bibleVerses.map((v) => (v.id === verseId ? { ...v, ...updatedFields } : v));
-      const xpGain = quality >= 4 ? 20 : quality === 3 ? 15 : 10;
-      const coinGain = quality >= 4 ? 10 : quality === 3 ? 8 : 5;
-      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
-        { ...prev, bibleVerses: nextVerses },
+      const rep = computeDailyRepeat(prev, `verse:${verseId}`, 'review');
+      const baseXp = quality >= 4 ? 14 : quality === 3 ? 10 : 6;
+      const baseCoins = quality >= 4 ? 6 : quality === 3 ? 4 : 2;
+      const xpGain = Math.max(2, Math.round(baseXp * rep.factor));
+      const coinGain = rep.factor < 0.2 ? 0 : Math.max(1, Math.round(baseCoins * rep.factor));
+      const sparkGain = rep.canEarnWisdom ? (quality >= 4 ? 2 : quality === 3 ? 1 : 0) : 0;
+      const verseLabel = rep.isReduced
+        ? `Bibelvers geübt: ${verse.reference} (Wiederholung)`
+        : `Bibelvers geübt: ${verse.reference}`;
+
+      const { next, leveledUp, xpEarned, coinsEarned, wisdomSparksEarned } = applyXpAndQuest(
+        {
+          ...prev,
+          bibleVerses: nextVerses,
+          profile: {
+            ...prev.profile,
+            dailyReviewCounts: rep.nextCounts,
+          },
+        },
         xpGain,
-        `Bibelvers geübt: ${verse.reference}`,
+        verseLabel,
         'bible',
         'quest-pendenz-or-bible',
-        coinGain
+        coinGain,
+        sparkGain,
+        true
       );
       if (quality >= 3) soundFx.playCorrect(prev.profile.soundEnabled);
-      pushToast(xpGain, `Bibelvers gefestigt: ${verse.reference}`, leveledUp, coinsEarned);
+      pushToast(
+        xpEarned,
+        `Bibelvers gefestigt: ${verse.reference}`,
+        leveledUp,
+        coinsEarned,
+        wisdomSparksEarned
+      );
       return next;
     });
   };
@@ -2562,18 +2825,20 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               facts: b.facts.map((f) => (f.id === factId ? { ...f, mastered: nextMastered } : f)),
             }
       );
-      const { next, granted, leveledUp, coinsEarned } = adjustClaimedReward(
+      const { next, granted, leveledUp, xpEarned, coinsEarned, wisdomSparksEarned } = adjustClaimedReward(
         { ...prev, books: updatedBooks },
         `bookfact:${bookId}:${factId}`,
         nextMastered,
-        10,
-        5,
+        7,
+        3,
         `Buch-Fact gemeistert: ${book.title}`,
-        'book'
+        'book',
+        undefined,
+        1
       );
       if (granted) {
         soundFx.playXp(prev.profile.soundEnabled);
-        pushToast(10, 'Buch-Fact gemeistert', leveledUp, coinsEarned);
+        pushToast(xpEarned, 'Buch-Fact gemeistert', leveledUp, coinsEarned, wisdomSparksEarned);
       }
       return next;
     });
@@ -2717,7 +2982,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
 
       const reward = computePendenzReward(current);
-      const { next, granted, leveledUp, coinsEarned } = adjustClaimedReward(
+      const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
         { ...prev, pendenzen: updatedList },
         `pend:${id}`,
         nowDone,
@@ -2734,7 +2999,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         } else {
           soundFx.playCorrect(prev.profile.soundEnabled);
         }
-        pushToast(reward.xp, `Erledigt: ${current.title}`, leveledUp, coinsEarned);
+        pushToast(xpEarned, `Erledigt: ${current.title}`, leveledUp, coinsEarned);
       }
       return next;
     });
@@ -2828,6 +3093,24 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!Array.isArray(parsed.profile.claimedMilestoneIds)) {
         parsed.profile.claimedMilestoneIds = [];
       }
+      if (!Array.isArray(parsed.profile.claimedAchievementIds)) {
+        parsed.profile.claimedAchievementIds = Array.from(
+          new Set(
+            (parsed.profile.claimedMilestoneIds ?? []).map(
+              (id) => LEGACY_MILESTONE_TO_ACHIEVEMENT_ID[id] ?? id
+            )
+          )
+        );
+      }
+      if (!Array.isArray(parsed.profile.claimedSubjectMilestoneIds)) {
+        parsed.profile.claimedSubjectMilestoneIds = [];
+      }
+      if (typeof parsed.profile.wisdomSparks !== 'number') {
+        parsed.profile.wisdomSparks = 0;
+      }
+      if (!parsed.profile.dailyReviewCounts || typeof parsed.profile.dailyReviewCounts !== 'object') {
+        parsed.profile.dailyReviewCounts = {};
+      }
       mutateState(migrateStateToV2(parsed));
       return true;
     } catch {
@@ -2883,7 +3166,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const updatedHistory = (prev.profile.questionHistory ?? []).map((q) =>
         q.id === questionId ? { ...q, result: 'correct' as const } : q
       );
-      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
+      const { next, leveledUp, xpEarned, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           profile: {
@@ -2891,14 +3174,14 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             questionHistory: updatedHistory,
           },
         },
-        8,
+        5,
         'Offene Frage gemeistert',
         'voice',
         undefined,
-        4
+        2
       );
       soundFx.playCorrect(prev.profile.soundEnabled);
-      pushToast(8, 'Frage als verstanden abgehakt!', leveledUp, coinsEarned);
+      pushToast(xpEarned, 'Frage als verstanden abgehakt!', leveledUp, coinsEarned);
       return next;
     });
   };
@@ -2984,7 +3267,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         selectHeroClass,
         setFocusRealm,
         unlockSkillNode,
-        claimMilestone,
+        claimAchievement,
+        claimSubjectMilestone,
         setResourceLink,
         addTopicResource,
         deleteTopicResource,

@@ -272,9 +272,27 @@ export const TopHud: React.FC<TopHudProps> = ({
 
           <button
             type="button"
+            onClick={onOpenWorld}
+            className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+              rpg.harmonyBoostActive
+                ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 shadow-[0_0_12px_-3px_rgba(45,212,191,0.5)]'
+                : 'border-teal-400/30 bg-teal-500/10 text-teal-200 hover:border-teal-300 hover:bg-teal-500/20'
+            }`}
+            title={
+              rpg.harmonyBoostActive
+                ? 'Weisheits-Funken (Bibel & Bücher) · Tages-Harmonie AKTIV (+10% Studiums-XP heute!)'
+                : 'Weisheits-Funken (Bibel & Bücher) · 1 Bibelvers/Buch-Fact heute aktiviert +10% Studiums-XP'
+            }
+          >
+            <span className="font-mono-code">{state.profile.wisdomSparks ?? 0}</span>
+            <span aria-hidden="true">✨</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onOpenSkills}
             className="flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-300 hover:bg-sky-500/20"
-            title="Klasse, Skilltree-Netz & Meilensteine öffnen"
+            title="Klasse, Skilltree & Achievements öffnen"
           >
             <Shield className="h-3.5 w-3.5 text-sky-300" />
             <span className="hidden 2xl:inline">

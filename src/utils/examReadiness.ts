@@ -2,6 +2,7 @@ import { DEFAULT_SUBJECT_EXAM_CONFIGS } from '../data/starterData';
 import {
   ActiveView,
   BossFightAttempt,
+  ExamOutcome,
   LearningState,
   MindmapSkinningCriterionId,
   SpickerStatus,
@@ -780,5 +781,327 @@ export function computeSubjectReadiness(
       remainingMinutes,
       recommendedDailyMinutes,
     },
+  };
+}
+
+export type SubjectMilestoneId =
+  | 'foundation'
+  | 'skinning'
+  | 'spaced_rep'
+  | 'recall_spicker'
+  | 'boss_gate'
+  | 'exam_ready'
+  | 'exam_outcome';
+
+export interface SubjectMilestoneNode {
+  id: SubjectMilestoneId;
+  index: number;
+  shortTitle: string;
+  title: string;
+  subtitle: string;
+  detail: string;
+  status: 'done' | 'active' | 'locked' | 'failed';
+  progressPct: number;
+  progressText: string;
+  rewardXp: number;
+  rewardCoins: number;
+  rewardSp: number;
+  claimed: boolean;
+  claimable: boolean;
+  rewardKey: string;
+  actionLabel: string;
+  actionView: ActiveView;
+}
+
+export interface SubjectMilestoneTrack {
+  subjectId: string;
+  milestones: SubjectMilestoneNode[];
+  completedCount: number;
+  totalCount: number;
+  claimableCount: number;
+  heroFloatIndex: number;
+  examOutcome: ExamOutcome;
+}
+
+export function computeSubjectMilestones(
+  report: SubjectReadinessReport,
+  state: LearningState
+): SubjectMilestoneTrack {
+  const claimedSet = new Set(state.profile.claimedSubjectMilestoneIds ?? []);
+  const totalTopics = Math.max(1, report.topicBreakdowns.length);
+
+  const foundationTopicsDone = report.topicBreakdowns.filter(
+    (b) => b.preStudyDone && b.mindmapDone
+  ).length;
+  const foundationPct = report.pillars.find((p) => p.id === 'foundation')?.pct ?? 0;
+  const foundationDone =
+    foundationTopicsDone === totalTopics && foundationPct >= 85;
+
+  const perfectSkinningCount = report.topicBreakdowns.filter((b) => b.isMindmapPerfect).length;
+  const skinningPct = report.pillars.find((p) => p.id === 'skinning')?.pct ?? 0;
+  const skinningDone = skinningPct >= 80;
+
+  const overdueCount = report.topicBreakdowns.filter((b) => b.srStatus === 'overdue').length;
+  const freshOrDueSoonCount = report.topicBreakdowns.filter(
+    (b) => b.srStatus === 'fresh' || b.srStatus === 'due_soon'
+  ).length;
+  const srPct = report.pillars.find((p) => p.id === 'sr')?.pct ?? 0;
+  const srDone = srPct >= 70 && overdueCount === 0;
+
+  const recallPct = report.pillars.find((p) => p.id === 'recall')?.pct ?? 0;
+  const spickerReady =
+    !report.config.spickerAllowed ||
+    report.config.spickerStatus === 'ready' ||
+    report.config.spickerStatus === 'tested';
+  const recallProgressPct = report.config.spickerAllowed
+    ? Math.min(100, Math.round(recallPct * 0.65 + (spickerReady ? 35 : report.config.spickerStatus === 'draft' ? 15 : 0)))
+    : Math.min(100, Math.round((recallPct / 65) * 100));
+  const recallDone = recallPct >= 65 && spickerReady;
+
+  const bossPassed =
+    report.bossSummary.passedCount >= 1 && Boolean(report.bossSummary.lastAttempt?.passed);
+  const bossProgressPct = bossPassed
+    ? 100
+    : report.bossSummary.lastAttempt
+    ? Math.min(90, Math.round((report.bossSummary.lastAttempt.ratio / 0.6) * 90))
+    : 0;
+
+  const readyDone = report.verdict === 'ready';
+  const readyProgressPct = readyDone
+    ? 100
+    : Math.min(95, Math.round((report.overallScore / 80) * 95));
+
+  const examOutcome: ExamOutcome = report.config.examOutcome ?? 'upcoming';
+  const examPassed = examOutcome === 'passed';
+  const examFailed = examOutcome === 'failed';
+
+  const keyFor = (id: SubjectMilestoneId) => `subjms:${report.subjectId}:${id}`;
+
+  const rawDefs: Array<{
+    id: SubjectMilestoneId;
+    shortTitle: string;
+    title: string;
+    subtitle: string;
+    detail: string;
+    isDone: boolean;
+    isFailed?: boolean;
+    progressPct: number;
+    progressText: string;
+    rewardXp: number;
+    rewardCoins: number;
+    rewardSp: number;
+    actionLabel: string;
+    actionView: ActiveView;
+  }> = [
+    {
+      id: 'foundation',
+      shortTitle: 'Basislager',
+      title: '1. Basislager · Fundament',
+      subtitle: 'Pre-Study & eigene Mindmaps',
+      detail: `Erledige Pre-Study und eigene Mindmap-Grundstruktur für alle ${totalTopics} Themen in ${report.subjectName}.`,
+      isDone: foundationDone,
+      progressPct: Math.min(100, Math.round((foundationTopicsDone / totalTopics) * 100)),
+      progressText: `${foundationTopicsDone}/${totalTopics} Themen`,
+      rewardXp: 35,
+      rewardCoins: 20,
+      rewardSp: 0,
+      actionLabel: 'Zur Weltkarte & Themen',
+      actionView: 'map',
+    },
+    {
+      id: 'skinning',
+      shortTitle: 'GRINDE',
+      title: '2. Schmiede · GRINDE-Skinning',
+      subtitle: 'Mindmaps visuell schärfen',
+      detail: 'Bringe die Mindmaps in diesem Fach auf mindestens 80% GRINDE-Qualität (Gruppiert, Verknüpft, Visuell, Pfad, Betont).',
+      isDone: skinningDone,
+      progressPct: Math.min(100, Math.round((skinningPct / 80) * 100)),
+      progressText: `${perfectSkinningCount}/${totalTopics} perfekt (${skinningPct}%)`,
+      rewardXp: 45,
+      rewardCoins: 25,
+      rewardSp: 0,
+      actionLabel: 'GRINDE-Checkliste öffnen',
+      actionView: 'explorer',
+    },
+    {
+      id: 'spaced_rep',
+      shortTitle: 'Spaced Rep',
+      title: '3. Quelle · Spaced Repetition',
+      subtitle: 'Langzeitgedächtnis im Rhythmus',
+      detail: 'Wiederhole Themen aktiv, bis keine Themen mehr überfällig sind und mindestens 70% Gedächtnisfrische erreicht ist.',
+      isDone: srDone,
+      progressPct: srDone ? 100 : Math.min(95, Math.round((srPct / 70) * 100)),
+      progressText: overdueCount > 0 ? `${overdueCount} überfällig` : `${freshOrDueSoonCount}/${totalTopics} frisch`,
+      rewardXp: 45,
+      rewardCoins: 25,
+      rewardSp: 0,
+      actionLabel: 'Wiederholung starten',
+      actionView: 'curveball',
+    },
+    {
+      id: 'recall_spicker',
+      shortTitle: report.config.spickerAllowed ? 'Tiefe & Spicker' : 'Tiefen-Check',
+      title: report.config.spickerAllowed
+        ? '4. Prüfstein · Tiefe & Spicker'
+        : '4. Prüfstein · Curveballs & Auswendig',
+      subtitle: report.config.spickerAllowed
+        ? 'Aktiver Abruf & Spicker bereit'
+        : 'Transferfragen & Auswendig-Kern',
+      detail: report.config.spickerAllowed
+        ? 'Erreiche ≥65% im aktiven Abruf (Curveballs/Auswendig) und stelle deinen erlaubten Spicker fertig.'
+        : 'Knacke Curveballs und bestätige deinen Auswendig-Kern (≥65% im Abruf-Pfeiler).',
+      isDone: recallDone,
+      progressPct: recallProgressPct,
+      progressText: report.config.spickerAllowed
+        ? `${recallPct}% · Spicker ${spickerReady ? 'ready' : 'offen'}`
+        : `${recallPct}% Abruf`,
+      rewardXp: 55,
+      rewardCoins: 30,
+      rewardSp: 0,
+      actionLabel: 'In die Curveball-Arena',
+      actionView: 'curveball',
+    },
+    {
+      id: 'boss_gate',
+      shortTitle: 'Bosskampf',
+      title: '5. Arena-Tor · Bosskampf',
+      subtitle: 'Wissen unter Zeitdruck beweisen',
+      detail: 'Bestehe mindestens einen Boss-Fight für dieses Fach mit ≥60% (und halte den letzten Versuch bestanden).',
+      isDone: bossPassed,
+      progressPct: bossProgressPct,
+      progressText: report.bossSummary.lastAttempt
+        ? `Letzter: ${Math.round(report.bossSummary.lastAttempt.ratio * 100)}%`
+        : 'Noch 0 Läufe',
+      rewardXp: 65,
+      rewardCoins: 35,
+      rewardSp: 0,
+      actionLabel: 'Boss-Fight starten',
+      actionView: 'boss',
+    },
+    {
+      id: 'exam_ready',
+      shortTitle: 'Prüfungsreif',
+      title: '6. Gipfel · Prüfungsreif!',
+      subtitle: 'Bereit für den Prüfungstag',
+      detail: 'Mindestens 80% Prüfungsreife ohne offene kritische Blocker — deine Figur steht ready vor dem Prüfungstor!',
+      isDone: readyDone,
+      progressPct: readyProgressPct,
+      progressText: `${report.overallScore}% / 80%`,
+      rewardXp: 90,
+      rewardCoins: 50,
+      rewardSp: 1,
+      actionLabel: 'Blocker unten prüfen',
+      actionView: 'tracker',
+    },
+    {
+      id: 'exam_outcome',
+      shortTitle: 'Prüfungstag',
+      title: '7. Ziel · Prüfungstag & Ergebnis',
+      subtitle:
+        examOutcome === 'passed'
+          ? `Bestanden${report.config.achievedGrade ? ` (Note ${report.config.achievedGrade})` : ''}!`
+          : examOutcome === 'failed'
+          ? 'Nicht bestanden · Nächster Anlauf'
+          : examOutcome === 'taken_waiting'
+          ? 'Geschrieben · Warte auf Ergebnis'
+          : report.examCountdownLabel ?? 'Prüfungstag eintragen',
+      detail:
+        examOutcome === 'passed'
+          ? 'Du hast die echte Prüfung bestanden! Hol dir deine grosse Fach-Siegesbelohnung ab.'
+          : examOutcome === 'failed'
+          ? 'Kopf hoch: Trag deine Erkenntnis ein, schärfe gezielt die schwachen Äste und starte gestärkt in den zweiten Anlauf.'
+          : 'Am Prüfungstag trittst du an. Sobald du dein Resultat hast, trägst du hier ein, ob du bestanden hast!',
+      isDone: examPassed,
+      isFailed: examFailed,
+      progressPct: examPassed ? 100 : examOutcome === 'taken_waiting' ? 75 : readyDone ? 50 : 0,
+      progressText:
+        examPassed
+          ? report.config.achievedGrade
+            ? `Note ${report.config.achievedGrade}`
+            : 'Bestanden!'
+          : examFailed
+          ? '2. Anlauf'
+          : examOutcome === 'taken_waiting'
+          ? 'Wartet auf Note'
+          : report.examCountdownLabel ?? 'Offen',
+      rewardXp: 150,
+      rewardCoins: 80,
+      rewardSp: 1,
+      actionLabel: 'Ergebnis eintragen',
+      actionView: 'tracker',
+    },
+  ];
+
+  // Determine active station (first non-done milestone; if station 6 done, station 7 is active)
+  let foundFirstActive = false;
+  const milestones: SubjectMilestoneNode[] = rawDefs.map((def, index) => {
+    const rewardKey = keyFor(def.id);
+    const claimed = claimedSet.has(rewardKey);
+    const claimable = def.isDone && !claimed;
+
+    let status: SubjectMilestoneNode['status'];
+    if (def.isFailed) {
+      status = 'failed';
+      foundFirstActive = true;
+    } else if (def.isDone) {
+      status = 'done';
+    } else if (!foundFirstActive) {
+      status = 'active';
+      foundFirstActive = true;
+    } else {
+      status = 'locked';
+    }
+
+    return {
+      id: def.id,
+      index,
+      shortTitle: def.shortTitle,
+      title: def.title,
+      subtitle: def.subtitle,
+      detail: def.detail,
+      status,
+      progressPct: def.progressPct,
+      progressText: def.progressText,
+      rewardXp: def.rewardXp,
+      rewardCoins: def.rewardCoins,
+      rewardSp: def.rewardSp,
+      claimed,
+      claimable,
+      rewardKey,
+      actionLabel: def.actionLabel,
+      actionView: def.actionView,
+    };
+  });
+
+  // Compute continuous heroFloatIndex (0..6) along the trail
+  let heroFloatIndex = 0;
+  if (examPassed) {
+    heroFloatIndex = 6;
+  } else if (examOutcome === 'taken_waiting' || examFailed || readyDone) {
+    heroFloatIndex = readyDone ? 5.65 : 5.85;
+  } else {
+    let consecutiveDone = 0;
+    for (let i = 0; i < 6; i++) {
+      if (milestones[i].status === 'done') consecutiveDone = i + 1;
+      else break;
+    }
+    if (consecutiveDone === 0) {
+      heroFloatIndex = (milestones[0].progressPct / 100) * 0.75;
+    } else if (consecutiveDone < 6) {
+      const nextFrac = (milestones[consecutiveDone].progressPct / 100) * 0.75;
+      heroFloatIndex = Math.min(5.5, consecutiveDone - 1 + 0.25 + nextFrac);
+    } else {
+      heroFloatIndex = 5.65;
+    }
+  }
+
+  return {
+    subjectId: report.subjectId,
+    milestones,
+    completedCount: milestones.filter((m) => m.status === 'done').length,
+    totalCount: milestones.length,
+    claimableCount: milestones.filter((m) => m.claimable).length,
+    heroFloatIndex,
+    examOutcome,
   };
 }

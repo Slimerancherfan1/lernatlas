@@ -5,7 +5,8 @@ import {
   UserProfile,
 } from '../types/learning';
 import { getSkinningProgress } from '../utils/examReadiness';
-import { getCompletedWorkflowCount } from '../utils/workflow';
+import { getLevelInfo } from '../utils/spacedRepetition';
+import { getCompletedWorkflowCount, WORLD_ITEMS } from '../utils/workflow';
 
 export interface HeroClassDef {
   id: HeroClassId;
@@ -38,13 +39,13 @@ export const HERO_CLASSES: HeroClassDef[] = [
     accentColor: '#f59e0b',
     badgeText: 'Schild & Routine',
     passiveSummary: [
-      '+15% Münzen & XP bei Pendenzen & Pre-Study',
+      '+10% Münzen bei Pendenzen & +5% im Workflow',
       '+5% globale XP auf alle Lernaktionen',
       '+10 Sek. Ruhe-Puffer im Boss-Fight',
     ],
     bonuses: {
-      workflowCoinsPct: 10,
-      pendenzCoinsPct: 20,
+      workflowCoinsPct: 5,
+      pendenzCoinsPct: 10,
       bossCoinsPct: 0,
       curveballCoinsPct: 0,
       memoryCoinsPct: 0,
@@ -62,18 +63,18 @@ export const HERO_CLASSES: HeroClassDef[] = [
     accentColor: '#f43f5e',
     badgeText: 'Schwert & Arena',
     passiveSummary: [
-      '+20% Münzen bei Bosskämpfen & Curveballs',
-      '+20 Sek. Bonuszeit in jedem Boss-Fight',
+      '+12% Münzen bei Bosskämpfen & +10% bei Curveballs',
+      '+15 Sek. Bonuszeit in jedem Boss-Fight',
       '+5% globale XP auf alle Lernaktionen',
     ],
     bonuses: {
       workflowCoinsPct: 0,
       pendenzCoinsPct: 0,
-      bossCoinsPct: 20,
-      curveballCoinsPct: 20,
+      bossCoinsPct: 12,
+      curveballCoinsPct: 10,
       memoryCoinsPct: 0,
       globalXpPct: 5,
-      bossExtraSeconds: 20,
+      bossExtraSeconds: 15,
     },
   },
   {
@@ -86,16 +87,16 @@ export const HERO_CLASSES: HeroClassDef[] = [
     accentColor: '#38bdf8',
     badgeText: 'Zirkel & GRINDE',
     passiveSummary: [
-      '+20% Münzen im 5-Schritte-Workflow & GRINDE-Skinning',
-      '+10% Münzen beim Teddybär-Coach',
+      '+12% Münzen im 5-Schritte-Workflow & GRINDE-Skinning',
+      '+5% Münzen bei Curveballs & Transfer',
       '+5% globale XP auf alle Lernaktionen',
     ],
     bonuses: {
-      workflowCoinsPct: 20,
+      workflowCoinsPct: 12,
       pendenzCoinsPct: 0,
       bossCoinsPct: 0,
       curveballCoinsPct: 5,
-      memoryCoinsPct: 5,
+      memoryCoinsPct: 0,
       globalXpPct: 5,
       bossExtraSeconds: 0,
     },
@@ -110,16 +111,16 @@ export const HERO_CLASSES: HeroClassDef[] = [
     accentColor: '#10b981',
     badgeText: 'Feder & Gedächtnis',
     passiveSummary: [
-      '+20% Münzen bei Spaced Repetition, Bibelversen & Büchern',
-      '+10% Münzen bei Curveballs & Flashcards',
+      '+12% Münzen bei Bibelversen, Büchern & Gedächtnis-Reviews',
+      '+5% Münzen im Workflow & bei Curveballs',
       '+5% globale XP auf alle Lernaktionen',
     ],
     bonuses: {
       workflowCoinsPct: 5,
       pendenzCoinsPct: 0,
       bossCoinsPct: 0,
-      curveballCoinsPct: 10,
-      memoryCoinsPct: 20,
+      curveballCoinsPct: 5,
+      memoryCoinsPct: 12,
       globalXpPct: 5,
       bossExtraSeconds: 0,
     },
@@ -196,7 +197,7 @@ export interface SkillNodeEffects {
   bossCoinsPct?: number;
   curveballCoinsPct?: number;
   memoryCoinsPct?: number;
-  milestoneCoinsPct?: number;
+  achievementCoinsPct?: number;
   bossExtraSeconds?: number;
   bossFiftyFiftyCharges?: number;
   worldDiscountPct?: number;
@@ -215,7 +216,6 @@ export interface SkillNodeDef {
   y: number;
   requiresAny: string[];
   spCost: number;
-  coinCost: number;
   effects: SkillNodeEffects;
 }
 
@@ -250,8 +250,7 @@ function buildBranchNodes(
 ): SkillNodeDef[] {
   return seeds.map((s) => {
     const pos = polar(baseAngle + s.slotOffsetDeg, s.radius);
-    const spCost = s.tier === 1 ? 1 : s.tier === 2 ? 1 : s.tier === 3 ? 2 : 3;
-    const coinCost = s.tier === 1 ? 25 : s.tier === 2 ? 50 : s.tier === 3 ? 95 : 165;
+    const spCost = s.tier === 1 ? 1 : s.tier === 2 ? 2 : s.tier === 3 ? 3 : 4;
     return {
       id: `${branch}-${s.key}`,
       branch,
@@ -266,7 +265,6 @@ function buildBranchNodes(
         k === 'core' ? 'core-awakening' : k.includes('-') ? k : `${branch}-${k}`
       ),
       spCost,
-      coinCost,
       effects: s.effects,
     };
   });
@@ -280,13 +278,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
     name: 'Erwachen des Lernenden',
     description:
       'Der Ursprung deines Skilltree-Netzes. Verbindet alle sechs Disziplinen aus App-Strategie und echtem Leben.',
-    effectLabel: '+5% globale XP & +5% Münzen auf alles',
+    effectLabel: '+3% globale XP & +3% globale Münzen',
     x: CX,
     y: CY,
     requiresAny: [],
     spCost: 0,
-    coinCost: 0,
-    effects: { globalXpPct: 5, globalCoinsPct: 5 },
+    effects: { globalXpPct: 3, globalCoinsPct: 3 },
   },
 
   // 1. Foundation (-90°)
@@ -298,9 +295,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 135,
       name: 'Überblick-Radar',
       description: 'Du beginnst jedes Thema zuerst mit klarem Pre-Study statt im Detail zu ertrinken.',
-      effectLabel: '+10% Münzen bei Workflow-Schritten',
+      effectLabel: '+5% Münzen bei Workflow-Schritten',
       requiresKeys: ['core'],
-      effects: { workflowCoinsPct: 10 },
+      effects: { workflowCoinsPct: 5 },
     },
     {
       key: 't2a',
@@ -309,9 +306,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Deadline-Schild',
       description: 'Pendenzen und Abgaben werden frühzeitig geplant und ohne Panik abgehakt.',
-      effectLabel: '+12% Münzen bei Pendenzen',
+      effectLabel: '+6% Münzen bei Pendenzen',
       requiresKeys: ['t1', 'reallife-t2b'],
-      effects: { pendenzCoinsPct: 12 },
+      effects: { pendenzCoinsPct: 6 },
     },
     {
       key: 't2b',
@@ -320,9 +317,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Wissens-Anker',
       description: 'Vom grossen Ganzen zum Detail — jede neue Info findet sofort ihren Platz.',
-      effectLabel: '+8% globale XP',
+      effectLabel: '+4% globale XP',
       requiresKeys: ['t1', 'mindmap-t2a'],
-      effects: { globalXpPct: 8 },
+      effects: { globalXpPct: 4 },
     },
     {
       key: 't3a',
@@ -331,9 +328,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Taktgeber',
       description: 'Tages-Routinen aus Spaced Repetition und Pre-Study laufen wie ein Uhrwerk.',
-      effectLabel: '+15% Münzen bei Pendenzen',
+      effectLabel: '+8% Münzen bei Pendenzen',
       requiresKeys: ['t2a'],
-      effects: { pendenzCoinsPct: 15 },
+      effects: { pendenzCoinsPct: 8 },
     },
     {
       key: 't3b',
@@ -342,9 +339,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Spicker-Meister',
       description: 'Wo ein Spicker erlaubt ist, baust du ihn so präzise, dass ein Blick genügt.',
-      effectLabel: '+12% Münzen bei Workflow-Schritten',
+      effectLabel: '+7% Münzen bei Workflow-Schritten',
       requiresKeys: ['t2a', 't2b'],
-      effects: { workflowCoinsPct: 12 },
+      effects: { workflowCoinsPct: 7 },
     },
     {
       key: 't3c',
@@ -353,9 +350,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Lernplan-Kompass',
       description: 'Du steuerst gezielt deine grössten Lücken an statt Bequemlichkeitsthemen.',
-      effectLabel: '+8% globale Münzen',
+      effectLabel: '+5% globale Münzen',
       requiresKeys: ['t2b', 'mindmap-t3a'],
-      effects: { globalCoinsPct: 8 },
+      effects: { globalCoinsPct: 5 },
     },
     {
       key: 't4a',
@@ -364,9 +361,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Eiserne Disziplin',
       description: 'Keine Abgabe und keine Prüfung überrascht dich mehr.',
-      effectLabel: '+15% globale XP & +10% Pendenzen-Münzen',
+      effectLabel: '+8% globale XP & +6% Pendenzen-Münzen',
       requiresKeys: ['t3a', 't3b'],
-      effects: { globalXpPct: 15, pendenzCoinsPct: 10 },
+      effects: { globalXpPct: 8, pendenzCoinsPct: 6 },
     },
     {
       key: 't4b',
@@ -375,9 +372,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Krone des Fundaments',
       description: 'Apex-Meisterschaft der Struktur: Jedes Modul steht auf festem Boden.',
-      effectLabel: '+12% globale Münzen & Titel «Struktur-Grossmeister»',
+      effectLabel: '+7% globale Münzen & Titel «Struktur-Grossmeister»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { globalCoinsPct: 12, specialTitle: 'Struktur-Grossmeister' },
+      effects: { globalCoinsPct: 7, specialTitle: 'Struktur-Grossmeister' },
     },
   ]),
 
@@ -390,9 +387,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 135,
       name: 'Knochenbau-Auge',
       description: 'Du erkennst in jedem Skript sofort die tragenden Hauptäste.',
-      effectLabel: '+10% Münzen im Workflow',
+      effectLabel: '+5% Münzen im Workflow',
       requiresKeys: ['core'],
-      effects: { workflowCoinsPct: 10 },
+      effects: { workflowCoinsPct: 5 },
     },
     {
       key: 't2a',
@@ -401,9 +398,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Cluster-Weber',
       description: 'GRINDE G+I: Gruppen & Querverbindungen machen aus Einzelinfos ein Netz.',
-      effectLabel: '+10% globale XP',
+      effectLabel: '+4% globale XP',
       requiresKeys: ['t1', 'foundation-t2b'],
-      effects: { globalXpPct: 10 },
+      effects: { globalXpPct: 4 },
     },
     {
       key: 't2b',
@@ -412,9 +409,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Bild-Sprache',
       description: 'GRINDE N: Symbole, Skizzen & Icons ersetzen trockene Sätze.',
-      effectLabel: '+15% Münzen im Workflow',
+      effectLabel: '+7% Münzen im Workflow',
       requiresKeys: ['t1', 'memory-t2a'],
-      effects: { workflowCoinsPct: 15 },
+      effects: { workflowCoinsPct: 7 },
     },
     {
       key: 't3a',
@@ -423,9 +420,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Kompass-Pfeil',
       description: 'GRINDE D: Startpunkt und Lesefluss springen sofort ins Auge.',
-      effectLabel: '+8% globale Münzen',
+      effectLabel: '+5% globale Münzen',
       requiresKeys: ['t2a', 'foundation-t3c'],
-      effects: { globalCoinsPct: 8 },
+      effects: { globalCoinsPct: 5 },
     },
     {
       key: 't3b',
@@ -434,9 +431,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Leuchtsignal',
       description: 'GRINDE E: Wichtigstes sticht mit Farben und Unterstreichungen heraus.',
-      effectLabel: '+15% Workflow-Münzen & +5% XP',
+      effectLabel: '+8% Workflow-Münzen & +3% globale XP',
       requiresKeys: ['t2a', 't2b'],
-      effects: { workflowCoinsPct: 15, globalXpPct: 5 },
+      effects: { workflowCoinsPct: 8, globalXpPct: 3 },
     },
     {
       key: 't3c',
@@ -445,9 +442,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Feynman-Klarheit',
       description: 'Was auf deiner Mindmap steht, erklärst du dem Teddybär in eigenen Worten.',
-      effectLabel: '+12% Curveball-Münzen',
+      effectLabel: '+7% Curveball-Münzen',
       requiresKeys: ['t2b', 'memory-t3a'],
-      effects: { curveballCoinsPct: 12 },
+      effects: { curveballCoinsPct: 7 },
     },
     {
       key: 't4a',
@@ -456,9 +453,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'GRINDE-Perfektion',
       description: 'Deine Mindmaps sind echte visuelle Meisterwerke ohne Textwände.',
-      effectLabel: '+20% Workflow-Münzen & +10% globale XP',
+      effectLabel: '+10% Workflow-Münzen & +5% globale XP',
       requiresKeys: ['t3a', 't3b'],
-      effects: { workflowCoinsPct: 20, globalXpPct: 10 },
+      effects: { workflowCoinsPct: 10, globalXpPct: 5 },
     },
     {
       key: 't4b',
@@ -467,9 +464,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Meister des Netzes',
       description: 'Apex-Meisterschaft der Mindmaps: Alles hängt mit allem sichtbar zusammen.',
-      effectLabel: '+12% globale Münzen & Titel «Mindmap-Virtuose»',
+      effectLabel: '+7% globale Münzen & Titel «Mindmap-Virtuose»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { globalCoinsPct: 12, specialTitle: 'Mindmap-Virtuose' },
+      effects: { globalCoinsPct: 7, specialTitle: 'Mindmap-Virtuose' },
     },
   ]),
 
@@ -482,9 +479,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 135,
       name: 'Gedächtnis-Spur',
       description: 'Regelmässige kleine Wiederholungen schlagen spätes Pauken um Längen.',
-      effectLabel: '+12% Münzen bei Spaced Rep & Versen',
+      effectLabel: '+6% Münzen bei Spaced Rep & Versen',
       requiresKeys: ['core'],
-      effects: { memoryCoinsPct: 12 },
+      effects: { memoryCoinsPct: 6 },
     },
     {
       key: 't2a',
@@ -493,9 +490,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Flashcard-Funke',
       description: 'Aktives Umdrehen und lautes Abrufen verankert Fachbegriffe dauerhaft.',
-      effectLabel: '+15% Gedächtnis-Münzen',
+      effectLabel: '+7% Gedächtnis-Münzen',
       requiresKeys: ['t1', 'mindmap-t2b'],
-      effects: { memoryCoinsPct: 15 },
+      effects: { memoryCoinsPct: 7 },
     },
     {
       key: 't2b',
@@ -504,9 +501,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Wort-Schatz',
       description: 'Bibelverse und Kernzitate sitzen Wort für Wort bis in die Tiefe.',
-      effectLabel: '+8% globale XP',
+      effectLabel: '+4% globale XP',
       requiresKeys: ['t1', 'arena-t2a'],
-      effects: { globalXpPct: 8 },
+      effects: { globalXpPct: 4 },
     },
     {
       key: 't3a',
@@ -515,9 +512,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Anti-Vergessens-Kurve',
       description: 'Du fängst Themen ab, genau bevor sie ins Überfällig kippen.',
-      effectLabel: '+15% Gedächtnis-Münzen & +5% XP',
+      effectLabel: '+8% Gedächtnis-Münzen & +3% globale XP',
       requiresKeys: ['t2a', 'mindmap-t3c'],
-      effects: { memoryCoinsPct: 15, globalXpPct: 5 },
+      effects: { memoryCoinsPct: 8, globalXpPct: 3 },
     },
     {
       key: 't3b',
@@ -526,9 +523,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Auswendig-Tresor',
       description: 'Definitionen, Proben und Theorien sitzen abrufbereit im Schlaf.',
-      effectLabel: '+10% globale Münzen',
+      effectLabel: '+5% globale Münzen',
       requiresKeys: ['t2a', 't2b'],
-      effects: { globalCoinsPct: 10 },
+      effects: { globalCoinsPct: 5 },
     },
     {
       key: 't3c',
@@ -537,9 +534,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Buch-Synthese',
       description: 'Erkenntnisse aus Büchern fliessen direkt in deine Unterrichts- & Prüfungspraxis.',
-      effectLabel: '+15% Gedächtnis-Münzen',
+      effectLabel: '+8% Gedächtnis-Münzen',
       requiresKeys: ['t2b', 'arena-t3a'],
-      effects: { memoryCoinsPct: 15 },
+      effects: { memoryCoinsPct: 8 },
     },
     {
       key: 't4a',
@@ -548,9 +545,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Langzeit-Archiv',
       description: 'Selbst Wochen nach dem Seminar bleiben deine Kernstrukturen glasklar.',
-      effectLabel: '+20% Gedächtnis-Münzen & +10% XP',
+      effectLabel: '+10% Gedächtnis-Münzen & +5% globale XP',
       requiresKeys: ['t3a', 't3b'],
-      effects: { memoryCoinsPct: 20, globalXpPct: 10 },
+      effects: { memoryCoinsPct: 10, globalXpPct: 5 },
     },
     {
       key: 't4b',
@@ -559,9 +556,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Hüter des Wissens',
       description: 'Apex-Meisterschaft der Erinnerung: Nichts geht mehr verloren.',
-      effectLabel: '+12% globale Münzen & Titel «Gedächtnis-Hüter»',
+      effectLabel: '+7% globale Münzen & Titel «Gedächtnis-Hüter»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { globalCoinsPct: 12, specialTitle: 'Gedächtnis-Hüter' },
+      effects: { globalCoinsPct: 7, specialTitle: 'Gedächtnis-Hüter' },
     },
   ]),
 
@@ -574,9 +571,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 135,
       name: 'Mut zur Lücke',
       description: 'Du stellst dich gezielt fiesen Fragen statt nur Wohlfühl-Stoff zu lesen.',
-      effectLabel: '+12% Münzen bei Curveballs',
+      effectLabel: '+6% Münzen bei Curveballs',
       requiresKeys: ['core'],
-      effects: { curveballCoinsPct: 12 },
+      effects: { curveballCoinsPct: 6 },
     },
     {
       key: 't2a',
@@ -585,9 +582,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Fallen-Spürsinn',
       description: 'Typische Prüfungsfallen und Verwechslungen erkennst du nach Sekunden.',
-      effectLabel: '+15% Curveball-Münzen',
+      effectLabel: '+8% Curveball-Münzen',
       requiresKeys: ['t1', 'memory-t2b'],
-      effects: { curveballCoinsPct: 15 },
+      effects: { curveballCoinsPct: 8 },
     },
     {
       key: 't2b',
@@ -596,9 +593,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Zeitdruck-Atem',
       description: 'Der Countdown treibt dich nicht in Hektik, sondern schärft deinen Fokus.',
-      effectLabel: '+20 Sek. Boss-Fight-Zeit',
+      effectLabel: '+15 Sek. Boss-Fight-Zeit',
       requiresKeys: ['t1', 'world-t2a'],
-      effects: { bossExtraSeconds: 20 },
+      effects: { bossExtraSeconds: 15 },
     },
     {
       key: 't3a',
@@ -617,10 +614,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: 0,
       radius: 355,
       name: 'Boss-Jäger',
-      description: 'Jeder bestandene Bosskampf bringt dir deutlich mehr Beute.',
-      effectLabel: '+20% Münzen bei Bosskämpfen',
+      description: 'Jeder bestandene Bosskampf bringt dir spürbar mehr Beute.',
+      effectLabel: '+10% Münzen bei Bosskämpfen',
       requiresKeys: ['t2a', 't2b'],
-      effects: { bossCoinsPct: 20 },
+      effects: { bossCoinsPct: 10 },
     },
     {
       key: 't3c',
@@ -629,9 +626,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Extra-Reserve',
       description: 'Zusätzliche Zeitreserve für knifflige Endboss-Fragen.',
-      effectLabel: '+30 Sek. Boss-Fight-Zeit',
+      effectLabel: '+20 Sek. Boss-Fight-Zeit',
       requiresKeys: ['t2b', 'world-t3a'],
-      effects: { bossExtraSeconds: 30 },
+      effects: { bossExtraSeconds: 20 },
     },
     {
       key: 't4a',
@@ -639,10 +636,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: -9,
       radius: 455,
       name: 'Doppel-Joker',
-      description: 'Noch ein zweiter 50/50-Joker sowie +15% Curveball-Beute.',
-      effectLabel: '+1 Joker & +15% Curveball-Münzen',
+      description: 'Noch ein zweiter 50/50-Joker sowie +10% Curveball-Beute.',
+      effectLabel: '+1 Joker & +10% Curveball-Münzen',
       requiresKeys: ['t3a', 't3b'],
-      effects: { bossFiftyFiftyCharges: 1, curveballCoinsPct: 15 },
+      effects: { bossFiftyFiftyCharges: 1, curveballCoinsPct: 10 },
     },
     {
       key: 't4b',
@@ -651,9 +648,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Prüfungs-Champion',
       description: 'Apex-Meisterschaft der Arena: Du dominierst jeden Bosskampf.',
-      effectLabel: '+25% Boss-Münzen & Titel «Prüfungs-Bezwinger»',
+      effectLabel: '+12% Boss-Münzen & Titel «Prüfungs-Bezwinger»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { bossCoinsPct: 25, specialTitle: 'Prüfungs-Bezwinger' },
+      effects: { bossCoinsPct: 12, specialTitle: 'Prüfungs-Bezwinger' },
     },
   ]),
 
@@ -665,10 +662,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: 0,
       radius: 135,
       name: 'Münz-Magnet',
-      description: 'Dein Cockpit belohnt echte Arbeit effizienter.',
-      effectLabel: '+8% globale Münzen',
+      description: 'Dein Cockpit belohnt echte Arbeit spürbar effizienter.',
+      effectLabel: '+4% globale Münzen',
       requiresKeys: ['core'],
-      effects: { globalCoinsPct: 8 },
+      effects: { globalCoinsPct: 4 },
     },
     {
       key: 't2a',
@@ -677,20 +674,20 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Insel-Rabatt I',
       description: 'Fynns Baumeister arbeiten günstiger für deine 2D-Lerninsel.',
-      effectLabel: '10% Rabatt auf Insel-Bauwerke',
+      effectLabel: '6% Rabatt im Insel-Shop',
       requiresKeys: ['t1', 'arena-t2b'],
-      effects: { worldDiscountPct: 10 },
+      effects: { worldDiscountPct: 6 },
     },
     {
       key: 't2b',
       tier: 2,
       slotOffsetDeg: 13,
       radius: 245,
-      name: 'Meilenstein-Sammler',
-      description: 'Abgeholte Meilensteine werfen extra Schätze ab.',
-      effectLabel: '+15% Münzen bei Meilensteinen',
+      name: 'Erfolgs-Sammler',
+      description: 'Freigeschaltete Achievements werfen extra Schätze ab.',
+      effectLabel: '+10% Münzen bei Achievements',
       requiresKeys: ['t1', 'reallife-t2a'],
-      effects: { milestoneCoinsPct: 15 },
+      effects: { achievementCoinsPct: 10 },
     },
     {
       key: 't3a',
@@ -698,10 +695,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: -16,
       radius: 355,
       name: 'Fynns Rückenwind',
-      description: 'Höhere XP-Ausbeute lässt dich schneller neue Skillpoints verdienen.',
-      effectLabel: '+12% globale XP',
+      description: 'Höhere XP-Ausbeute bringt dich verlässlicher zum nächsten Level-Up.',
+      effectLabel: '+6% globale XP',
       requiresKeys: ['t2a', 'arena-t3c'],
-      effects: { globalXpPct: 12 },
+      effects: { globalXpPct: 6 },
     },
     {
       key: 't3b',
@@ -709,10 +706,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: 0,
       radius: 355,
       name: 'Insel-Rabatt II',
-      description: 'Nochmals spürbar günstigere Bauwerke auf deiner Lern-Insel.',
-      effectLabel: '+15% Rabatt auf Insel-Bauwerke',
+      description: 'Nochmals spürbar günstigere Bauwerke und Ausrüstung auf deiner Lern-Insel.',
+      effectLabel: '+8% Rabatt im Insel-Shop',
       requiresKeys: ['t2a', 't2b'],
-      effects: { worldDiscountPct: 15 },
+      effects: { worldDiscountPct: 8 },
     },
     {
       key: 't3c',
@@ -720,10 +717,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: 16,
       radius: 355,
       name: 'Schatz-Kompass',
-      description: 'Steigert sowohl Meilenstein- als auch globale Münzgewinne.',
-      effectLabel: '+15% Meilenstein- & +6% globale Münzen',
+      description: 'Steigert sowohl Achievement- als auch globale Münzgewinne.',
+      effectLabel: '+10% Achievement- & +5% globale Münzen',
       requiresKeys: ['t2b', 'reallife-t3a'],
-      effects: { milestoneCoinsPct: 15, globalCoinsPct: 6 },
+      effects: { achievementCoinsPct: 10, globalCoinsPct: 5 },
     },
     {
       key: 't4a',
@@ -731,10 +728,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: -9,
       radius: 455,
       name: 'Goldene Ökonomie',
-      description: 'Jeder abgeschlossene Lernschritt füllt deine Schatzkammer deutlich schneller.',
-      effectLabel: '+12% globale Münzen & +10% XP',
+      description: 'Jeder abgeschlossene Lernschritt füllt deine Schatzkammer spürbar solider.',
+      effectLabel: '+7% globale Münzen & +5% globale XP',
       requiresKeys: ['t3a', 't3b'],
-      effects: { globalCoinsPct: 12, globalXpPct: 10 },
+      effects: { globalCoinsPct: 7, globalXpPct: 5 },
     },
     {
       key: 't4b',
@@ -743,9 +740,9 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Welten-Erbauer',
       description: 'Apex-Meisterschaft der Lern-Welt: Dein Königreich des Wissens erstrahlt.',
-      effectLabel: '+10% Insel-Rabatt & Titel «Welten-Architekt»',
+      effectLabel: '+8% Insel-Rabatt & Titel «Welten-Architekt»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { worldDiscountPct: 10, specialTitle: 'Welten-Architekt' },
+      effects: { worldDiscountPct: 8, specialTitle: 'Welten-Architekt' },
     },
   ]),
 
@@ -758,10 +755,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 135,
       name: 'Handy-Bannkreis',
       description: 'Im echten Leben: Handy während Lernblöcken in ein anderes Zimmer legen.',
-      effectLabel: '+8% globale XP in der App',
+      effectLabel: '+4% globale XP in der App',
       realLifeHabit: '25 Min. Deep Work ohne Handy in Reichweite',
       requiresKeys: ['core'],
-      effects: { globalXpPct: 8 },
+      effects: { globalXpPct: 4 },
     },
     {
       key: 't2a',
@@ -770,10 +767,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Schlaf-Schild',
       description: 'Konsolidierung passiert im Schlaf — 7,5–8 Stunden Schlaf sind dein stärkster Booster.',
-      effectLabel: '+10% Gedächtnis-Münzen',
+      effectLabel: '+6% Gedächtnis-Münzen',
       realLifeHabit: 'Feste Schlafenszeit vor wichtigen Lerntagen',
       requiresKeys: ['t1', 'world-t2b'],
-      effects: { memoryCoinsPct: 10 },
+      effects: { memoryCoinsPct: 6 },
     },
     {
       key: 't2b',
@@ -782,10 +779,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 245,
       name: 'Morgen-Fokus-Ritual',
       description: 'Zuerst den wichtigsten Brocken des Tages erledigen, bevor Kleinigkeiten ablenken.',
-      effectLabel: '+10% Pendenzen-Münzen',
+      effectLabel: '+6% Pendenzen-Münzen',
       realLifeHabit: 'Erste 45 Min. des Tages für Schritt #1 nutzen',
       requiresKeys: ['t1', 'foundation-t2a'],
-      effects: { pendenzCoinsPct: 10 },
+      effects: { pendenzCoinsPct: 6 },
     },
     {
       key: 't3a',
@@ -794,10 +791,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Bewegungs-Reset',
       description: 'Kurzer Spaziergang oder Bewegung zwischen intensiven Einheiten lädt das Gehirn neu.',
-      effectLabel: '+8% globale Münzen',
+      effectLabel: '+5% globale Münzen',
       realLifeHabit: 'Nach jedem 60-Min.-Block 10 Min. an die frische Luft',
       requiresKeys: ['t2a', 'world-t3c'],
-      effects: { globalCoinsPct: 8 },
+      effects: { globalCoinsPct: 5 },
     },
     {
       key: 't3b',
@@ -806,10 +803,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Seminar-Präsenz',
       description: 'Mit Pre-Study im Kopf hörst du im Seminar aktiv zu und stellst kluge Fragen.',
-      effectLabel: '+12% Workflow-Münzen & +5% XP',
+      effectLabel: '+7% Workflow-Münzen & +3% globale XP',
       realLifeHabit: 'In jedem Seminar mindestens 1 Frage oder Verknüpfung notieren',
       requiresKeys: ['t2a', 't2b'],
-      effects: { workflowCoinsPct: 12, globalXpPct: 5 },
+      effects: { workflowCoinsPct: 7, globalXpPct: 3 },
     },
     {
       key: 't3c',
@@ -818,10 +815,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Prüfungs-Ruhe',
       description: 'Ruhige Atmung vor der Prüfung hält dein Arbeitsgedächtnis offen.',
-      effectLabel: '+25 Sek. Boss-Fight-Zeit',
+      effectLabel: '+20 Sek. Boss-Fight-Zeit',
       realLifeHabit: 'Vor jeder Probe & Prüfung 60 Sek. ruhig 4-4-6 atmen',
       requiresKeys: ['t2b'],
-      effects: { bossExtraSeconds: 25 },
+      effects: { bossExtraSeconds: 20 },
     },
     {
       key: 't4a',
@@ -830,10 +827,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Lehrperson-Identität',
       description: 'Du lernst nicht nur für Noten, sondern um Kindern & Jugendlichen stark zu begegnen.',
-      effectLabel: '+15% globale XP & +10% globale Münzen',
+      effectLabel: '+7% globale XP & +5% globale Münzen',
       realLifeHabit: 'Bei jedem Thema fragen: Wie erkläre ich das einer Schulklasse?',
       requiresKeys: ['t3a', 't3b'],
-      effects: { globalXpPct: 15, globalCoinsPct: 10 },
+      effects: { globalXpPct: 7, globalCoinsPct: 5 },
     },
     {
       key: 't4b',
@@ -842,13 +839,23 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Meister des Alltags',
       description: 'Apex-Meisterschaft im Reallife: Lernstärke, Ausgleich und innere Ruhe im Einklang.',
-      effectLabel: '+15% Boss-Münzen & Titel «Meister des Gleichgewichts»',
+      effectLabel: '+10% Boss-Münzen & Titel «Meister des Gleichgewichts»',
       realLifeHabit: 'Bewusster Feierabend nach erfülltem Tagesziel',
       requiresKeys: ['t3b', 't3c'],
-      effects: { bossCoinsPct: 15, specialTitle: 'Meister des Gleichgewichts' },
+      effects: { bossCoinsPct: 10, specialTitle: 'Meister des Gleichgewichts' },
     },
   ]),
 ];
+
+export const RPG_BONUS_CAPS = {
+  globalXpPct: 35,
+  globalCoinsPct: 35,
+  categoryCoinsPct: 35,
+  worldDiscountPct: 25,
+  bossExtraSeconds: 90,
+  bossFiftyFiftyCharges: 2,
+  harmonyStudyXpPct: 10,
+} as const;
 
 export interface ActiveRpgBonuses {
   heroClass: HeroClassDef | null;
@@ -863,10 +870,12 @@ export interface ActiveRpgBonuses {
   bossCoinsPct: number;
   curveballCoinsPct: number;
   memoryCoinsPct: number;
-  milestoneCoinsPct: number;
+  achievementCoinsPct: number;
   bossExtraSeconds: number;
   bossFiftyFiftyCharges: number;
   worldDiscountPct: number;
+  harmonyBoostActive: boolean;
+  harmonyStudyXpPct: number;
   activeTitle: string;
 }
 
@@ -881,7 +890,7 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
   let bossCoinsPct = heroClass?.bonuses.bossCoinsPct ?? 0;
   let curveballCoinsPct = heroClass?.bonuses.curveballCoinsPct ?? 0;
   let memoryCoinsPct = heroClass?.bonuses.memoryCoinsPct ?? 0;
-  let milestoneCoinsPct = 0;
+  let achievementCoinsPct = 0;
   let bossExtraSeconds = heroClass?.bonuses.bossExtraSeconds ?? 0;
   let bossFiftyFiftyCharges = 0;
   let worldDiscountPct = 0;
@@ -897,16 +906,31 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
     bossCoinsPct += e.bossCoinsPct ?? 0;
     curveballCoinsPct += e.curveballCoinsPct ?? 0;
     memoryCoinsPct += e.memoryCoinsPct ?? 0;
-    milestoneCoinsPct += e.milestoneCoinsPct ?? 0;
+    achievementCoinsPct += e.achievementCoinsPct ?? 0;
     bossExtraSeconds += e.bossExtraSeconds ?? 0;
     bossFiftyFiftyCharges += e.bossFiftyFiftyCharges ?? 0;
     worldDiscountPct += e.worldDiscountPct ?? 0;
     if (e.specialTitle) activeTitle = e.specialTitle;
   }
 
-  worldDiscountPct = Math.min(50, worldDiscountPct);
+  globalXpPct = Math.min(RPG_BONUS_CAPS.globalXpPct, globalXpPct);
+  globalCoinsPct = Math.min(RPG_BONUS_CAPS.globalCoinsPct, globalCoinsPct);
+  workflowCoinsPct = Math.min(RPG_BONUS_CAPS.categoryCoinsPct, workflowCoinsPct);
+  pendenzCoinsPct = Math.min(RPG_BONUS_CAPS.categoryCoinsPct, pendenzCoinsPct);
+  bossCoinsPct = Math.min(RPG_BONUS_CAPS.categoryCoinsPct, bossCoinsPct);
+  curveballCoinsPct = Math.min(RPG_BONUS_CAPS.categoryCoinsPct, curveballCoinsPct);
+  memoryCoinsPct = Math.min(RPG_BONUS_CAPS.categoryCoinsPct, memoryCoinsPct);
+  achievementCoinsPct = Math.min(RPG_BONUS_CAPS.categoryCoinsPct, achievementCoinsPct);
+  bossExtraSeconds = Math.min(RPG_BONUS_CAPS.bossExtraSeconds, bossExtraSeconds);
+  bossFiftyFiftyCharges = Math.min(RPG_BONUS_CAPS.bossFiftyFiftyCharges, bossFiftyFiftyCharges);
+  worldDiscountPct = Math.min(RPG_BONUS_CAPS.worldDiscountPct, worldDiscountPct);
 
-  const levelSp = Math.max(0, (profile.level ?? 1) - 1);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const harmonyBoostActive = profile.lastPersonalActivityDate === todayStr;
+  const harmonyStudyXpPct = harmonyBoostActive ? RPG_BONUS_CAPS.harmonyStudyXpPct : 0;
+
+  const computedLevel = getLevelInfo(profile.xp ?? 0).level;
+  const levelSp = Math.max(0, computedLevel - 1);
   const bonusSp = profile.bonusSkillPoints ?? 0;
   const totalEarnedSkillPoints = levelSp + bonusSp;
   const spentSkillPoints = profile.spentSkillPoints ?? 0;
@@ -925,42 +949,49 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
     bossCoinsPct,
     curveballCoinsPct,
     memoryCoinsPct,
-    milestoneCoinsPct,
+    achievementCoinsPct,
     bossExtraSeconds,
     bossFiftyFiftyCharges,
     worldDiscountPct,
+    harmonyBoostActive,
+    harmonyStudyXpPct,
     activeTitle,
   };
 }
 
 export function getDiscountedWorldCost(baseCost: number, discountPct: number): number {
   if (!discountPct || discountPct <= 0) return baseCost;
-  return Math.max(5, Math.round(baseCost * (1 - Math.min(50, discountPct) / 100)));
+  return Math.max(
+    5,
+    Math.round(baseCost * (1 - Math.min(RPG_BONUS_CAPS.worldDiscountPct, discountPct) / 100))
+  );
 }
 
-export type MilestoneCategory =
-  | 'Fundament'
-  | 'GRINDE'
-  | 'Spaced Rep'
-  | 'Curveballs & Auswendig'
-  | 'Bosskämpfe'
+export type AchievementCategory =
+  | 'Studium & Struktur'
+  | 'GRINDE & Mindmaps'
+  | 'Gedächtnis & Arena'
   | 'Bibel & Bücher'
-  | 'Welt & Klasse';
+  | 'Prüfungen & Welt';
 
-export interface MilestoneDef {
+export type AchievementRarity = 'bronze' | 'silver' | 'gold' | 'legendary';
+
+export interface AchievementDef {
   id: string;
-  category: MilestoneCategory;
+  category: AchievementCategory;
+  rarity: AchievementRarity;
   title: string;
   description: string;
   target: number;
   rewardCoins: number;
   rewardXp: number;
   rewardSp: number;
+  rewardWisdomSparks?: number;
   measure: (state: LearningState, allTopics: TopicRegion[]) => number;
 }
 
-export interface EvaluatedMilestone {
-  def: MilestoneDef;
+export interface EvaluatedAchievement {
+  def: AchievementDef;
   current: number;
   target: number;
   progressPct: number;
@@ -969,175 +1000,191 @@ export interface EvaluatedMilestone {
   claimable: boolean;
 }
 
-export const MILESTONES: MilestoneDef[] = [
-  // Fundament (4)
+export const LEGACY_MILESTONE_TO_ACHIEVEMENT_ID: Record<string, string> = {
+  'ms-class-chosen': 'ach-class-chosen',
+  'ms-prestudy-3': 'ach-prestudy-3',
+  'ms-prestudy-10': 'ach-prestudy-10',
+  'ms-mindmap-5': 'ach-mindmap-5',
+  'ms-pendenzen-5': 'ach-pendenzen-5',
+  'ms-grinde-1': 'ach-grinde-1',
+  'ms-grinde-5': 'ach-grinde-5',
+  'ms-grinde-10': 'ach-leg-grinde-10',
+  'ms-workflow-full-3': 'ach-workflow-full-3',
+  'ms-sr-3': 'ach-sr-3',
+  'ms-sr-streak-5': 'ach-streak-7',
+  'ms-bible-3': 'ach-bible-3',
+  'ms-book-5': 'ach-books-5',
+  'ms-books-5': 'ach-books-5',
+  'ms-curveball-5': 'ach-curveball-5',
+  'ms-curveball-20': 'ach-curveball-25',
+  'ms-memorized-4': 'ach-memorized-5',
+  'ms-spicker-ready': 'ach-spicker-ready',
+  'ms-boss-1': 'ach-boss-1',
+  'ms-boss-win-3': 'ach-boss-win-3',
+  'ms-boss-ace': 'ach-boss-ace',
+  'ms-boss-total-6': 'ach-boss-total-6',
+  'ms-skills-5': 'ach-skills-5',
+  'ms-skills-15': 'ach-skills-12',
+  'ms-world-3': 'ach-world-3',
+  'ms-holistic': 'ach-holistic-start',
+};
+
+export const ACHIEVEMENTS: AchievementDef[] = [
+  // 1. Studium & Struktur (5)
   {
-    id: 'ms-class-chosen',
-    category: 'Welt & Klasse',
-    title: 'Berufung gewählt',
+    id: 'ach-class-chosen',
+    category: 'Studium & Struktur',
+    rarity: 'bronze',
+    title: 'Berufung gefunden',
     description: 'Wähle deine RPG-Lernklasse im Skilltree.',
     target: 1,
-    rewardCoins: 20,
-    rewardXp: 30,
-    rewardSp: 1,
+    rewardCoins: 10,
+    rewardXp: 15,
+    rewardSp: 0,
     measure: (s) => (s.profile.heroClass ? 1 : 0),
   },
   {
-    id: 'ms-prestudy-3',
-    category: 'Fundament',
+    id: 'ach-prestudy-3',
+    category: 'Studium & Struktur',
+    rarity: 'bronze',
     title: 'Pre-Study Starter',
     description: 'Schliesse bei 3 Themen das Pre-Study ab.',
     target: 3,
-    rewardCoins: 30,
-    rewardXp: 40,
-    rewardSp: 1,
+    rewardCoins: 12,
+    rewardXp: 20,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => s.topicProgress[t.id]?.workflowSteps?.pre_study).length,
   },
   {
-    id: 'ms-prestudy-10',
-    category: 'Fundament',
+    id: 'ach-prestudy-10',
+    category: 'Studium & Struktur',
+    rarity: 'gold',
     title: 'Weitblick-Sammler',
     description: 'Schliesse bei 10 Themen das Pre-Study ab.',
     target: 10,
-    rewardCoins: 65,
-    rewardXp: 90,
-    rewardSp: 2,
+    rewardCoins: 50,
+    rewardXp: 85,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => s.topicProgress[t.id]?.workflowSteps?.pre_study).length,
   },
   {
-    id: 'ms-mindmap-5',
-    category: 'Fundament',
+    id: 'ach-mindmap-5',
+    category: 'Studium & Struktur',
+    rarity: 'silver',
     title: 'Kartograf',
     description: 'Erstelle für 5 Themen eine eigene Mindmap.',
     target: 5,
-    rewardCoins: 50,
-    rewardXp: 70,
-    rewardSp: 1,
+    rewardCoins: 28,
+    rewardXp: 50,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => s.topicProgress[t.id]?.workflowSteps?.mindmap).length,
   },
   {
-    id: 'ms-pendenzen-5',
-    category: 'Fundament',
+    id: 'ach-pendenzen-5',
+    category: 'Studium & Struktur',
+    rarity: 'silver',
     title: 'Deadline-Räumer',
     description: 'Hake 5 Prüfungen oder Pendenzen sauber ab.',
     target: 5,
-    rewardCoins: 55,
-    rewardXp: 75,
-    rewardSp: 1,
+    rewardCoins: 30,
+    rewardXp: 55,
+    rewardSp: 0,
     measure: (s) => (s.pendenzen ?? []).filter((p) => p.status === 'done').length,
   },
 
-  // GRINDE (4)
+  // 2. GRINDE & Mindmaps (4)
   {
-    id: 'ms-grinde-1',
-    category: 'GRINDE',
+    id: 'ach-grinde-1',
+    category: 'GRINDE & Mindmaps',
+    rarity: 'bronze',
     title: 'Erste perfekte Mindmap',
     description: 'Erfülle bei 1 Thema alle 5 GRINDE-Skinning-Punkte.',
     target: 1,
-    rewardCoins: 35,
-    rewardXp: 50,
-    rewardSp: 1,
+    rewardCoins: 14,
+    rewardXp: 25,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => getSkinningProgress(s.topicProgress[t.id]).isPerfect).length,
   },
   {
-    id: 'ms-grinde-5',
-    category: 'GRINDE',
+    id: 'ach-grinde-5',
+    category: 'GRINDE & Mindmaps',
+    rarity: 'gold',
     title: 'Skinning-Künstler',
     description: 'Bringe 5 Mindmaps auf 5/5 GRINDE-Perfektion.',
     target: 5,
-    rewardCoins: 80,
-    rewardXp: 110,
-    rewardSp: 2,
+    rewardCoins: 55,
+    rewardXp: 95,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => getSkinningProgress(s.topicProgress[t.id]).isPerfect).length,
   },
   {
-    id: 'ms-grinde-10',
-    category: 'GRINDE',
-    title: 'Visueller Meister',
-    description: 'Bringe 10 Mindmaps auf 5/5 GRINDE-Perfektion.',
-    target: 10,
-    rewardCoins: 140,
-    rewardXp: 180,
-    rewardSp: 3,
-    measure: (s, topics) =>
-      topics.filter((t) => getSkinningProgress(s.topicProgress[t.id]).isPerfect).length,
-  },
-  {
-    id: 'ms-workflow-full-3',
-    category: 'GRINDE',
+    id: 'ach-workflow-full-3',
+    category: 'GRINDE & Mindmaps',
+    rarity: 'silver',
     title: '5-Schritte-Finisher',
     description: 'Schliesse bei 3 Themen alle 5 Workflow-Schritte ab.',
     target: 3,
-    rewardCoins: 70,
-    rewardXp: 90,
-    rewardSp: 1,
+    rewardCoins: 32,
+    rewardXp: 60,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => getCompletedWorkflowCount(s.topicProgress[t.id]) >= 5).length,
   },
-
-  // Spaced Repetition (4)
   {
-    id: 'ms-sr-3',
-    category: 'Spaced Rep',
+    id: 'ach-leg-grinde-10',
+    category: 'GRINDE & Mindmaps',
+    rarity: 'legendary',
+    title: 'GRINDE-Grossmeister',
+    description: 'Bringe 10 Mindmaps auf 5/5 GRINDE-Perfektion.',
+    target: 10,
+    rewardCoins: 100,
+    rewardXp: 170,
+    rewardSp: 1,
+    measure: (s, topics) =>
+      topics.filter((t) => getSkinningProgress(s.topicProgress[t.id]).isPerfect).length,
+  },
+
+  // 3. Gedächtnis & Arena (7)
+  {
+    id: 'ach-sr-3',
+    category: 'Gedächtnis & Arena',
+    rarity: 'bronze',
     title: 'Erste Wiederholungswelle',
     description: 'Wiederhole 3 Themen mindestens einmal aktiv per Spaced Repetition.',
     target: 3,
-    rewardCoins: 35,
-    rewardXp: 50,
-    rewardSp: 1,
+    rewardCoins: 14,
+    rewardXp: 24,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => (s.topicProgress[t.id]?.repetitions ?? 0) >= 1).length,
   },
   {
-    id: 'ms-sr-streak-5',
-    category: 'Spaced Rep',
-    title: '5-Tage-Flamme',
-    description: 'Erreiche einen Lernstreak von 5 Tagen.',
-    target: 5,
-    rewardCoins: 60,
-    rewardXp: 80,
-    rewardSp: 1,
+    id: 'ach-streak-7',
+    category: 'Gedächtnis & Arena',
+    rarity: 'silver',
+    title: '7-Tage-Flamme',
+    description: 'Halte einen Lernstreak von 7 aufeinanderfolgenden Tagen.',
+    target: 7,
+    rewardCoins: 35,
+    rewardXp: 60,
+    rewardSp: 0,
     measure: (s) => s.profile.streakDays ?? 0,
   },
   {
-    id: 'ms-bible-3',
-    category: 'Spaced Rep',
-    title: 'Bibelvers-Festiger',
-    description: 'Übe 3 Bibelverse mit mindestens 1 Wiederholung.',
-    target: 3,
-    rewardCoins: 35,
-    rewardXp: 45,
-    rewardSp: 1,
-    measure: (s) => s.bibleVerses.filter((v) => v.repetitions >= 1).length,
-  },
-  {
-    id: 'ms-book-5',
-    category: 'Spaced Rep',
-    title: 'Buch-Detektiv',
-    description: 'Meistere 5 Kern-Facts aus deinen Büchern.',
-    target: 5,
-    rewardCoins: 40,
-    rewardXp: 55,
-    rewardSp: 1,
-    measure: (s) =>
-      s.books.reduce((sum, b) => sum + b.facts.filter((f) => f.mastered).length, 0),
-  },
-
-  // Curveballs & Auswendig (4)
-  {
-    id: 'ms-curveball-5',
-    category: 'Curveballs & Auswendig',
+    id: 'ach-curveball-5',
+    category: 'Gedächtnis & Arena',
+    rarity: 'bronze',
     title: 'Transfer-Jäger',
-    description: 'Löse 5 Curveball-/Abfragefragen erfolgreich.',
+    description: 'Löse 5 Curveball- oder Gemini-Abfragefragen richtig.',
     target: 5,
-    rewardCoins: 45,
-    rewardXp: 65,
-    rewardSp: 1,
+    rewardCoins: 14,
+    rewardXp: 24,
+    rewardSp: 0,
     measure: (s, topics) => {
       const fromTopics = topics.reduce(
         (sum, t) => sum + (s.topicProgress[t.id]?.curveballsPassed ?? 0),
@@ -1150,14 +1197,15 @@ export const MILESTONES: MilestoneDef[] = [
     },
   },
   {
-    id: 'ms-curveball-20',
-    category: 'Curveballs & Auswendig',
+    id: 'ach-curveball-25',
+    category: 'Gedächtnis & Arena',
+    rarity: 'gold',
     title: 'Fallen-Entschärfer',
-    description: 'Löse 20 Curveball-/Abfragefragen erfolgreich.',
-    target: 20,
-    rewardCoins: 110,
-    rewardXp: 150,
-    rewardSp: 2,
+    description: 'Löse 25 Curveball- oder Gemini-Abfragefragen richtig.',
+    target: 25,
+    rewardCoins: 55,
+    rewardXp: 95,
+    rewardSp: 0,
     measure: (s, topics) => {
       const fromTopics = topics.reduce(
         (sum, t) => sum + (s.topicProgress[t.id]?.curveballsPassed ?? 0),
@@ -1170,137 +1218,82 @@ export const MILESTONES: MilestoneDef[] = [
     },
   },
   {
-    id: 'ms-memorized-4',
-    category: 'Curveballs & Auswendig',
+    id: 'ach-memorized-5',
+    category: 'Gedächtnis & Arena',
+    rarity: 'silver',
     title: 'Auswendig-Kern',
-    description: 'Bestätige bei 4 Themen, dass der Stoff auswendig sitzt.',
-    target: 4,
-    rewardCoins: 60,
-    rewardXp: 85,
-    rewardSp: 1,
+    description: 'Bestätige bei 5 Themen, dass der Kernstoff auswendig sitzt.',
+    target: 5,
+    rewardCoins: 30,
+    rewardXp: 55,
+    rewardSp: 0,
     measure: (s, topics) =>
       topics.filter((t) => s.topicProgress[t.id]?.memorized).length,
   },
   {
-    id: 'ms-spicker-ready',
-    category: 'Curveballs & Auswendig',
-    title: 'Spicker geschmiedet',
-    description: 'Stelle in Psychologie oder Bildungssoziologie einen erlaubten Spicker fertig (Fertig/Erprobt).',
-    target: 1,
-    rewardCoins: 45,
-    rewardXp: 60,
-    rewardSp: 1,
-    measure: (s) =>
-      Object.values(s.profile.subjectExamConfigs ?? {}).filter(
-        (cfg) =>
-          cfg.spickerAllowed && (cfg.spickerStatus === 'ready' || cfg.spickerStatus === 'tested')
-      ).length,
-  },
-
-  // Bosskämpfe (4)
-  {
-    id: 'ms-boss-1',
-    category: 'Bosskämpfe',
+    id: 'ach-boss-1',
+    category: 'Gedächtnis & Arena',
+    rarity: 'bronze',
     title: 'Erstes Gefecht',
     description: 'Absolviere deinen ersten Boss-Fight (egal wie er ausgeht).',
     target: 1,
-    rewardCoins: 30,
-    rewardXp: 45,
-    rewardSp: 1,
+    rewardCoins: 12,
+    rewardXp: 20,
+    rewardSp: 0,
     measure: (s) => (s.profile.bossHistory ?? []).length,
   },
   {
-    id: 'ms-boss-win-3',
-    category: 'Bosskämpfe',
+    id: 'ach-boss-win-3',
+    category: 'Gedächtnis & Arena',
+    rarity: 'gold',
     title: 'Boss-Bezwinger',
     description: 'Bestehe 3 Boss-Fights mit mindestens 60%.',
     target: 3,
-    rewardCoins: 75,
-    rewardXp: 110,
-    rewardSp: 2,
+    rewardCoins: 55,
+    rewardXp: 90,
+    rewardSp: 0,
     measure: (s) => (s.profile.bossHistory ?? []).filter((b) => b.passed).length,
   },
-  {
-    id: 'ms-boss-ace',
-    category: 'Bosskämpfe',
-    title: 'Prüfungs-Glanzleistung',
-    description: 'Schliesse einen Boss-Fight mit mindestens 85% ab.',
-    target: 1,
-    rewardCoins: 90,
-    rewardXp: 130,
-    rewardSp: 2,
-    measure: (s) =>
-      (s.profile.bossHistory ?? []).filter((b) => b.ratio >= 0.85).length,
-  },
-  {
-    id: 'ms-boss-total-6',
-    category: 'Bosskämpfe',
-    title: 'Ausdauer-Kämpfer',
-    description: 'Absolviere insgesamt 6 Boss-Fights quer durch deine Fächer.',
-    target: 6,
-    rewardCoins: 110,
-    rewardXp: 140,
-    rewardSp: 2,
-    measure: (s) => (s.profile.bossHistory ?? []).length,
-  },
 
-  // Welt & Skilltree (3)
+  // 4. Bibel & Bücher (5)
   {
-    id: 'ms-skills-5',
-    category: 'Welt & Klasse',
-    title: 'Erwachendes Talent',
-    description: 'Schalte 5 Knoten im Skilltree-Netz frei.',
-    target: 5,
-    rewardCoins: 45,
-    rewardXp: 65,
-    rewardSp: 1,
-    measure: (s) => (s.profile.unlockedSkillIds ?? []).length,
-  },
-  {
-    id: 'ms-skills-15',
-    category: 'Welt & Klasse',
-    title: 'Netz-Meister',
-    description: 'Schalte 15 Knoten im Skilltree-Netz frei.',
-    target: 15,
-    rewardCoins: 120,
-    rewardXp: 160,
-    rewardSp: 2,
-    measure: (s) => (s.profile.unlockedSkillIds ?? []).length,
-  },
-  {
-    id: 'ms-world-3',
-    category: 'Welt & Klasse',
-    title: 'Insel-Pionier',
-    description: 'Errichte 3 Bauwerke auf deiner Lern-Insel.',
-    target: 3,
-    rewardCoins: 60,
-    rewardXp: 90,
-    rewardSp: 1,
-    measure: (s) => (s.profile.unlockedWorldItems ?? []).length,
-  },
-
-  // Bibel & Bücher (3)
-  {
-    id: 'ms-bible-3',
+    id: 'ach-bible-3',
     category: 'Bibel & Bücher',
+    rarity: 'bronze',
     title: 'Wort im Herzen',
-    description: 'Übe 3 Bibelverse aktiv (Mindestens 1 Wiederholung oder 50%+ Mastery).',
+    description: 'Übe 3 Bibelverse aktiv (mindestens 1 Wiederholung oder 50%+ Mastery).',
     target: 3,
-    rewardCoins: 45,
-    rewardXp: 70,
-    rewardSp: 1,
+    rewardCoins: 12,
+    rewardXp: 20,
+    rewardSp: 0,
+    rewardWisdomSparks: 2,
     measure: (s) =>
       (s.bibleVerses ?? []).filter((v) => v.repetitions > 0 || v.mastery >= 50).length,
   },
   {
-    id: 'ms-books-5',
+    id: 'ach-bible-master-3',
     category: 'Bibel & Bücher',
+    rarity: 'silver',
+    title: 'Wurzel der Weisheit',
+    description: 'Bringe 3 Bibelverse auf mindestens 75% Mastery.',
+    target: 3,
+    rewardCoins: 24,
+    rewardXp: 45,
+    rewardSp: 0,
+    rewardWisdomSparks: 4,
+    measure: (s) => (s.bibleVerses ?? []).filter((v) => v.mastery >= 75).length,
+  },
+  {
+    id: 'ach-books-5',
+    category: 'Bibel & Bücher',
+    rarity: 'bronze',
     title: 'Buch-Entdecker',
     description: 'Meistere 5 Kern-Facts aus deinen Büchern & Obsidian-Notizen.',
     target: 5,
-    rewardCoins: 50,
-    rewardXp: 75,
-    rewardSp: 1,
+    rewardCoins: 12,
+    rewardXp: 22,
+    rewardSp: 0,
+    rewardWisdomSparks: 2,
     measure: (s) =>
       (s.books ?? []).reduce(
         (sum, b) => sum + b.facts.filter((f) => f.mastered).length,
@@ -1308,14 +1301,33 @@ export const MILESTONES: MilestoneDef[] = [
       ),
   },
   {
-    id: 'ms-holistic',
+    id: 'ach-books-15',
     category: 'Bibel & Bücher',
-    title: 'Ganzheitlich wachsen',
+    rarity: 'silver',
+    title: 'Bibliotheks-Gelehrter',
+    description: 'Meistere 15 Kern-Facts aus deinen Büchern & Notizen.',
+    target: 15,
+    rewardCoins: 28,
+    rewardXp: 50,
+    rewardSp: 0,
+    rewardWisdomSparks: 5,
+    measure: (s) =>
+      (s.books ?? []).reduce(
+        (sum, b) => sum + b.facts.filter((f) => f.mastered).length,
+        0
+      ),
+  },
+  {
+    id: 'ach-holistic-start',
+    category: 'Bibel & Bücher',
+    rarity: 'bronze',
+    title: 'Tages-Harmonie',
     description: 'Sei sowohl im Studium (min. 1 Thema) als auch bei Bibelversen oder Büchern aktiv.',
     target: 2,
-    rewardCoins: 65,
-    rewardXp: 90,
-    rewardSp: 1,
+    rewardCoins: 15,
+    rewardXp: 25,
+    rewardSp: 0,
+    rewardWisdomSparks: 2,
     measure: (s, topics) => {
       const hasStudy = topics.some(
         (t) =>
@@ -1328,14 +1340,141 @@ export const MILESTONES: MilestoneDef[] = [
       return (hasStudy ? 1 : 0) + (hasPersonal ? 1 : 0);
     },
   },
+
+  // 5. Prüfungen & Welt (6 — includes 3 Legendary)
+  {
+    id: 'ach-spicker-ready',
+    category: 'Prüfungen & Welt',
+    rarity: 'silver',
+    title: 'Spicker geschmiedet',
+    description: 'Stelle in Psychologie oder Bildungssoziologie einen erlaubten Spicker fertig.',
+    target: 1,
+    rewardCoins: 25,
+    rewardXp: 45,
+    rewardSp: 0,
+    measure: (s) =>
+      Object.values(s.profile.subjectExamConfigs ?? {}).filter(
+        (cfg) =>
+          cfg.spickerAllowed && (cfg.spickerStatus === 'ready' || cfg.spickerStatus === 'tested')
+      ).length,
+  },
+  {
+    id: 'ach-boss-ace',
+    category: 'Prüfungen & Welt',
+    rarity: 'gold',
+    title: 'Arena-Glanzleistung',
+    description: 'Schliesse einen Boss-Fight mit mindestens 85% ab.',
+    target: 1,
+    rewardCoins: 55,
+    rewardXp: 95,
+    rewardSp: 0,
+    measure: (s) =>
+      (s.profile.bossHistory ?? []).filter((b) => b.ratio >= 0.85).length,
+  },
+  {
+    id: 'ach-world-3',
+    category: 'Prüfungen & Welt',
+    rarity: 'silver',
+    title: 'Insel-Pionier',
+    description: 'Errichte 3 Bauwerke auf deiner Lern-Insel.',
+    target: 3,
+    rewardCoins: 30,
+    rewardXp: 50,
+    rewardSp: 0,
+    measure: (s) => {
+      const buildingIds = new Set(WORLD_ITEMS.map((w) => w.id));
+      return (s.profile.unlockedWorldItems ?? []).filter((id) => buildingIds.has(id)).length;
+    },
+  },
+  {
+    id: 'ach-skills-12',
+    category: 'Prüfungen & Welt',
+    rarity: 'gold',
+    title: 'Netz-Meister',
+    description: 'Schalte 12 Knoten im Skilltree-Netz frei.',
+    target: 12,
+    rewardCoins: 60,
+    rewardXp: 100,
+    rewardSp: 0,
+    measure: (s) => (s.profile.unlockedSkillIds ?? []).length,
+  },
+  {
+    id: 'ach-exam-pass-1',
+    category: 'Prüfungen & Welt',
+    rarity: 'gold',
+    title: 'Erste Prüfung gemeistert!',
+    description: 'Bestehe deine erste echte Prüfung auf einer Fach-Meilenstein-Karte.',
+    target: 1,
+    rewardCoins: 65,
+    rewardXp: 110,
+    rewardSp: 0,
+    measure: (s) =>
+      Object.values(s.profile.subjectExamConfigs ?? {}).filter(
+        (cfg) => cfg.examOutcome === 'passed'
+      ).length,
+  },
+  {
+    id: 'ach-leg-exams-3',
+    category: 'Prüfungen & Welt',
+    rarity: 'legendary',
+    title: 'Prüfungs-Triumph',
+    description: 'Bestehe 3 echte Prüfungen auf den Fach-Meilenstein-Karten.',
+    target: 3,
+    rewardCoins: 120,
+    rewardXp: 200,
+    rewardSp: 1,
+    measure: (s) =>
+      Object.values(s.profile.subjectExamConfigs ?? {}).filter(
+        (cfg) => cfg.examOutcome === 'passed'
+      ).length,
+  },
+  {
+    id: 'ach-leg-island-all',
+    category: 'Prüfungen & Welt',
+    rarity: 'legendary',
+    title: 'Insel-Vollendung',
+    description: 'Errichte alle 8 Bauwerke auf deiner Lern-Insel.',
+    target: WORLD_ITEMS.length,
+    rewardCoins: 110,
+    rewardXp: 180,
+    rewardSp: 1,
+    measure: (s) => {
+      const buildingIds = new Set(WORLD_ITEMS.map((w) => w.id));
+      return (s.profile.unlockedWorldItems ?? []).filter((id) => buildingIds.has(id)).length;
+    },
+  },
+  {
+    id: 'ach-leg-holistic-master',
+    category: 'Prüfungen & Welt',
+    rarity: 'legendary',
+    title: 'Ganzheitliche Meisterschaft',
+    description: 'Bestehe mind. 1 echte Prüfung, meistere 5 Bibelverse (≥75% Mastery) & 10 Buch-Facts.',
+    target: 3,
+    rewardCoins: 115,
+    rewardXp: 190,
+    rewardSp: 1,
+    rewardWisdomSparks: 6,
+    measure: (s) => {
+      const hasExam = Object.values(s.profile.subjectExamConfigs ?? {}).some(
+        (cfg) => cfg.examOutcome === 'passed'
+      );
+      const hasBible =
+        (s.bibleVerses ?? []).filter((v) => v.repetitions >= 3 || v.mastery >= 75).length >= 5;
+      const hasBooks =
+        (s.books ?? []).reduce((sum, b) => sum + b.facts.filter((f) => f.mastered).length, 0) >= 10;
+      return (hasExam ? 1 : 0) + (hasBible ? 1 : 0) + (hasBooks ? 1 : 0);
+    },
+  },
 ];
 
-export function evaluateMilestones(
+export function evaluateAchievements(
   state: LearningState,
   allTopics: TopicRegion[]
-): EvaluatedMilestone[] {
-  const claimedSet = new Set(state.profile.claimedMilestoneIds ?? []);
-  return MILESTONES.map((def) => {
+): EvaluatedAchievement[] {
+  const claimedSet = new Set(
+    state.profile.claimedAchievementIds ?? state.profile.claimedMilestoneIds ?? []
+  );
+  return ACHIEVEMENTS.map((def) => {
     const raw = def.measure(state, allTopics);
     const current = Math.min(def.target, Math.max(0, raw));
     const progressPct = Math.round((current / Math.max(1, def.target)) * 100);

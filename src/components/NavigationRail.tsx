@@ -16,9 +16,10 @@ import {
   Trees,
   Zap,
 } from 'lucide-react';
-import { computeActiveRpgBonuses, evaluateMilestones } from '../data/rpgSystem';
+import { computeActiveRpgBonuses, evaluateAchievements } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
 import { ActiveView, FocusRealm } from '../types/learning';
+import { computeSubjectMilestones, computeSubjectReadiness } from '../utils/examReadiness';
 
 interface NavigationRailProps {
   activeView: ActiveView;
@@ -59,8 +60,25 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
 
   const openPendenzenCount = (state.pendenzen ?? []).filter((p) => p.status !== 'done').length;
   const rpgBonuses = computeActiveRpgBonuses(state.profile);
-  const claimableMilestones = evaluateMilestones(state, allTopics).filter((m) => m.claimable).length;
-  const skillBadgeTotal = rpgBonuses.availableSkillPoints + claimableMilestones;
+  const claimableAchievements = evaluateAchievements(state, allTopics).filter(
+    (a) => a.claimable
+  ).length;
+  const skillBadgeTotal = rpgBonuses.availableSkillPoints + claimableAchievements;
+
+  const subjectList = [
+    { id: 'ph-nms', name: 'Deutsch · Linguistik' },
+    ...(state.profile.customSubjects ?? []).map((s) => ({ id: s.id, name: s.name })),
+  ];
+  const claimableSubjectMilestones = subjectList.reduce((sum, s) => {
+    const rep = computeSubjectReadiness(
+      s.id,
+      s.name,
+      allTopics.filter((t) => t.subjectId === s.id),
+      state
+    );
+    return sum + computeSubjectMilestones(rep, state).claimableCount;
+  }, 0);
+  const studyBadgeTotal = openPendenzenCount + claimableSubjectMilestones;
 
   const nowMs = Date.now();
   const dueVersesCount = (state.bibleVerses ?? []).filter(
@@ -90,7 +108,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       label: 'Studium',
       targetView: 'map',
       icon: <GraduationCap className="h-4 w-4" />,
-      badge: openPendenzenCount > 0 ? String(openPendenzenCount) : undefined,
+      badge: studyBadgeTotal > 0 ? String(studyBadgeTotal) : undefined,
       badgeCls: 'bg-rose-500/90 text-white',
       activeClass: 'border-amber-400/50 bg-amber-500/18 text-amber-100 shadow-sm',
       visible: focusRealm !== 'personal',
@@ -131,7 +149,12 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   > = {
     study: [
       { id: 'map', label: 'Weltkarte & Themen', icon: <Map className="h-3.5 w-3.5" /> },
-      { id: 'tracker', label: 'Prüfungsreife', icon: <Gauge className="h-3.5 w-3.5" /> },
+      {
+        id: 'tracker',
+        label: 'Meilensteine & Reife',
+        icon: <Gauge className="h-3.5 w-3.5" />,
+        badge: claimableSubjectMilestones > 0 ? String(claimableSubjectMilestones) : undefined,
+      },
       {
         id: 'deadlines',
         label: 'Prüfungen & Pendenzen',
@@ -158,7 +181,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     rpg: [
       {
         id: 'skills',
-        label: 'Skilltree & Klasse',
+        label: 'Skilltree & Achievements',
         icon: <Network className="h-3.5 w-3.5" />,
         badge: skillBadgeTotal > 0 ? String(skillBadgeTotal) : undefined,
       },

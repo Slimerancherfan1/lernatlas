@@ -34,6 +34,8 @@ export type MindmapSkinningChecklist = Partial<Record<MindmapSkinningCriterionId
 
 export type SpickerStatus = 'none' | 'draft' | 'ready' | 'tested';
 
+export type ExamOutcome = 'upcoming' | 'taken_waiting' | 'passed' | 'failed';
+
 export interface SubjectExamConfig {
   subjectId: string;
   examDate?: string;
@@ -45,6 +47,10 @@ export interface SubjectExamConfig {
   pastExamDone?: boolean;
   oralPracticeDone?: boolean;
   notes?: string;
+  examOutcome?: ExamOutcome;
+  achievedGrade?: string;
+  examReflection?: string;
+  examCompletedAt?: string | null;
 }
 
 export interface BossFightAttempt {
@@ -248,6 +254,7 @@ export interface ActivityEntry {
     | 'workflow'
     | 'world'
     | 'milestone'
+    | 'achievement'
     | 'skill';
   label: string;
   xpEarned: number;
@@ -344,6 +351,11 @@ export interface UserProfile {
   focusRealm?: FocusRealm;
   unlockedSkillIds?: string[];
   claimedMilestoneIds?: string[];
+  claimedAchievementIds?: string[];
+  claimedSubjectMilestoneIds?: string[];
+  wisdomSparks?: number;
+  lastPersonalActivityDate?: string;
+  dailyReviewCounts?: Record<string, { date: string; count: number }>;
   bonusSkillPoints?: number;
   spentSkillPoints?: number;
 }

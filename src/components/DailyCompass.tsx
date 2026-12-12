@@ -27,7 +27,7 @@ import {
   Trees,
   Zap,
 } from 'lucide-react';
-import { computeActiveRpgBonuses, evaluateMilestones, SKILL_TREE_NODES } from '../data/rpgSystem';
+import { computeActiveRpgBonuses, evaluateAchievements, SKILL_TREE_NODES } from '../data/rpgSystem';
 import {
   buildCoachSessionPrompt,
   buildWorkflowStepPrompt,
@@ -141,11 +141,11 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
   );
 
   const rpgBonuses = useMemo(() => computeActiveRpgBonuses(state.profile), [state.profile]);
-  const evaluatedMilestones = useMemo(
-    () => evaluateMilestones(state, allTopics),
+  const evaluatedAchievements = useMemo(
+    () => evaluateAchievements(state, allTopics),
     [state, allTopics]
   );
-  const claimableMilestones = evaluatedMilestones.filter((m) => m.claimable).length;
+  const claimableAchievements = evaluatedAchievements.filter((a) => a.claimable).length;
 
   const prioritizedPendenzen = useMemo(
     () =>
@@ -189,7 +189,9 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
     return { count: books.length, totalFacts, masteredFacts };
   }, [state.books]);
 
-  const unlockedWorldCount = (state.profile.unlockedWorldItems ?? []).length;
+  const unlockedWorldCount = WORLD_ITEMS.filter((w) =>
+    (state.profile.unlockedWorldItems ?? []).includes(w.id)
+  ).length;
   const bossWinsCount = (state.profile.bossHistory ?? []).filter((b) => b.passed).length;
 
   const recentSessions = (state.profile.geminiSessions ?? []).slice(0, 4);
@@ -573,7 +575,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                     </span>
                   </div>
                   <h3 className="mt-3.5 text-base font-bold text-white group-hover:text-emerald-200">
-                    Prüfungsreife &amp; Lernplan
+                    Meilenstein-Karte &amp; Reife
                   </h3>
                   <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-slate-400">
                     {readinessReport.blockers[0] ?? 'Alle Hauptkriterien auf Kurs!'}
@@ -777,9 +779,9 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                     <Network className="h-5 w-5" />
                   </div>
                   <div className="flex items-center gap-1.5">
-                    {claimableMilestones > 0 && (
+                    {claimableAchievements > 0 && (
                       <span className="rounded-full bg-emerald-400 px-2 py-0.5 font-mono-code text-[10px] font-bold text-slate-950">
-                        {claimableMilestones} neu!
+                        {claimableAchievements} neu!
                       </span>
                     )}
                     <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-0.5 font-mono-code text-xs font-bold text-amber-200">
@@ -797,7 +799,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
               <div className="mt-4 flex items-center justify-between text-xs font-semibold text-sky-200">
                 <span className="flex items-center gap-1">
                   <Shield className="h-3.5 w-3.5" />
-                  <span>Skilltree &amp; Meilensteine</span>
+                  <span>Skilltree &amp; Achievements</span>
                 </span>
                 <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
               </div>
