@@ -3,6 +3,7 @@ import {
   BookOpen,
   Cloud,
   CloudOff,
+  Coins,
   Compass,
   ExternalLink,
   Flame,
@@ -164,6 +165,14 @@ export const TopHud: React.FC<TopHudProps> = ({
           >
             <Flame className="h-4 w-4 text-orange-400" />
             <span>{state.profile.streakDays}d</span>
+          </div>
+
+          <div
+            className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200"
+            title="Ersammelte Lern-Münzen"
+          >
+            <Coins className="h-4 w-4 text-amber-300" />
+            <span className="font-mono-code">{state.profile.coins ?? 0}</span>
           </div>
         </div>
 

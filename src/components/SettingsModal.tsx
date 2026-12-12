@@ -65,6 +65,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [clientIdSaved, setClientIdSaved] = useState(false);
   const [copiedMobileLink, setCopiedMobileLink] = useState(false);
   const [copiedOrigin, setCopiedOrigin] = useState(false);
+  const [checkingInbox, setCheckingInbox] = useState(false);
+  const [inboxNotice, setInboxNotice] = useState<string | null>(null);
 
   // New subject fields
   const [subjName, setSubjName] = useState('');
@@ -103,6 +105,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     const hasDoc = Boolean(driveSync.status === 'synced' && driveSync.syncStatusDoc);
     await copyTextToClipboard(buildGemSystemInstruction(hasDoc));
     flashCopied('gem');
+  };
+
+  const gemInstructionPreview = useMemo(
+    () =>
+      buildGemSystemInstruction(
+        Boolean(driveSync.status === 'synced' && driveSync.syncStatusDoc)
+      ),
+    [driveSync.status, driveSync.syncStatusDoc]
+  );
+
+  const handleCheckInbox = async () => {
+    setCheckingInbox(true);
+    setInboxNotice(null);
+    const count = await driveSync.checkGeminiInboxNow();
+    setCheckingInbox(false);
+    setInboxNotice(
+      count > 0
+        ? `${count} neue Session${count === 1 ? '' : 's'} importiert!`
+        : 'Keine neuen Sessions gefunden'
+    );
+    window.setTimeout(() => setInboxNotice(null), 3500);
   };
 
   const handleCreateSubjectManual = (e: React.FormEvent) => {
@@ -268,11 +291,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div>
                   <div className="flex items-center gap-2 text-sm font-bold text-emerald-200">
                     <MessageSquare className="h-4 w-4 text-emerald-400" />
-                    <span>Gemini-Chat / eigenes Gem</span>
+                    <span>Gemini-Projekt / eigenes Gem (für Live-Abfragen)</span>
                   </div>
                   <p className="mt-1 text-xs text-slate-300">
-                    Hinterlege hier den Standard-Gemini-Chat oder direkt den Link zu deinem eigenen
-                    Lern-Gem (z. B. <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-amber-200">https://gemini.google.com/gem/...</code>).
+                    Hinterlege hier den Link zu deinem eigenen <strong>Gemini-Projekt</strong> (mit Projekt-Anweisungen) oder{' '}
+                    <strong>Gem</strong> (z. B. <code className="rounded bg-slate-800 px-1 py-0.5 font-mono-code text-amber-200">https://gemini.google.com/...</code>) — ideal für aktives Abfragen unterwegs mit Kopfhörern.
                   </p>
                   <div className="mt-2 flex gap-2">
                     <input
@@ -374,29 +397,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
               {/* Lernstand-Brücke Card */}
               <div className="space-y-3 rounded-2xl border border-amber-400/30 bg-[#0d1526] p-4">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-sm font-bold text-amber-200">
                     <FileText className="h-4 w-4 text-amber-400" />
-                    <span>Lernstand-Brücke für Gemini & Notebook</span>
+                    <span>2-Wege-Lernstand-Brücke für Gemini &amp; Notebook</span>
                   </div>
-                  {driveSync.statusDocUrl && (
-                    <a
-                      href={driveSync.statusDocUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-sky-400 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-300"
+                  {driveSync.status === 'synced' && (
+                    <button
+                      type="button"
+                      onClick={() => void handleCheckInbox()}
+                      disabled={checkingInbox}
+                      className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
                     >
-                      <span>Live Google Doc öffnen</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
+                      <RefreshCw className={`h-3 w-3 ${checkingInbox ? 'animate-spin' : ''}`} />
+                      <span>{inboxNotice ?? 'Gemini-Inbox jetzt prüfen'}</span>
+                    </button>
                   )}
                 </div>
 
                 <p className="text-xs leading-relaxed text-slate-300">
-                  Damit Gemini immer genau weiss, wie weit du bist: Hänge das automatisch synchronisierte
-                  Google Doc <strong className="text-white">„LernAtlas – Aktueller Lernstand“</strong> einmal
-                  als Quelle in dein Gemini Notebook (oder kopiere den aktuellen Stand jederzeit per Klick).
+                  LernAtlas arbeitet automatisch mit zwei getrennten Google Docs auf deinem Drive — so überschreiben sich Website und Gemini nie gegenseitig:
                 </p>
+
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="rounded-xl border border-sky-500/30 bg-sky-950/20 p-3 text-xs">
+                    <div className="font-bold text-sky-200">1. LernAtlas → Gemini (Lesen)</div>
+                    <div className="mt-0.5 text-[11px] text-slate-300">
+                      <strong className="text-white">„LernAtlas – Aktueller Lernstand“</strong>: wird automatisch von der Website aktuell gehalten.
+                    </div>
+                    {driveSync.statusDocUrl && (
+                      <a
+                        href={driveSync.statusDocUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 rounded-lg bg-sky-400 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-sky-300"
+                      >
+                        <span>Stand-Doc öffnen</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-3 text-xs">
+                    <div className="font-bold text-emerald-200">2. Gemini → LernAtlas (Schreiben)</div>
+                    <div className="mt-0.5 text-[11px] text-slate-300">
+                      <strong className="text-white">„LernAtlas – Gemini Inbox“</strong>: hier hängt Gemini (oder neue <code className="text-amber-200">LernAtlas-Log</code>-Docs) Session-Ergebnisse an.
+                    </div>
+                    {driveSync.inboxDocUrl && (
+                      <a
+                        href={driveSync.inboxDocUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:bg-emerald-300"
+                      >
+                        <span>Inbox-Doc öffnen</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                </div>
 
                 <div className="flex flex-wrap gap-2">
                   <button
@@ -422,23 +481,29 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
 
-                <details className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs text-slate-300">
-                  <summary className="cursor-pointer font-semibold text-emerald-300">
-                    Eigenes Gemini-Gem „LernAtlas-Coach“ einrichten (Anweisung kopieren)
+                <details open className="rounded-xl border border-emerald-500/30 bg-slate-900/75 p-3.5 text-xs text-slate-300">
+                  <summary className="cursor-pointer font-bold text-emerald-300">
+                    Gemini-Projekt / Gem Master-Anweisung (fertig zum Kopieren)
                   </summary>
                   <p className="mt-2 text-[11px] leading-relaxed text-slate-300">
-                    Erstelle in Gemini ein eigenes Gem, füge diese System-Anweisung ein (und verknüpfe
-                    optional dein Google Doc / deinen Lernordner) — danach kopierst du den Link oben in
-                    „Gemini-Chat / eigenes Gem“.
+                    Kopiere diese komplette Anweisung in dein <strong>Gemini-Projekt</strong> (oder Gem) und verknüpfe deinen Google-Drive-Ordner bzw. die beiden Docs <strong className="text-white">„LernAtlas – Aktueller Lernstand“</strong> &amp; <strong className="text-white">„LernAtlas – Gemini Inbox“</strong>.
                   </p>
-                  <button
-                    type="button"
-                    onClick={handleCopyGemInstruction}
-                    className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-bold text-emerald-200 hover:bg-emerald-500/25"
-                  >
-                    {copiedId === 'gem' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    <span>{copiedId === 'gem' ? 'Gem-Anweisung kopiert!' : 'Gem-Anweisung in 1 Klick kopieren'}</span>
-                  </button>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleCopyGemInstruction}
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-1.5 text-[11px] font-bold text-slate-950 hover:bg-emerald-300"
+                    >
+                      {copiedId === 'gem' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                      <span>{copiedId === 'gem' ? 'Master-Anweisung kopiert!' : 'Master-Anweisung in 1 Klick kopieren'}</span>
+                    </button>
+                  </div>
+                  <textarea
+                    readOnly
+                    value={gemInstructionPreview}
+                    rows={8}
+                    className="mt-2.5 w-full rounded-xl border border-slate-700 bg-slate-950 p-2.5 font-mono-code text-[10px] leading-relaxed text-slate-200 focus:outline-none"
+                  />
                 </details>
               </div>
             </div>
@@ -651,8 +716,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {/* Live Status Google Doc Toggle */}
-                <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+                {/* Live Status & Inbox Google Docs Toggle */}
+                <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
                   <label className="flex cursor-pointer items-center gap-2.5 text-xs text-slate-200">
                     <input
                       type="checkbox"
@@ -661,12 +726,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-sky-400 focus:ring-sky-400"
                     />
                     <span>
-                      Lernstand-Google-Doc (<strong>„LernAtlas – Aktueller Lernstand“</strong>) automatisch
-                      auf Drive aktuell halten (für Gemini & Notebook)
+                      2-Wege Google Docs aktiv halten (<strong>„Aktueller Lernstand“</strong> schreiben &amp;{' '}
+                      <strong>„Gemini Inbox“</strong> + neue <code className="text-amber-200">LernAtlas-Log</code>-Docs automatisch einlesen)
                     </span>
                   </label>
 
-                  {(driveSync.statusDocUrl || driveSync.status === 'synced') && (
+                  {(driveSync.statusDocUrl || driveSync.inboxDocUrl || driveSync.status === 'synced') && (
                     <div className="flex flex-wrap items-center gap-2 pl-6">
                       {driveSync.statusDocUrl && (
                         <a
@@ -676,22 +741,50 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
                         >
                           <FileText className="h-3 w-3" />
-                          <span>Google Doc öffnen</span>
+                          <span>Aktueller Lernstand</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                      {driveSync.inboxDocUrl && (
+                        <a
+                          href={driveSync.inboxDocUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                        >
+                          <FileText className="h-3 w-3" />
+                          <span>Gemini Inbox</span>
                           <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
                       {driveSync.status === 'synced' && (
-                        <button
-                          type="button"
-                          onClick={() => void driveSync.syncStatusDocNow()}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-400/50"
-                        >
-                          <RefreshCw className="h-3 w-3" />
-                          <span>Lernstand-Doc jetzt aktualisieren</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => void driveSync.syncStatusDocNow()}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-400/50"
+                          >
+                            <RefreshCw className="h-3 w-3" />
+                            <span>Stand-Doc aktualisieren</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCheckInbox()}
+                            disabled={checkingInbox}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25 disabled:opacity-50"
+                          >
+                            <RefreshCw className={`h-3 w-3 ${checkingInbox ? 'animate-spin' : ''}`} />
+                            <span>{inboxNotice ?? 'Gemini-Inbox jetzt prüfen'}</span>
+                          </button>
+                        </>
                       )}
                     </div>
                   )}
+
+                  <p className="pl-6 text-[11px] leading-relaxed text-slate-400">
+                    Hinweis: Falls du Drive-Sync schon früher verbunden hast, klicke einmal unten auf{' '}
+                    <strong className="text-slate-200">„Konto wechseln“</strong>, um die erweiterte Leseberechtigung (<code className="text-sky-200">drive.readonly</code>) freizugeben — damit erkennt LernAtlas auch neu von Gemini erstellte <code className="text-amber-200">LernAtlas-Log</code>-Google-Docs automatisch.
+                  </p>
                 </div>
 
                 {/* Primary Drive Actions */}

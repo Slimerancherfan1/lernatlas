@@ -55,10 +55,12 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
     togglePrimitiveMastered,
     addPersonalBranch,
     updatePersonalNotes,
+    markQuestionMastered,
   } = useLearningStore();
 
   const progress = state.topicProgress[topic.id];
   const [activeTab, setActiveTab] = useState<'mindmap' | 'primitives'>('mindmap');
+  const [questionFilter, setQuestionFilter] = useState<'all' | 'open'>('all');
   const [expandedBranches, setExpandedBranches] = useState<Record<string, boolean>>(() => {
     const init: Record<string, boolean> = {};
     if (topic.boneStructure[0]) init[topic.boneStructure[0].id] = true;
@@ -118,6 +120,14 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
   const connectedTopics = topic.connections
     .map((id) => allTopics.find((t) => t.id === id))
     .filter((t): t is TopicRegion => Boolean(t));
+
+  const topicQuestions = (state.profile.questionHistory ?? []).filter(
+    (q) => q.itemId === topic.id
+  );
+  const filteredTopicQuestions =
+    questionFilter === 'open'
+      ? topicQuestions.filter((q) => q.result !== 'correct')
+      : topicQuestions;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
@@ -474,6 +484,101 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                 placeholder="Notiere hier eigene Beispiele, Querverbindungen oder Fragen (wird beim Obsidian-Export mitgenommen)..."
                 className="w-full rounded-xl border border-slate-700 bg-slate-900/80 p-3 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
               />
+            </div>
+
+            {/* Abfrage-Verlauf (Gemini-Fragen zu diesem Thema) */}
+            <div className="rounded-2xl border border-emerald-500/25 bg-[#121a2d] p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-emerald-200">
+                  Abfrage-Verlauf ({topicQuestions.length})
+                </h3>
+                {topicQuestions.length > 0 && (
+                  <div className="flex rounded-lg border border-slate-700 bg-slate-900 p-0.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setQuestionFilter('all')}
+                      className={`rounded-md px-2 py-0.5 font-semibold ${
+                        questionFilter === 'all'
+                          ? 'bg-emerald-400 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Alle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setQuestionFilter('open')}
+                      className={`rounded-md px-2 py-0.5 font-semibold ${
+                        questionFilter === 'open'
+                          ? 'bg-amber-400 text-slate-950'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      Noch offen
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {filteredTopicQuestions.length === 0 ? (
+                <p className="text-xs text-slate-400">
+                  {topicQuestions.length === 0
+                    ? 'Noch keine abgefragten Gemini-Fragen zu diesem Thema gespeichert.'
+                    : 'Alle protokollierten Fragen zu diesem Thema sitzen bereits!'}
+                </p>
+              ) : (
+                <div className="max-h-80 space-y-2.5 overflow-y-auto pr-1">
+                  {filteredTopicQuestions.map((q) => (
+                    <div
+                      key={q.id}
+                      className="rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <span
+                          className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                            q.result === 'correct'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : q.result === 'partial'
+                              ? 'bg-amber-500/20 text-amber-200'
+                              : 'bg-rose-500/20 text-rose-200'
+                          }`}
+                        >
+                          {q.result === 'correct'
+                            ? '✅ Gewusst'
+                            : q.result === 'partial'
+                            ? '🟡 Teilweise'
+                            : '❌ Noch üben'}
+                        </span>
+                        <span className="font-mono-code text-[10px] text-slate-500">
+                          {q.timestamp.slice(0, 10)}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 font-semibold text-slate-100">{q.question}</div>
+                      {q.userAnswerSummary && (
+                        <div className="mt-1 text-[11px] text-slate-300">
+                          Deine Antwort: {q.userAnswerSummary}
+                        </div>
+                      )}
+                      {(q.idealAnswer || q.tip) && (
+                        <div className="mt-1 text-[11px] text-slate-400">
+                          {q.idealAnswer ? `Ziel: ${q.idealAnswer}` : ''}
+                          {q.idealAnswer && q.tip ? ' · ' : ''}
+                          {q.tip ? `Tipp: ${q.tip}` : ''}
+                        </div>
+                      )}
+                      {q.result !== 'correct' && (
+                        <button
+                          type="button"
+                          onClick={() => markQuestionMastered(q.id)}
+                          className="mt-2 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 hover:bg-emerald-400 hover:text-slate-950"
+                        >
+                          ✓ Sitzt jetzt
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             {/* Source Files */}

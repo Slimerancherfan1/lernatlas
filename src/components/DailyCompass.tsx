@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -7,10 +7,13 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Coins,
   Compass,
   Flame,
   GraduationCap,
   Headphones,
+  MessageSquareText,
+  RefreshCw,
   Sparkles,
   Star,
 } from 'lucide-react';
@@ -33,8 +36,33 @@ interface DailyCompassProps {
 }
 
 export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVoice }) => {
-  const { state, allTopics, setPendenzStatus } = useLearningStore();
+  const { state, allTopics, setPendenzStatus, markQuestionMastered, driveSync } = useLearningStore();
+  const [checkingInbox, setCheckingInbox] = useState(false);
+  const [inboxNotice, setInboxNotice] = useState<string | null>(null);
   const mission = computeDailyMission(state, allTopics);
+
+  const recentSessions = (state.profile.geminiSessions ?? []).slice(0, 4);
+  const openWeakQuestions = (() => {
+    const latestByKey = new Map<string, (typeof state.profile.questionHistory)[number]>();
+    for (const q of state.profile.questionHistory ?? []) {
+      const key = `${q.itemId}::${q.question.trim().toLowerCase()}`;
+      if (!latestByKey.has(key)) latestByKey.set(key, q);
+    }
+    return Array.from(latestByKey.values())
+      .filter((q) => q.result !== 'correct')
+      .slice(0, 6);
+  })();
+
+  const handleCheckInbox = async () => {
+    setCheckingInbox(true);
+    setInboxNotice(null);
+    const count = await driveSync.checkGeminiInboxNow();
+    setCheckingInbox(false);
+    setInboxNotice(
+      count > 0 ? `${count} neue Session${count === 1 ? '' : 's'} geladen!` : 'Alles aktuell'
+    );
+    window.setTimeout(() => setInboxNotice(null), 3000);
+  };
 
   const prioritizedPendenzen = (state.pendenzen ?? [])
     .filter((p) => p.status !== 'done')
@@ -362,6 +390,170 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
             ))}
           </div>
         </div>
+      </div>
+
+      {/* Gemini Abfrage-Verlauf & offene Fragen */}
+      <div className="rounded-2xl border border-emerald-500/25 bg-[#121a2d] p-5">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-lg font-bold text-emerald-200">
+              <MessageSquareText className="h-5 w-5 text-emerald-400" />
+              <span>Gemini Abfrage-Verlauf &amp; offene Fragen</span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Sieh genau, welche Fragen in deinen Sprach-/Chat-Sessions sassen und welche noch wacklig sind.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {inboxNotice && (
+              <span className="rounded-lg bg-emerald-500/15 px-2.5 py-1 text-xs font-semibold text-emerald-300">
+                {inboxNotice}
+              </span>
+            )}
+            {driveSync.status === 'synced' && (
+              <button
+                type="button"
+                onClick={() => void handleCheckInbox()}
+                disabled={checkingInbox}
+                className="flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 transition hover:bg-sky-500/25 disabled:opacity-50"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${checkingInbox ? 'animate-spin' : ''}`} />
+                <span>Inbox prüfen</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onOpenVoice}
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-400/35 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+            >
+              <Headphones className="h-3.5 w-3.5" />
+              <span>Abfrage starten</span>
+            </button>
+          </div>
+        </div>
+
+        {recentSessions.length === 0 && openWeakQuestions.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
+            Noch keine Gemini-Abfragen protokolliert. Starte eine Session über{' '}
+            <strong className="text-emerald-200">Gemini-Coach</strong> oder dein{' '}
+            <strong className="text-emerald-200">Gemini-Projekt</strong> — am Ende zieht LernAtlas deine
+            Fragen, XP und Münzen automatisch ein.
+          </div>
+        ) : (
+          <div className="grid gap-5 lg:grid-cols-2">
+            {/* Letzte Sessions */}
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                Letzte Abfrage-Sessions
+              </div>
+              {recentSessions.length === 0 ? (
+                <div className="rounded-xl bg-slate-900/50 p-3 text-xs text-slate-400">
+                  Noch keine Session-Zusammenfassung vorhanden.
+                </div>
+              ) : (
+                recentSessions.map((sess) => (
+                  <div
+                    key={sess.sessionId}
+                    className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-3 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-white">{sess.summary}</span>
+                      <span className="font-mono-code text-[11px] text-slate-400">
+                        {sess.timestamp.slice(0, 10)}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
+                      {sess.totalQuestions > 0 && (
+                        <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-300">
+                          {sess.correctCount}/{sess.totalQuestions} gewusst
+                        </span>
+                      )}
+                      {sess.partialCount > 0 && (
+                        <span className="rounded-md bg-amber-500/15 px-2 py-0.5 font-semibold text-amber-200">
+                          {sess.partialCount} teilweise
+                        </span>
+                      )}
+                      {sess.missedCount > 0 && (
+                        <span className="rounded-md bg-rose-500/15 px-2 py-0.5 font-semibold text-rose-200">
+                          {sess.missedCount} offen
+                        </span>
+                      )}
+                      <span className="font-mono-code text-sky-300">+{sess.xpEarned} XP</span>
+                      <span className="inline-flex items-center gap-1 font-mono-code text-amber-300">
+                        <Coins className="h-3 w-3" />+{sess.coinsEarned}
+                      </span>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            {/* Offene / wacklige Fragen */}
+            <div className="space-y-2.5">
+              <div className="text-xs font-bold uppercase tracking-wider text-rose-300">
+                Noch offen / wacklig ({openWeakQuestions.length})
+              </div>
+              {openWeakQuestions.length === 0 ? (
+                <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
+                  Alles aus den letzten Sessions sitzt! Keine offenen Schwachstellen.
+                </div>
+              ) : (
+                openWeakQuestions.map((q) => {
+                  const topic = allTopics.find((t) => t.id === q.itemId);
+                  return (
+                    <div
+                      key={q.id}
+                      className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-3 text-xs"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
+                                q.result === 'partial'
+                                  ? 'bg-amber-500/20 text-amber-200'
+                                  : 'bg-rose-500/20 text-rose-200'
+                              }`}
+                            >
+                              {q.result === 'partial' ? '🟡 Teilweise' : '❌ Noch üben'}
+                            </span>
+                            {topic ? (
+                              <button
+                                type="button"
+                                onClick={() => onNavigate('explorer', topic.id)}
+                                className="rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300 hover:text-sky-200"
+                              >
+                                Thema {topic.number}: {topic.title}
+                              </button>
+                            ) : (
+                              <span className="rounded-md bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                                {q.itemId}
+                              </span>
+                            )}
+                          </div>
+                          <div className="font-semibold text-slate-100">{q.question}</div>
+                          {(q.tip || q.idealAnswer) && (
+                            <div className="text-[11px] text-slate-400">
+                              {q.tip ? `Tipp: ${q.tip}` : `Ziel: ${q.idealAnswer}`}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => markQuestionMastered(q.id)}
+                          title="Als verstanden abhaken (+10 XP, +5 Münzen)"
+                          className="shrink-0 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-400 hover:text-slate-950"
+                        >
+                          ✓ Verstanden
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -198,7 +198,8 @@ const CockpitShell: React.FC = () => {
               <Sparkles className="h-4 w-4 text-amber-300" />
               <div className="text-xs">
                 <div className="font-bold text-amber-200">
-                  +{t.amount} XP {t.leveledUp ? `· LEVEL ${t.leveledUp}!` : ''}
+                  +{t.amount} XP{t.coins && t.coins > 0 ? ` · +${t.coins} Münzen` : ''}
+                  {t.leveledUp ? ` · LEVEL ${t.leveledUp}!` : ''}
                 </div>
                 <div className="text-slate-300">{t.label}</div>
               </div>

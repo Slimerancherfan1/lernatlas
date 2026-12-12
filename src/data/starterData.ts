@@ -330,6 +330,7 @@ export function createInitialLearningState(): LearningState {
   return {
     profile: {
       xp: 65,
+      coins: 35,
       level: 1,
       streakDays: 1,
       lastActiveDate: todayStr,
@@ -354,6 +355,9 @@ export function createInitialLearningState(): LearningState {
           xpEarned: 65,
         },
       ],
+      questionHistory: [],
+      geminiSessions: [],
+      processedGeminiSessionIds: [],
     },
     topicProgress: {
       'ling-01': {

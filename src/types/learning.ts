@@ -208,8 +208,39 @@ export interface GeminiLinksConfig {
   driveFolderUrl: string;
 }
 
+export type QuizQuestionOutcome = 'correct' | 'partial' | 'missed';
+
+export interface QuizQuestionRecord {
+  id: string;
+  sessionId: string;
+  timestamp: string;
+  itemType: 'topic' | 'bible' | 'book';
+  itemId: string;
+  question: string;
+  userAnswerSummary?: string;
+  result: QuizQuestionOutcome;
+  idealAnswer?: string;
+  tip?: string;
+  source?: 'gemini' | 'cockpit';
+}
+
+export interface GeminiSessionRecord {
+  sessionId: string;
+  timestamp: string;
+  sourceDocName?: string;
+  summary: string;
+  totalQuestions: number;
+  correctCount: number;
+  partialCount: number;
+  missedCount: number;
+  xpEarned: number;
+  coinsEarned: number;
+  topicIds: string[];
+}
+
 export interface UserProfile {
   xp: number;
+  coins: number;
   level: number;
   streakDays: number;
   lastActiveDate: string;
@@ -223,6 +254,9 @@ export interface UserProfile {
   customBossQuestions: BossQuestion[];
   bossTrophies: BossTrophy[];
   activityLog: ActivityEntry[];
+  questionHistory: QuizQuestionRecord[];
+  geminiSessions: GeminiSessionRecord[];
+  processedGeminiSessionIds: string[];
 }
 
 export interface LearningState {

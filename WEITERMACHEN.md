@@ -66,21 +66,26 @@
    - **GitHub Pages:** Relative Pfade (`base: './'` in `vite.config.ts`, `index.html`, `manifest.webmanifest`), GitHub Actions Workflow (`.github/workflows/deploy.yml`) und `Publish-Lerncockpit.ps1` (lokales Git-Arbeitsverzeichnis in `%LOCALAPPDATA%\LernAtlas-git` ohne `.git` auf Google Drive).
    - **Live-Deployment:** Repository `https://github.com/Slimerancherfan1/lernatlas`, live auf `https://slimerancherfan1.github.io/lernatlas/`.
    - **Google Drive OAuth Auto-Sync (`src/services/googleDriveSync.ts`, `src/store/useLearningStore.ts`, `src/components/TopHud.tsx`, `src/components/SettingsModal.tsx`, `src/App.tsx`):**
-     - Synchronisiert den gesamten Zustand (`lernatlas-sync.json` via Drive API v3, Scope `drive.file`) automatisch 2,5 Sekunden nach Änderungen sowie beim Öffnen / Tab-Wechsel.
-     - Aktualisiert dabei automatisch das Google Doc **`LernAtlas – Aktueller Lernstand`** auf deinem Google Drive (immer unter derselben Dokument-ID), damit Gemini Notebook und Gemini-Chat/Gem jederzeit deinen echten Lernstand nachlesen können.
-     - Status-Button direkt in `TopHud.tsx` (inkl. 1-Klick-Neuverbinden), Einrichtung inkl. OAuth-Anleitung, Gemini/Notebook-Links, Gem-Systemprompt und 1-Klick-Setup-Link fürs Handy (`?gdrive_client_id=...`) in `SettingsModal.tsx`.
+     - Synchronisiert den gesamten Zustand (`lernatlas-sync.json` via Drive API v3, Scopes `drive.file` + `drive.readonly`) automatisch 2,5 Sekunden nach Änderungen sowie beim Öffnen / Tab-Wechsel.
+     - **2-Wege-Google-Docs-Brücke (Outbox/Inbox):**
+       - **Website → Gemini:** Aktualisiert automatisch **`LernAtlas – Aktueller Lernstand`** (inkl. Lern-Münzen, Lernziel-Indizes `[0]`, `[1]`… und zuletzt gewusster vs. noch offener/wackliger Fragen).
+       - **Gemini → Website:** Legt einmalig **`LernAtlas – Gemini Inbox`** an und scannt beim Sync sowohl diese Inbox als auch neu von Gemini erzeugte `LernAtlas-Log`-Google-Docs auf `LERNATLAS_SYNC_LOG_V1`-Blöcke (mit `sessionId`-Deduplizierung).
+     - Status-Button direkt in `TopHud.tsx` (inkl. 1-Klick-Neuverbinden), Einrichtung inkl. OAuth-Anleitung, Gemini-Projekt/Gem-Links, fertiger Master-Anweisung (`buildGemSystemInstruction`) und 1-Klick-Setup-Link fürs Handy (`?gdrive_client_id=...`) in `SettingsModal.tsx`.
+7. **Neu umgesetzt (12.12.2026): Fragen-Protokoll (Gewusst vs. Offen), Lern-Münzen & Gemini-Projekt-Workflow:**
+   - **Pro-Frage-Verlauf (`QuizQuestionRecord`, `GeminiSessionRecord`, `DailyCompass.tsx`, `TopicExplorer.tsx`):** Jede in Gemini gestellte Abfrage-Frage wird als `correct` (✅), `partial` (🟡) oder `missed` (❌) gespeichert, im Kompass und direkt beim jeweiligen Thema angezeigt und lässt sich per 1 Klick (`✓ Verstanden` / `✓ Sitzt jetzt`) abhaken.
+   - **Lern-Münzen (`coins` in `UserProfile`, `TopHud.tsx`, Toasts):** Zusätzlich zu XP gibt es jetzt ersammelte Lern-Münzen im HUD (auch für abgefragte Gemini-Fragen und -Sessions).
 
 ---
 
 ## 3. Nächste Schritte (Wo wir direkt weiterfahren)
 
-1. **Gemini-Links & Google Drive Auto-Sync in der Live-App verbinden:**
-   - Öffne `https://slimerancherfan1.github.io/lernatlas/` → **Setup & Fächer → Gemini & Notebook** und trage optional deinen persönlichen **Gem-Link** und dein(e) **Gemini-Notebook-Link(s)** ein.
-   - Unter **Google Drive & Backup** deine OAuth-Client-ID verbinden (Autorisierte JavaScript-Quellen: `https://slimerancherfan1.github.io` und optional `http://localhost:5173`). Danach legt LernAtlas automatisch **`LernAtlas – Aktueller Lernstand`** auf deinem Google Drive an.
-   - Dieses Google Doc einmal in dein **Gemini Notebook** (und optional als Kontext in dein **Gem**) einhängen — ab dann kennt Gemini immer deinen aktuellen Stand!
-2. **Echte Studien-Termine eintragen & testen:**
+1. **Lokalen Build mit `Publish-Lerncockpit.ps1` auf GitHub Pages veröffentlichen (sobald gewünscht).**
+2. **Drive-Sync einmalig auf neuen Scope aktualisieren & Gemini-Projekt einrichten:**
+   - In LernAtlas → **Setup & Fächer → Google Drive & Backup** einmal auf **Konto wechseln** klicken, damit `drive.readonly` für externe `LernAtlas-Log`-Docs aktiv ist.
+   - Im **Gemini-Projekt** (für aktive Sprach-/Kopfhörer-Abfragen) die kopierbare **Master-Anweisung** aus **Setup & Fächer → Gemini & Notebook** einfügen und deinen Google-Drive-Ordner / die Docs verknüpfen (`Gemini Notebook` bleibt parallel für Podcasts & Skript-Deep-Dives).
+3. **Echte Studien-Termine eintragen & testen:**
    - Die 4 Starter-Pendenzen im Tab **Prüfungen & Pendenzen** durch deine echten Prüfungen, benoteten Vorträge, Gruppenarbeiten und Abgaben ersetzen (gerne direkt per Mikrofon reinsprechen) und mit **Fynn** durchklicken.
-3. **Weitere Fächer neben Linguistik anlegen:**
+4. **Weitere Fächer neben Linguistik anlegen:**
    - Über **+ Fach** weitere PH-Module importieren und mit deinen Prüfungen/Pendenzen verknüpfen, damit **Fynn** fächerübergreifend priorisiert.
-4. **Optionale Ausbau-Ideen für später:**
-   - Wiederkehrende Pendenzen (z. B. wöchentliche Seminar-Vorbereitung) und Kalender-Export (`.ics`).
+5. **Optionale Ausbau-Ideen für später:**
+   - Wiederkehrende Pendenzen (z. B. wöchentliche Seminar-Vorbereitung) und Kalender-Export (`.ics`) und ein Shop/Belohnungen für die ersammelten Lern-Münzen.

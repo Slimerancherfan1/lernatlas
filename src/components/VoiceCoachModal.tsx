@@ -11,6 +11,7 @@ import {
   FileText,
   Headphones,
   MessageSquare,
+  RefreshCw,
   Settings,
   Sparkles,
   Upload,
@@ -22,7 +23,7 @@ import {
   buildProgressSnapshotMarkdown,
   copyTextToClipboard,
   launchWithPrompt,
-  parseImportedSessionSummary,
+  parseGeminiSyncLogs,
   resolveGeminiChatUrl,
   resolveNotebookUrl,
 } from '../services/geminiBridge';
@@ -51,8 +52,7 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
     recordTopicReview,
     reviewBibleVerse,
     awardXp,
-    addPendenz,
-    setPendenzStatus,
+    importGeminiSessions,
   } = useLearningStore();
 
   const [focus, setFocus] = useState<BridgeFocusMode>(initialFocus);
@@ -60,6 +60,8 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
   const [promptEdited, setPromptEdited] = useState(false);
   const [showPromptEditor, setShowPromptEditor] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [checkingInbox, setCheckingInbox] = useState(false);
+  const [inboxStatusMsg, setInboxStatusMsg] = useState<string | null>(null);
 
   // Return-path state
   const [returnTab, setReturnTab] = useState<'quick' | 'json'>('quick');
@@ -163,64 +165,39 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
 
   const handleImportJson = () => {
     setImportError(null);
-    const parsed = parseImportedSessionSummary(jsonInput);
-    if (!parsed) {
+    const parsed = parseGeminiSyncLogs(jsonInput);
+    if (parsed.length === 0) {
       setImportError(
-        'Konnte kein gültiges Export-JSON erkennen. Sag in Gemini am Ende einfach "LernAtlas-Export" und füge den JSON-Block hier ein.'
+        'Konnte kein gültiges Export-JSON erkennen. Sag in Gemini am Ende einfach "Fertig" oder "LernAtlas-Export" und füge den JSON-Block hier ein.'
       );
       return;
     }
 
-    const logs: string[] = [];
-
-    for (const r of parsed.reviews) {
-      if (r.itemType === 'topic' && allTopics.some((t) => t.id === r.itemId)) {
-        recordTopicReview(r.itemId, r.quality, `Gemini-Coach: ${r.summary}`, 'voice');
-        logs.push(`Thema ${r.itemId} (${r.quality}/5): ${r.summary}`);
-      } else if (r.itemType === 'bible' && state.bibleVerses.some((v) => v.id === r.itemId)) {
-        reviewBibleVerse(r.itemId, r.quality);
-        logs.push(`Bibelvers ${r.itemId} (${r.quality}/5)`);
-      } else if (r.itemType === 'book') {
-        awardXp(30, `Gemini-Coach Buch: ${r.summary}`, 'voice');
-        logs.push(`Buch-Review: ${r.summary}`);
-      }
-    }
-
-    for (const np of parsed.newPendenzen) {
-      addPendenz({
-        title: np.title,
-        category: np.category,
-        kindLabel: np.kindLabel,
-        dueDate: np.dueDate,
-        dueTime: np.dueTime,
-        estimatedMinutes: np.estimatedMinutes,
-        subjectId: activeSubjectId || 'ph-nms',
-        notes: np.notes,
-      });
-      logs.push(`Neue Pendenz: ${np.title} (${np.dueDate})`);
-    }
-
-    const openList = (state.pendenzen ?? []).filter((p) => p.status !== 'done');
-    for (const needleRaw of parsed.completedPendenzen) {
-      const needle = needleRaw.toLowerCase();
-      const match =
-        openList.find((p) => p.id.toLowerCase() === needle) ??
-        openList.find(
-          (p) => p.title.toLowerCase().includes(needle) || needle.includes(p.title.toLowerCase())
-        );
-      if (match) {
-        setPendenzStatus(match.id, 'done');
-        logs.push(`Abgehakt: ${match.title}`);
-      }
-    }
-
-    if (logs.length === 0) {
-      setImportError('JSON gelesen, aber keine passenden IDs oder Pendenzen gefunden.');
+    const res = importGeminiSessions(parsed, 'Manueller JSON-Import');
+    if (res.importedSessions === 0) {
+      setImportError('Diese Session(s) wurden bereits importiert (Duplikat-Schutz aktiv).');
       return;
     }
 
-    setSessionLogs((prev) => [...logs, ...prev]);
+    const summaryLog =
+      res.logs.length > 0
+        ? res.logs
+        : [`${res.importedSessions} Session(s) übernommen (+${res.xpEarned} XP, +${res.coinsEarned} Münzen)`];
+    setSessionLogs((prev) => [...summaryLog, ...prev]);
     setJsonInput('');
+  };
+
+  const handleCheckInbox = async () => {
+    setCheckingInbox(true);
+    setInboxStatusMsg(null);
+    const count = await driveSync.checkGeminiInboxNow();
+    setCheckingInbox(false);
+    setInboxStatusMsg(
+      count > 0
+        ? `${count} neue Session${count === 1 ? '' : 's'} geladen!`
+        : 'Alles aktuell'
+    );
+    window.setTimeout(() => setInboxStatusMsg(null), 3200);
   };
 
   return (
@@ -294,11 +271,12 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
               <Cloud className="h-4 w-4 shrink-0 text-sky-300" />
               {driveSync.status === 'synced' && driveSync.statusDocUrl ? (
                 <span>
-                  Live-Stand-Doc <strong className="text-white">„LernAtlas – Aktueller Lernstand“</strong> ist auf Google Drive aktuell.
+                  2-Wege-Sync aktiv: <strong className="text-white">Aktueller Lernstand</strong> &amp;{' '}
+                  <strong className="text-white">Gemini Inbox</strong> auf Google Drive verbunden.
                 </span>
               ) : (
                 <span>
-                  Tipp: Verbinde Google Drive Sync, damit dein Lernstand-Doc automatisch für Gemini & Notebook bereitliegt.
+                  Tipp: Verbinde Google Drive Sync, damit Lernstand &amp; Gemini-Inbox automatisch hin und her laufen.
                 </span>
               )}
             </div>
@@ -311,7 +289,7 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
                   className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
                 >
                   <FileText className="h-3 w-3" />
-                  <span>Google Doc öffnen</span>
+                  <span>Stand-Doc</span>
                   <ExternalLink className="h-3 w-3" />
                 </a>
               ) : (
@@ -323,6 +301,29 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
                   className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
                 >
                   Drive-Sync einrichten
+                </button>
+              )}
+              {driveSync.inboxDocUrl && (
+                <a
+                  href={driveSync.inboxDocUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <FileText className="h-3 w-3" />
+                  <span>Gemini-Inbox</span>
+                  <ExternalLink className="h-3 w-3" />
+                </a>
+              )}
+              {driveSync.status === 'synced' && (
+                <button
+                  type="button"
+                  onClick={() => void handleCheckInbox()}
+                  disabled={checkingInbox}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/25 disabled:opacity-50"
+                >
+                  <RefreshCw className={`h-3 w-3 ${checkingInbox ? 'animate-spin' : ''}`} />
+                  <span>{inboxStatusMsg ?? 'Gemini-Inbox prüfen'}</span>
                 </button>
               )}
               <button

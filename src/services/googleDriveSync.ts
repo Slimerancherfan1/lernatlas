@@ -1,9 +1,12 @@
 import { buildStarterPendenzen, DEFAULT_GEMINI_LINKS } from '../data/starterData';
 import { GeminiLinksConfig, LearningState } from '../types/learning';
 
-export const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+export const DRIVE_SCOPE =
+  'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.readonly';
 export const SYNC_FILE_NAME = 'lernatlas-sync.json';
 export const STATUS_DOC_NAME = 'LernAtlas – Aktueller Lernstand';
+export const INBOX_DOC_NAME = 'LernAtlas – Gemini Inbox';
+export const GEMINI_LOG_MARKER = 'LERNATLAS_SYNC_LOG_V1';
 export const GOOGLE_DOC_MIME = 'application/vnd.google-apps.document';
 export const DRIVE_CONFIG_KEY = 'lernatlas_gdrive_config_v1';
 export const DRIVE_SESSION_KEY = 'lernatlas_gdrive_session_v1';
@@ -17,6 +20,10 @@ export interface DriveSyncConfig {
   statusDocId?: string;
   statusDocUrl?: string;
   lastStatusDocSyncedAt?: string;
+  inboxDocId?: string;
+  inboxDocUrl?: string;
+  lastInboxCheckedAt?: string;
+  lastInboxImportCount?: number;
   userEmail?: string;
   lastSyncedAt?: string;
   autoConnect?: boolean;
@@ -91,6 +98,12 @@ export function loadDriveConfig(): DriveSyncConfig {
       statusDocUrl: typeof parsed.statusDocUrl === 'string' ? parsed.statusDocUrl : undefined,
       lastStatusDocSyncedAt:
         typeof parsed.lastStatusDocSyncedAt === 'string' ? parsed.lastStatusDocSyncedAt : undefined,
+      inboxDocId: typeof parsed.inboxDocId === 'string' ? parsed.inboxDocId : undefined,
+      inboxDocUrl: typeof parsed.inboxDocUrl === 'string' ? parsed.inboxDocUrl : undefined,
+      lastInboxCheckedAt:
+        typeof parsed.lastInboxCheckedAt === 'string' ? parsed.lastInboxCheckedAt : undefined,
+      lastInboxImportCount:
+        typeof parsed.lastInboxImportCount === 'number' ? parsed.lastInboxImportCount : undefined,
       userEmail: typeof parsed.userEmail === 'string' ? parsed.userEmail : undefined,
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : undefined,
       autoConnect: Boolean(parsed.autoConnect),
@@ -519,6 +532,149 @@ export async function upsertStatusDoc(
   };
 }
 
+export async function findInboxDoc(
+  token: string
+): Promise<{ id: string; webViewLink: string; modifiedTime: string } | null> {
+  const q = encodeURIComponent(
+    `name='${INBOX_DOC_NAME}' and mimeType='${GOOGLE_DOC_MIME}' and trashed=false`
+  );
+  const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,webViewLink,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=5`;
+  const res = await driveFetch(url, token);
+  if (!res.ok) {
+    throw new Error(await parseErrorMessage(res, 'Konnte Gemini-Inbox-Doc nicht suchen'));
+  }
+  const data = (await res.json()) as {
+    files?: Array<{ id?: string; webViewLink?: string; modifiedTime?: string }>;
+  };
+  const first = data.files?.[0];
+  if (!first?.id) return null;
+  return {
+    id: first.id,
+    webViewLink: first.webViewLink || `https://docs.google.com/document/d/${first.id}/edit`,
+    modifiedTime: first.modifiedTime ?? new Date().toISOString(),
+  };
+}
+
+export async function ensureInboxDoc(
+  token: string,
+  existingDocId?: string
+): Promise<{ id: string; webViewLink: string }> {
+  if (existingDocId) {
+    const checkUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+      existingDocId
+    )}?fields=id,webViewLink,trashed`;
+    const checkRes = await driveFetch(checkUrl, token);
+    if (checkRes.ok) {
+      const info = (await checkRes.json()) as {
+        id?: string;
+        webViewLink?: string;
+        trashed?: boolean;
+      };
+      if (info.id && !info.trashed) {
+        return {
+          id: info.id,
+          webViewLink: info.webViewLink || `https://docs.google.com/document/d/${info.id}/edit`,
+        };
+      }
+    }
+  }
+
+  const found = await findInboxDoc(token).catch(() => null);
+  if (found) {
+    return { id: found.id, webViewLink: found.webViewLink };
+  }
+
+  const initialHtml = `<!DOCTYPE html>
+<html lang="de">
+<head><meta charset="utf-8"><title>${INBOX_DOC_NAME}</title></head>
+<body style="font-family:Arial,sans-serif;line-height:1.45;color:#111827;">
+  <h1>${INBOX_DOC_NAME}</h1>
+  <p><strong>Zweck:</strong> Dieses Dokument ist die Schreib-Inbox für Gemini (Projekt/Gem). Nach einer Lern- oder Abfrage-Session hängt Gemini hier unten jeweils einen kompakten <code>${GEMINI_LOG_MARKER}</code>-JSON-Block an.</p>
+  <p><em>Wichtig: LernAtlas liest dieses Dokument automatisch beim Öffnen und Synchronisieren und übernimmt neue Sessions einmalig (Deduplizierung über <code>sessionId</code>). Alte Einträge können einfach stehen bleiben oder gelegentlich archiviert werden.</em></p>
+  <hr/>
+</body>
+</html>`;
+
+  const boundary = `lernatlas_inbox_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const metadata = JSON.stringify({
+    name: INBOX_DOC_NAME,
+    mimeType: GOOGLE_DOC_MIME,
+    description: 'Schreib-Inbox für LernAtlas-Sessions aus Gemini (LERNATLAS_SYNC_LOG_V1)',
+  });
+
+  const multipartBody = [
+    `--${boundary}`,
+    'Content-Type: application/json; charset=UTF-8',
+    '',
+    metadata,
+    `--${boundary}`,
+    'Content-Type: text/html; charset=UTF-8',
+    '',
+    initialHtml,
+    `--${boundary}--`,
+  ].join('\r\n');
+
+  const createUrl =
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink';
+  const createRes = await driveFetch(createUrl, token, {
+    method: 'POST',
+    headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+    body: multipartBody,
+  });
+
+  if (!createRes.ok) {
+    throw new Error(
+      await parseErrorMessage(createRes, 'Konnte Gemini-Inbox-Google-Doc nicht anlegen')
+    );
+  }
+  const created = (await createRes.json()) as { id: string; webViewLink?: string };
+  return {
+    id: created.id,
+    webViewLink: created.webViewLink || `https://docs.google.com/document/d/${created.id}/edit`,
+  };
+}
+
+export async function exportGoogleDocAsText(token: string, docId: string): Promise<string> {
+  const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(
+    docId
+  )}/export?mimeType=text%2Fplain`;
+  const res = await driveFetch(url, token);
+  if (res.status === 404 || res.status === 403) {
+    return '';
+  }
+  if (!res.ok) {
+    return '';
+  }
+  return await res.text();
+}
+
+export async function findExternalGeminiLogDocs(
+  token: string
+): Promise<Array<{ id: string; name: string; modifiedTime: string }>> {
+  const q = encodeURIComponent(
+    `mimeType='${GOOGLE_DOC_MIME}' and trashed=false and (name contains 'LernAtlas-Log' or fullText contains '${GEMINI_LOG_MARKER}')`
+  );
+  const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=12`;
+  const res = await driveFetch(url, token);
+  if (res.status === 403 || res.status === 400) {
+    return [];
+  }
+  if (!res.ok) {
+    return [];
+  }
+  const data = (await res.json()) as {
+    files?: Array<{ id?: string; name?: string; modifiedTime?: string }>;
+  };
+  return (data.files ?? [])
+    .filter((f): f is { id: string; name: string; modifiedTime?: string } => Boolean(f.id && f.name))
+    .filter((f) => f.name !== STATUS_DOC_NAME)
+    .map((f) => ({
+      id: f.id,
+      name: f.name,
+      modifiedTime: f.modifiedTime ?? new Date().toISOString(),
+    }));
+}
+
 function mergeGeminiLinks(
   remoteLinks?: Partial<GeminiLinksConfig>,
   localLinks?: Partial<GeminiLinksConfig>
@@ -544,30 +700,63 @@ function mergeGeminiLinks(
 }
 
 export function prepareStateForDrive(state: LearningState): LearningState {
+  const fallbackCoins = Math.round((state.profile.xp ?? 0) / 2);
   return {
     ...state,
     updatedAt: state.updatedAt ?? new Date().toISOString(),
     profile: {
       ...state.profile,
+      coins: typeof state.profile.coins === 'number' ? state.profile.coins : fallbackCoins,
       geminiLinks: mergeGeminiLinks(state.profile.geminiLinks),
       customBossQuestions: Array.isArray(state.profile.customBossQuestions)
         ? state.profile.customBossQuestions
+        : [],
+      questionHistory: Array.isArray(state.profile.questionHistory)
+        ? state.profile.questionHistory
+        : [],
+      geminiSessions: Array.isArray(state.profile.geminiSessions)
+        ? state.profile.geminiSessions
+        : [],
+      processedGeminiSessionIds: Array.isArray(state.profile.processedGeminiSessionIds)
+        ? state.profile.processedGeminiSessionIds
         : [],
     },
   };
 }
 
 export function mergeRemoteState(remote: LearningState, local: LearningState): LearningState {
+  const remoteProcessed = Array.isArray(remote.profile?.processedGeminiSessionIds)
+    ? remote.profile.processedGeminiSessionIds
+    : [];
+  const localProcessed = Array.isArray(local.profile?.processedGeminiSessionIds)
+    ? local.profile.processedGeminiSessionIds
+    : [];
+  const mergedProcessed = Array.from(new Set([...remoteProcessed, ...localProcessed])).slice(-250);
+  const fallbackCoins = Math.round((remote.profile?.xp ?? local.profile?.xp ?? 0) / 2);
+
   return {
     ...remote,
     pendenzen: Array.isArray(remote.pendenzen) ? remote.pendenzen : buildStarterPendenzen(),
     updatedAt: remote.updatedAt ?? new Date().toISOString(),
     profile: {
       ...remote.profile,
+      coins:
+        typeof remote.profile?.coins === 'number'
+          ? remote.profile.coins
+          : typeof local.profile?.coins === 'number'
+          ? local.profile.coins
+          : fallbackCoins,
       geminiLinks: mergeGeminiLinks(remote.profile?.geminiLinks, local.profile?.geminiLinks),
       customBossQuestions: Array.isArray(remote.profile?.customBossQuestions)
         ? remote.profile.customBossQuestions
         : local.profile?.customBossQuestions ?? [],
+      questionHistory: Array.isArray(remote.profile?.questionHistory)
+        ? remote.profile.questionHistory
+        : local.profile?.questionHistory ?? [],
+      geminiSessions: Array.isArray(remote.profile?.geminiSessions)
+        ? remote.profile.geminiSessions
+        : local.profile?.geminiSessions ?? [],
+      processedGeminiSessionIds: mergedProcessed,
     },
   };
 }

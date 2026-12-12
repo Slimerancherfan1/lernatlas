@@ -6,15 +6,23 @@ import {
   createInitialLearningState,
   DEFAULT_GEMINI_LINKS,
 } from '../data/starterData';
-import { buildProgressSnapshotHtml } from '../services/geminiBridge';
+import {
+  buildProgressSnapshotHtml,
+  ImportedSessionSummary,
+  parseGeminiSyncLogs,
+} from '../services/geminiBridge';
 import {
   clearDriveSession,
   downloadSyncFile,
   DriveAuthError,
   DriveSyncConfig,
   DriveSyncStatus,
+  ensureInboxDoc,
+  exportGoogleDocAsText,
   extractClientIdFromUrl,
   fetchDriveUserEmail,
+  findExternalGeminiLogDocs,
+  findInboxDoc,
   findStatusDoc,
   findSyncFile,
   loadDriveConfig,
@@ -35,10 +43,12 @@ import {
   CurveballQuestion,
   CustomSubject,
   GeminiLinksConfig,
+  GeminiSessionRecord,
   LearningState,
   MindmapBranch,
   PendenzItem,
   PendenzStatus,
+  QuizQuestionRecord,
   TopicProgress,
   TopicRegion,
 } from '../types/learning';
@@ -59,8 +69,18 @@ function normalizeGeminiLinks(raw?: Partial<GeminiLinksConfig>): GeminiLinksConf
 export interface XpToast {
   id: string;
   amount: number;
+  coins?: number;
   label: string;
   leveledUp?: number;
+}
+
+export interface SessionImportResult {
+  importedSessions: number;
+  totalQuestions: number;
+  correctCount: number;
+  xpEarned: number;
+  coinsEarned: number;
+  logs: string[];
 }
 
 export interface DriveSyncController {
@@ -69,6 +89,9 @@ export interface DriveSyncController {
   syncStatusDoc: boolean;
   statusDocUrl?: string;
   lastStatusDocSyncedAt?: string;
+  inboxDocUrl?: string;
+  lastInboxCheckedAt?: string;
+  lastInboxImportCount?: number;
   userEmail?: string;
   lastSyncedAt?: string;
   hasPendingChanges: boolean;
@@ -79,6 +102,7 @@ export interface DriveSyncController {
   disconnect: () => void;
   syncNow: () => Promise<void>;
   syncStatusDocNow: () => Promise<void>;
+  checkGeminiInboxNow: () => Promise<number>;
   pullFromDrive: () => Promise<void>;
   pushToDrive: () => Promise<void>;
 }
@@ -122,11 +146,411 @@ interface LearningContextValue {
   deletePendenz: (id: string) => void;
   exportBackupJson: () => string;
   importBackupJson: (jsonStr: string) => boolean;
+  importGeminiSessions: (
+    sessions: ImportedSessionSummary[],
+    sourceLabel?: string
+  ) => SessionImportResult;
+  markQuestionMastered: (questionId: string) => void;
   resetAllData: () => void;
   driveSync: DriveSyncController;
 }
 
 const LearningContext = createContext<LearningContextValue | null>(null);
+
+function ensureTopicProgressInState(prev: LearningState, topicId: string): TopicProgress {
+  return (
+    prev.topicProgress[topicId] ?? {
+      topicId,
+      status: 'unexplored',
+      mastery: 0,
+      easeFactor: 2.5,
+      intervalDays: 1,
+      repetitions: 0,
+      nextReviewAt: null,
+      lastReviewedAt: null,
+      exploredBranchIds: [],
+      starredBranchIds: [],
+      completedLernziele: [],
+      personalBranches: [],
+      personalNotes: '',
+      masteredPrimitives: [],
+    }
+  );
+}
+
+function applyGeminiSessionsToState(
+  baseState: LearningState,
+  wrappedSessions: Array<{ session: ImportedSessionSummary; sourceDocName?: string }>,
+  allTopics: TopicRegion[]
+): {
+  nextState: LearningState;
+  importedSessions: number;
+  totalQuestions: number;
+  correctCount: number;
+  xpEarned: number;
+  coinsEarned: number;
+  leveledUp?: number;
+  logs: string[];
+} {
+  const existingProcessed = new Set(baseState.profile.processedGeminiSessionIds ?? []);
+  const pending = wrappedSessions.filter(({ session }) => {
+    if (existingProcessed.has(session.sessionId)) return false;
+    existingProcessed.add(session.sessionId);
+    return true;
+  });
+
+  if (pending.length === 0) {
+    return {
+      nextState: baseState,
+      importedSessions: 0,
+      totalQuestions: 0,
+      correctCount: 0,
+      xpEarned: 0,
+      coinsEarned: 0,
+      logs: [],
+    };
+  }
+
+  let working = baseState;
+  const nowIso = new Date().toISOString();
+  const todayStr = nowIso.slice(0, 10);
+  const oldLevel = getLevelInfo(working.profile.xp).level;
+  const logs: string[] = [];
+
+  let totalQuestions = 0;
+  let totalCorrect = 0;
+  let totalXpEarned = 0;
+  let totalCoinsEarned = 0;
+
+  let nextTopicProgress = { ...working.topicProgress };
+  let nextBibleVerses = [...working.bibleVerses];
+  let nextPendenzen = [...(working.pendenzen ?? [])];
+  let nextQuestionHistory = [...(working.profile.questionHistory ?? [])];
+  let nextGeminiSessions = [...(working.profile.geminiSessions ?? [])];
+  let nextProcessedIds = [...(working.profile.processedGeminiSessionIds ?? [])];
+  let nextActivityLog = [...working.profile.activityLog];
+  let nextQuests = [...working.profile.dailyQuests];
+
+  for (const { session, sourceDocName } of pending) {
+    const stamp = Date.now();
+    const sessionTimestamp = session.date ? `${session.date}T12:00:00.000Z` : nowIso;
+    let sessionXp = 0;
+    let sessionCoins = 0;
+    let qCorrect = 0;
+    let qPartial = 0;
+    let qMissed = 0;
+    const touchedTopicIds = new Set<string>();
+    const reviewedTopicIds = new Set<string>();
+    const reviewedVerseIds = new Set<string>();
+
+    const newQRecords: QuizQuestionRecord[] = [];
+    session.questions.forEach((q, idx) => {
+      totalQuestions += 1;
+      if (q.result === 'correct') {
+        qCorrect += 1;
+        totalCorrect += 1;
+        sessionXp += 15;
+        sessionCoins += 10;
+      } else if (q.result === 'partial') {
+        qPartial += 1;
+        sessionXp += 10;
+        sessionCoins += 5;
+      } else {
+        qMissed += 1;
+        sessionXp += 5;
+        sessionCoins += 2;
+      }
+      if (q.itemType === 'topic' && allTopics.some((t) => t.id === q.itemId)) {
+        touchedTopicIds.add(q.itemId);
+      }
+      newQRecords.push({
+        id: `q-${stamp}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        sessionId: session.sessionId,
+        timestamp: sessionTimestamp,
+        itemType: q.itemType,
+        itemId: q.itemId,
+        question: q.question,
+        userAnswerSummary: q.userAnswerSummary,
+        result: q.result,
+        idealAnswer: q.idealAnswer,
+        tip: q.tip,
+        source: 'gemini',
+      });
+    });
+
+    if (session.questions.length >= 3) {
+      sessionXp += 20;
+      sessionCoins += 15;
+    }
+
+    if (newQRecords.length > 0) {
+      nextQuestionHistory = [...newQRecords.reverse(), ...nextQuestionHistory].slice(0, 200);
+      logs.push(
+        `Session (${qCorrect}/${session.questions.length} gewusst): ${session.sessionSummary ?? session.sessionId}`
+      );
+    }
+
+    // Explicit reviews
+    for (const r of session.reviews) {
+      if (r.itemType === 'topic' && allTopics.some((t) => t.id === r.itemId)) {
+        const prevProg = ensureTopicProgressInState({ ...working, topicProgress: nextTopicProgress }, r.itemId);
+        nextTopicProgress[r.itemId] = { ...prevProg, ...calculateNextReview(prevProg, r.quality) };
+        reviewedTopicIds.add(r.itemId);
+        touchedTopicIds.add(r.itemId);
+        if (session.questions.length === 0) {
+          const rXp = r.quality >= 4 ? 35 : r.quality === 3 ? 25 : 15;
+          sessionXp += rXp;
+          sessionCoins += Math.round(rXp * 0.5);
+        }
+        logs.push(`Thema ${r.itemId} (${r.quality}/5): ${r.summary}`);
+      } else if (r.itemType === 'bible') {
+        const idx = nextBibleVerses.findIndex((v) => v.id === r.itemId);
+        if (idx !== -1) {
+          nextBibleVerses[idx] = {
+            ...nextBibleVerses[idx],
+            ...calculateVerseReview(nextBibleVerses[idx], r.quality),
+          };
+          reviewedVerseIds.add(r.itemId);
+          if (session.questions.length === 0) {
+            const rXp = r.quality >= 4 ? 30 : 20;
+            sessionXp += rXp;
+            sessionCoins += Math.round(rXp * 0.5);
+          }
+          logs.push(`Bibelvers ${nextBibleVerses[idx].reference} (${r.quality}/5)`);
+        }
+      } else if (r.itemType === 'book') {
+        if (session.questions.length === 0) {
+          sessionXp += 25;
+          sessionCoins += 12;
+        }
+        logs.push(`Buch-Review: ${r.summary}`);
+      }
+    }
+
+    // Auto-derive SM-2 review for topics/verses in questions[] not explicitly in reviews[]
+    const topicQuestionScores = new Map<string, number[]>();
+    const verseQuestionScores = new Map<string, number[]>();
+    for (const q of session.questions) {
+      const score = q.result === 'correct' ? 5 : q.result === 'partial' ? 3 : 2;
+      if (q.itemType === 'topic' && allTopics.some((t) => t.id === q.itemId) && !reviewedTopicIds.has(q.itemId)) {
+        const arr = topicQuestionScores.get(q.itemId) ?? [];
+        arr.push(score);
+        topicQuestionScores.set(q.itemId, arr);
+      } else if (q.itemType === 'bible' && !reviewedVerseIds.has(q.itemId)) {
+        const arr = verseQuestionScores.get(q.itemId) ?? [];
+        arr.push(score);
+        verseQuestionScores.set(q.itemId, arr);
+      }
+    }
+
+    for (const [tid, scores] of topicQuestionScores.entries()) {
+      const avg = Math.max(1, Math.min(5, Math.round(scores.reduce((a, b) => a + b, 0) / scores.length))) as
+        | 1
+        | 2
+        | 3
+        | 4
+        | 5;
+      const prevProg = ensureTopicProgressInState({ ...working, topicProgress: nextTopicProgress }, tid);
+      nextTopicProgress[tid] = { ...prevProg, ...calculateNextReview(prevProg, avg) };
+      touchedTopicIds.add(tid);
+    }
+
+    for (const [vid, scores] of verseQuestionScores.entries()) {
+      const idx = nextBibleVerses.findIndex((v) => v.id === vid);
+      if (idx !== -1) {
+        const avg = Math.max(1, Math.min(5, Math.round(scores.reduce((a, b) => a + b, 0) / scores.length))) as
+          | 1
+          | 2
+          | 3
+          | 4
+          | 5;
+        nextBibleVerses[idx] = {
+          ...nextBibleVerses[idx],
+          ...calculateVerseReview(nextBibleVerses[idx], avg),
+        };
+      }
+    }
+
+    // Completed Lernziele
+    for (const lz of session.completedLernziele) {
+      const topic = allTopics.find((t) => t.id === lz.topicId);
+      if (!topic || lz.index < 0 || lz.index >= topic.lernziele.length) continue;
+      const prevProg = ensureTopicProgressInState({ ...working, topicProgress: nextTopicProgress }, lz.topicId);
+      if (!prevProg.completedLernziele.includes(lz.index)) {
+        nextTopicProgress[lz.topicId] = {
+          ...prevProg,
+          status: prevProg.status === 'unexplored' ? 'exploring' : prevProg.status,
+          completedLernziele: [...prevProg.completedLernziele, lz.index],
+          mastery: Math.min(100, prevProg.mastery + 4),
+        };
+        touchedTopicIds.add(lz.topicId);
+        logs.push(`Lernziel abgehakt: ${topic.title} [${lz.index}]`);
+      }
+    }
+
+    // Personal notes
+    for (const noteItem of session.notes) {
+      if (!allTopics.some((t) => t.id === noteItem.topicId)) continue;
+      const prevProg = ensureTopicProgressInState({ ...working, topicProgress: nextTopicProgress }, noteItem.topicId);
+      const stampedNote = `[Gemini ${session.date ?? todayStr}] ${noteItem.note}`;
+      if (!prevProg.personalNotes.includes(noteItem.note)) {
+        nextTopicProgress[noteItem.topicId] = {
+          ...prevProg,
+          personalNotes: prevProg.personalNotes.trim()
+            ? `${prevProg.personalNotes.trim()}\n${stampedNote}`
+            : stampedNote,
+        };
+        touchedTopicIds.add(noteItem.topicId);
+      }
+    }
+
+    // New Pendenzen
+    for (const np of session.newPendenzen) {
+      const duplicate = nextPendenzen.some(
+        (p) => p.title.toLowerCase() === np.title.toLowerCase() && p.dueDate === np.dueDate
+      );
+      if (!duplicate) {
+        nextPendenzen = [
+          {
+            id: `pend-gem-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
+            title: np.title,
+            category: np.category,
+            kindLabel: np.kindLabel,
+            dueDate: np.dueDate,
+            dueTime: np.dueTime,
+            estimatedMinutes: np.estimatedMinutes,
+            subjectId: 'ph-nms',
+            notes: np.notes,
+            status: 'todo',
+            createdAt: nowIso,
+            completedAt: null,
+          },
+          ...nextPendenzen,
+        ];
+        logs.push(`Neue Pendenz: ${np.title}`);
+      }
+    }
+
+    // Completed Pendenzen
+    for (const needleRaw of session.completedPendenzen) {
+      const needle = needleRaw.toLowerCase();
+      const idx = nextPendenzen.findIndex(
+        (p) =>
+          p.status !== 'done' &&
+          (p.id.toLowerCase() === needle ||
+            p.title.toLowerCase().includes(needle) ||
+            needle.includes(p.title.toLowerCase()))
+      );
+      if (idx !== -1) {
+        nextPendenzen[idx] = {
+          ...nextPendenzen[idx],
+          status: 'done',
+          completedAt: nowIso,
+        };
+        sessionXp += 20;
+        sessionCoins += 10;
+        logs.push(`Pendenz erledigt: ${nextPendenzen[idx].title}`);
+      }
+    }
+
+    if (sessionXp === 0) {
+      sessionXp = 20;
+      sessionCoins = 10;
+    }
+
+    // Progress daily quests if relevant
+    const hasTopicActivity = touchedTopicIds.size > 0;
+    const hasBibleActivity =
+      reviewedVerseIds.size > 0 || session.questions.some((q) => q.itemType === 'bible');
+
+    nextQuests = nextQuests.map((q) => {
+      if (q.completed) return q;
+      const shouldTick =
+        (q.id === 'quest-teddy-or-cb' && hasTopicActivity) ||
+        (q.id === 'quest-bible' && hasBibleActivity);
+      if (!shouldTick) return q;
+      const nextProg = Math.min(q.target, q.progress + 1);
+      const nowDone = nextProg >= q.target;
+      if (nowDone) {
+        sessionXp += q.xpReward;
+        sessionCoins += Math.round(q.xpReward * 0.5);
+      }
+      return { ...q, progress: nextProg, completed: nowDone };
+    });
+
+    totalXpEarned += sessionXp;
+    totalCoinsEarned += sessionCoins;
+
+    const summaryLabel =
+      session.sessionSummary ||
+      (session.questions.length > 0
+        ? `Gemini-Abfrage (${qCorrect}/${session.questions.length} gewusst)`
+        : 'Gemini-Coach Session');
+
+    const sessionRecord: GeminiSessionRecord = {
+      sessionId: session.sessionId,
+      timestamp: sessionTimestamp,
+      sourceDocName,
+      summary: summaryLabel,
+      totalQuestions: session.questions.length,
+      correctCount: qCorrect,
+      partialCount: qPartial,
+      missedCount: qMissed,
+      xpEarned: sessionXp,
+      coinsEarned: sessionCoins,
+      topicIds: Array.from(touchedTopicIds),
+    };
+
+    nextGeminiSessions = [sessionRecord, ...nextGeminiSessions].slice(0, 50);
+    nextProcessedIds = [...nextProcessedIds, session.sessionId].slice(-250);
+    nextActivityLog = [
+      {
+        id: `act-gem-${stamp}-${Math.random().toString(36).slice(2, 6)}`,
+        timestamp: nowIso,
+        type: 'voice' as const,
+        label: summaryLabel,
+        xpEarned: sessionXp,
+      },
+      ...nextActivityLog,
+    ].slice(0, 40);
+  }
+
+  const nextXp = working.profile.xp + totalXpEarned;
+  const nextCoins = (working.profile.coins ?? 0) + totalCoinsEarned;
+  const newLevelInfo = getLevelInfo(nextXp);
+  const leveledUp = newLevelInfo.level > oldLevel ? newLevelInfo.level : undefined;
+
+  const nextState: LearningState = {
+    ...working,
+    topicProgress: nextTopicProgress,
+    bibleVerses: nextBibleVerses,
+    pendenzen: nextPendenzen,
+    updatedAt: nowIso,
+    profile: {
+      ...working.profile,
+      xp: nextXp,
+      coins: nextCoins,
+      level: newLevelInfo.level,
+      lastActiveDate: todayStr,
+      dailyQuests: nextQuests,
+      activityLog: nextActivityLog,
+      questionHistory: nextQuestionHistory,
+      geminiSessions: nextGeminiSessions,
+      processedGeminiSessionIds: nextProcessedIds,
+    },
+  };
+
+  return {
+    nextState,
+    importedSessions: pending.length,
+    totalQuestions,
+    correctCount: totalCorrect,
+    xpEarned: totalXpEarned,
+    coinsEarned: totalCoinsEarned,
+    leveledUp,
+    logs,
+  };
+}
 
 function loadStoredState(): LearningState {
   try {
@@ -165,6 +589,18 @@ function loadStoredState(): LearningState {
     parsed.profile.geminiLinks = normalizeGeminiLinks(parsed.profile?.geminiLinks);
     if (!Array.isArray(parsed.profile.customBossQuestions)) {
       parsed.profile.customBossQuestions = [];
+    }
+    if (typeof parsed.profile.coins !== 'number') {
+      parsed.profile.coins = Math.round((parsed.profile.xp ?? 0) / 2);
+    }
+    if (!Array.isArray(parsed.profile.questionHistory)) {
+      parsed.profile.questionHistory = [];
+    }
+    if (!Array.isArray(parsed.profile.geminiSessions)) {
+      parsed.profile.geminiSessions = [];
+    }
+    if (!Array.isArray(parsed.profile.processedGeminiSessionIds)) {
+      parsed.profile.processedGeminiSessionIds = [];
     }
 
     return parsed;
@@ -284,6 +720,17 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setDriveError(err instanceof Error ? err.message : 'Google Drive Sync fehlgeschlagen.');
   }, []);
 
+  const pushToast = useCallback(
+    (amount: number, label: string, leveledUp?: number, coins?: number) => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, amount, coins, label, leveledUp }]);
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, 3800);
+    },
+    []
+  );
+
   const refreshStatusDocIfEnabled = useCallback(
     async (token: string, snapshotState: LearningState) => {
       const cfg = configRef.current;
@@ -307,10 +754,114 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [updateDriveConfig]
   );
 
-  const pushStateWithToken = useCallback(
-    async (token: string, explicitFileId?: string) => {
+  const ensureInboxDocIfEnabled = useCallback(
+    async (token: string): Promise<{ id: string; webViewLink: string } | null> => {
       const cfg = configRef.current;
-      const payload = prepareStateForDrive(stateRef.current);
+      try {
+        if (cfg.syncStatusDoc) {
+          const doc = await ensureInboxDoc(token, cfg.inboxDocId);
+          updateDriveConfig({
+            inboxDocId: doc.id,
+            inboxDocUrl: doc.webViewLink,
+          });
+          return doc;
+        }
+        if (cfg.inboxDocId) {
+          return {
+            id: cfg.inboxDocId,
+            webViewLink:
+              cfg.inboxDocUrl || `https://docs.google.com/document/d/${cfg.inboxDocId}/edit`,
+          };
+        }
+        const existing = await findInboxDoc(token).catch(() => null);
+        if (existing) {
+          updateDriveConfig({
+            inboxDocId: existing.id,
+            inboxDocUrl: existing.webViewLink,
+          });
+          return { id: existing.id, webViewLink: existing.webViewLink };
+        }
+        return null;
+      } catch {
+        return null;
+      }
+    },
+    [updateDriveConfig]
+  );
+
+  const syncGeminiInboxWithToken = useCallback(
+    async (
+      token: string,
+      workingState: LearningState
+    ): Promise<{ updatedState: LearningState; importedCount: number }> => {
+      const inboxDoc = await ensureInboxDocIfEnabled(token);
+      const externalDocs = await findExternalGeminiLogDocs(token).catch(() => []);
+
+      const docsToCheck: Array<{ id: string; name: string }> = [];
+      const seenIds = new Set<string>();
+      if (inboxDoc) {
+        seenIds.add(inboxDoc.id);
+        docsToCheck.push({ id: inboxDoc.id, name: 'LernAtlas – Gemini Inbox' });
+      }
+      for (const ext of externalDocs) {
+        if (!seenIds.has(ext.id)) {
+          seenIds.add(ext.id);
+          docsToCheck.push({ id: ext.id, name: ext.name });
+        }
+      }
+
+      const processedSet = new Set(workingState.profile.processedGeminiSessionIds ?? []);
+      const wrappedToImport: Array<{ session: ImportedSessionSummary; sourceDocName: string }> = [];
+
+      for (const doc of docsToCheck) {
+        const text = await exportGoogleDocAsText(token, doc.id).catch(() => '');
+        if (!text.trim()) continue;
+        const parsedSessions = parseGeminiSyncLogs(text);
+        for (const sess of parsedSessions) {
+          if (!processedSet.has(sess.sessionId)) {
+            processedSet.add(sess.sessionId);
+            wrappedToImport.push({ session: sess, sourceDocName: doc.name });
+          }
+        }
+      }
+
+      if (wrappedToImport.length === 0) {
+        updateDriveConfig({
+          lastInboxCheckedAt: new Date().toISOString(),
+          lastInboxImportCount: 0,
+        });
+        return { updatedState: workingState, importedCount: 0 };
+      }
+
+      const result = applyGeminiSessionsToState(
+        workingState,
+        wrappedToImport,
+        allTopicsRef.current
+      );
+
+      updateDriveConfig({
+        lastInboxCheckedAt: new Date().toISOString(),
+        lastInboxImportCount: result.importedSessions,
+      });
+
+      if (result.importedSessions > 0) {
+        soundFx.playCorrect(result.nextState.profile.soundEnabled);
+        const toastLabel =
+          result.totalQuestions > 0
+            ? `Gemini-Sync: ${result.correctCount}/${result.totalQuestions} Fragen gewusst`
+            : `Gemini-Sync: ${result.importedSessions} Session${result.importedSessions === 1 ? '' : 's'} geladen`;
+        pushToast(result.xpEarned, toastLabel, result.leveledUp, result.coinsEarned);
+      }
+
+      return { updatedState: result.nextState, importedCount: result.importedSessions };
+    },
+    [ensureInboxDocIfEnabled, pushToast, updateDriveConfig]
+  );
+
+  const pushExplicitStateWithToken = useCallback(
+    async (token: string, targetState: LearningState, explicitFileId?: string) => {
+      const cfg = configRef.current;
+      const payload = prepareStateForDrive(targetState);
       const uploaded = await uploadSyncFile(token, payload, explicitFileId ?? cfg.fileId);
       const syncedAt = new Date().toISOString();
       updateDriveConfig({
@@ -318,12 +869,20 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lastSyncedAt: syncedAt,
         autoConnect: true,
       });
-      await refreshStatusDocIfEnabled(token, stateRef.current);
+      await refreshStatusDocIfEnabled(token, payload);
+      await ensureInboxDocIfEnabled(token);
       setHasPendingChanges(false);
       setDriveStatus('synced');
       setDriveError(null);
     },
-    [refreshStatusDocIfEnabled, updateDriveConfig]
+    [ensureInboxDocIfEnabled, refreshStatusDocIfEnabled, updateDriveConfig]
+  );
+
+  const pushStateWithToken = useCallback(
+    async (token: string, explicitFileId?: string) => {
+      await pushExplicitStateWithToken(token, stateRef.current, explicitFileId);
+    },
+    [pushExplicitStateWithToken]
   );
 
   const runSmartSync = useCallback(
@@ -361,7 +920,20 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         if (!remoteState) {
-          await pushStateWithToken(token, undefined);
+          const { updatedState, importedCount } = await syncGeminiInboxWithToken(
+            token,
+            stateRef.current
+          );
+          if (importedCount > 0) {
+            lastRemoteAppliedAtRef.current = updatedState.updatedAt;
+            setState(updatedState);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedState));
+            } catch {
+              // ignore quota errors
+            }
+          }
+          await pushExplicitStateWithToken(token, updatedState, undefined);
           return;
         }
 
@@ -370,52 +942,88 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
         if (remoteTs > localTs && !hasPendingRef.current) {
           const merged = mergeRemoteState(remoteState, stateRef.current);
-          lastRemoteAppliedAtRef.current = merged.updatedAt;
-          setState(merged);
-          setHasPendingChanges(false);
-          updateDriveConfig({
-            fileId,
-            lastSyncedAt: new Date().toISOString(),
-            autoConnect: true,
-          });
-          if (cfg.syncStatusDoc && !cfg.statusDocId) {
-            const existingDoc = await findStatusDoc(token).catch(() => null);
-            if (existingDoc) {
-              updateDriveConfig({
-                statusDocId: existingDoc.id,
-                statusDocUrl: existingDoc.webViewLink,
-              });
-            } else {
-              await refreshStatusDocIfEnabled(token, merged);
-            }
+          const { updatedState, importedCount } = await syncGeminiInboxWithToken(token, merged);
+          lastRemoteAppliedAtRef.current = updatedState.updatedAt;
+          setState(updatedState);
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedState));
+          } catch {
+            // ignore quota errors
           }
-          setDriveStatus('synced');
-          setDriveError(null);
-        } else if (remoteTs > localTs && hasPendingRef.current) {
-          // Local edits happened right before sync; prefer local to avoid losing recent work
-          await pushStateWithToken(token, fileId);
+
+          if (importedCount > 0) {
+            await pushExplicitStateWithToken(token, updatedState, fileId);
+          } else {
+            setHasPendingChanges(false);
+            updateDriveConfig({
+              fileId,
+              lastSyncedAt: new Date().toISOString(),
+              autoConnect: true,
+            });
+            if (cfg.syncStatusDoc && !cfg.statusDocId) {
+              const existingDoc = await findStatusDoc(token).catch(() => null);
+              if (existingDoc) {
+                updateDriveConfig({
+                  statusDocId: existingDoc.id,
+                  statusDocUrl: existingDoc.webViewLink,
+                });
+              } else {
+                await refreshStatusDocIfEnabled(token, updatedState);
+              }
+            }
+            setDriveStatus('synced');
+            setDriveError(null);
+          }
         } else if (localTs > remoteTs || hasPendingRef.current) {
-          await pushStateWithToken(token, fileId);
-        } else {
-          setHasPendingChanges(false);
-          updateDriveConfig({
-            fileId,
-            lastSyncedAt: new Date().toISOString(),
-            autoConnect: true,
-          });
-          if (cfg.syncStatusDoc && !cfg.statusDocId) {
-            const existingDoc = await findStatusDoc(token).catch(() => null);
-            if (existingDoc) {
-              updateDriveConfig({
-                statusDocId: existingDoc.id,
-                statusDocUrl: existingDoc.webViewLink,
-              });
-            } else {
-              await refreshStatusDocIfEnabled(token, stateRef.current);
+          const { updatedState, importedCount } = await syncGeminiInboxWithToken(
+            token,
+            stateRef.current
+          );
+          if (importedCount > 0) {
+            lastRemoteAppliedAtRef.current = updatedState.updatedAt;
+            setState(updatedState);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedState));
+            } catch {
+              // ignore quota errors
             }
           }
-          setDriveStatus('synced');
-          setDriveError(null);
+          await pushExplicitStateWithToken(token, updatedState, fileId);
+        } else {
+          const { updatedState, importedCount } = await syncGeminiInboxWithToken(
+            token,
+            stateRef.current
+          );
+          if (importedCount > 0) {
+            lastRemoteAppliedAtRef.current = updatedState.updatedAt;
+            setState(updatedState);
+            try {
+              localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedState));
+            } catch {
+              // ignore quota errors
+            }
+            await pushExplicitStateWithToken(token, updatedState, fileId);
+          } else {
+            setHasPendingChanges(false);
+            updateDriveConfig({
+              fileId,
+              lastSyncedAt: new Date().toISOString(),
+              autoConnect: true,
+            });
+            if (cfg.syncStatusDoc && !cfg.statusDocId) {
+              const existingDoc = await findStatusDoc(token).catch(() => null);
+              if (existingDoc) {
+                updateDriveConfig({
+                  statusDocId: existingDoc.id,
+                  statusDocUrl: existingDoc.webViewLink,
+                });
+              } else {
+                await refreshStatusDocIfEnabled(token, updatedState);
+              }
+            }
+            setDriveStatus('synced');
+            setDriveError(null);
+          }
         }
       } catch (err) {
         handleSyncError(err);
@@ -423,7 +1031,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         syncInFlightRef.current = false;
       }
     },
-    [handleSyncError, pushStateWithToken, refreshStatusDocIfEnabled, updateDriveConfig]
+    [
+      handleSyncError,
+      pushExplicitStateWithToken,
+      refreshStatusDocIfEnabled,
+      syncGeminiInboxWithToken,
+      updateDriveConfig,
+    ]
   );
 
   const ensureDriveToken = useCallback(
@@ -510,6 +1124,39 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [ensureDriveToken, handleSyncError, updateDriveConfig]);
 
+  const checkGeminiInboxNow = useCallback(async (): Promise<number> => {
+    if (!configRef.current.clientId) return 0;
+    if (syncInFlightRef.current) return 0;
+    syncInFlightRef.current = true;
+    setDriveStatus('syncing');
+    setDriveError(null);
+    try {
+      const token = await ensureDriveToken('');
+      const { updatedState, importedCount } = await syncGeminiInboxWithToken(
+        token,
+        stateRef.current
+      );
+      if (importedCount > 0) {
+        lastRemoteAppliedAtRef.current = updatedState.updatedAt;
+        setState(updatedState);
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(updatedState));
+        } catch {
+          // ignore quota errors
+        }
+        await pushExplicitStateWithToken(token, updatedState, configRef.current.fileId);
+      } else {
+        setDriveStatus('synced');
+      }
+      return importedCount;
+    } catch (err) {
+      handleSyncError(err);
+      return 0;
+    } finally {
+      syncInFlightRef.current = false;
+    }
+  }, [ensureDriveToken, handleSyncError, pushExplicitStateWithToken, syncGeminiInboxWithToken]);
+
   const pullFromDrive = useCallback(async () => {
     if (!configRef.current.clientId) return;
     setDriveStatus('syncing');
@@ -562,6 +1209,10 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         statusDocId: undefined,
         statusDocUrl: undefined,
         lastStatusDocSyncedAt: undefined,
+        inboxDocId: undefined,
+        inboxDocUrl: undefined,
+        lastInboxCheckedAt: undefined,
+        lastInboxImportCount: undefined,
         userEmail: undefined,
         lastSyncedAt: undefined,
         autoConnect: false,
@@ -647,14 +1298,6 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [state.profile.customTopics]
   );
 
-  const pushToast = (amount: number, label: string, leveledUp?: number) => {
-    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, amount, label, leveledUp }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3600);
-  };
-
   const dismissToast = (id: string) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
@@ -664,8 +1307,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     amount: number,
     label: string,
     type: ActivityEntry['type'],
-    questId?: string
-  ): { next: LearningState; leveledUp?: number } => {
+    questId?: string,
+    explicitCoins?: number
+  ): { next: LearningState; leveledUp?: number; coinsEarned: number } => {
     const oldLevel = getLevelInfo(prev.profile.xp).level;
     let totalBonus = 0;
 
@@ -678,6 +1322,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
 
     const newXp = prev.profile.xp + amount + totalBonus;
+    const coinsEarned = explicitCoins ?? Math.max(2, Math.round((amount + totalBonus) * 0.5));
+    const newCoins = (prev.profile.coins ?? 0) + coinsEarned;
     const newLevelInfo = getLevelInfo(newXp);
     const leveledUp = newLevelInfo.level > oldLevel ? newLevelInfo.level : undefined;
 
@@ -691,11 +1337,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     return {
       leveledUp,
+      coinsEarned,
       next: {
         ...prev,
         profile: {
           ...prev.profile,
           xp: newXp,
+          coins: newCoins,
           level: newLevelInfo.level,
           lastActiveDate: new Date().toISOString().slice(0, 10),
           dailyQuests: updatedQuests,
@@ -707,33 +1355,15 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const awardXp = (amount: number, label: string, type: ActivityEntry['type'], questId?: string) => {
     mutateState((prev) => {
-      const { next, leveledUp } = applyXpAndQuest(prev, amount, label, type, questId);
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(prev, amount, label, type, questId);
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(amount, label, leveledUp);
+      pushToast(amount, label, leveledUp, coinsEarned);
       return next;
     });
   };
 
-  const ensureProgress = (prev: LearningState, topicId: string): TopicProgress => {
-    return (
-      prev.topicProgress[topicId] ?? {
-        topicId,
-        status: 'unexplored',
-        mastery: 0,
-        easeFactor: 2.5,
-        intervalDays: 1,
-        repetitions: 0,
-        nextReviewAt: null,
-        lastReviewedAt: null,
-        exploredBranchIds: [],
-        starredBranchIds: [],
-        completedLernziele: [],
-        personalBranches: [],
-        personalNotes: '',
-        masteredPrimitives: [],
-      }
-    );
-  };
+  const ensureProgress = (prev: LearningState, topicId: string): TopicProgress =>
+    ensureTopicProgressInState(prev, topicId);
 
   const discoverTopic = (topicId: string) => {
     mutateState((prev) => {
@@ -747,7 +1377,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         nextReviewAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       };
       const topic = [...LINGUISTIK_TOPICS, ...(prev.profile.customTopics ?? [])].find((t) => t.id === topicId);
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updated },
@@ -758,7 +1388,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'quest-discover'
       );
       soundFx.playDiscovery(prev.profile.soundEnabled);
-      pushToast(35, `Nebel gelichtet: ${topic?.regionName ?? topicId}`, leveledUp);
+      pushToast(35, `Nebel gelichtet: ${topic?.regionName ?? topicId}`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -776,7 +1406,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         mastery: nextMastery,
         exploredBranchIds: nextExplored,
       };
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updated },
@@ -787,7 +1417,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'quest-discover'
       );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(15, 'Mindmap-Ast erschlossen', leveledUp);
+      pushToast(15, 'Mindmap-Ast erschlossen', leveledUp, coinsEarned);
       return next;
     });
   };
@@ -863,7 +1493,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         personalBranches: [...existing.personalBranches, newBranch],
         exploredBranchIds: [...existing.exploredBranchIds, newBranch.id],
       };
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updated },
@@ -873,7 +1503,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'mindmap'
       );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(20, 'Eigener Mindmap-Ast ergänzt', leveledUp);
+      pushToast(20, 'Eigener Mindmap-Ast ergänzt', leveledUp, coinsEarned);
       return next;
     });
   };
@@ -903,7 +1533,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const updated: TopicProgress = { ...existing, ...sm2 };
       const xpGain = quality >= 4 ? 45 : quality === 3 ? 30 : 15;
       const questId = type === 'teddy' || type === 'curveball' ? 'quest-teddy-or-cb' : undefined;
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updated },
@@ -915,7 +1545,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       if (quality >= 3) soundFx.playCorrect(prev.profile.soundEnabled);
       else soundFx.playWrong(prev.profile.soundEnabled);
-      pushToast(xpGain, label, leveledUp);
+      pushToast(xpGain, label, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -927,7 +1557,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         id: `cb-user-${Date.now()}`,
         createdAt: new Date().toISOString(),
       };
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           profile: {
@@ -940,7 +1570,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'curveball'
       );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(25, 'Curveball gespeichert!', leveledUp);
+      pushToast(25, 'Curveball gespeichert!', leveledUp, coinsEarned);
       return next;
     });
   };
@@ -954,7 +1584,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         id: `cb-gem-${stamp}-${idx}`,
         createdAt: new Date().toISOString(),
       }));
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           profile: {
@@ -967,7 +1597,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'curveball'
       );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(25, `${created.length} Curveball${created.length === 1 ? '' : 's'} importiert!`, leveledUp);
+      pushToast(25, `${created.length} Curveball${created.length === 1 ? '' : 's'} importiert!`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -979,7 +1609,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const seen = new Set(existing.map((q) => q.prompt.trim().toLowerCase()));
       const unique = questions.filter((q) => !seen.has(q.prompt.trim().toLowerCase()));
       if (unique.length === 0) return prev;
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           profile: {
@@ -992,7 +1622,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'boss'
       );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(20, `${unique.length} neue Boss-Fragen gespeichert!`, leveledUp);
+      pushToast(20, `${unique.length} neue Boss-Fragen gespeichert!`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -1015,7 +1645,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         total,
       };
       const xpGain = Math.max(25, Math.round(score * 25 + (ratio >= 0.7 ? 50 : 0)));
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: nextProgressMap,
@@ -1029,7 +1659,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'boss'
       );
       if (ratio >= 0.6) soundFx.playBossVictory(prev.profile.soundEnabled);
-      pushToast(xpGain, `Boss-Fight abgeschlossen (${score}/${total})`, leveledUp);
+      pushToast(xpGain, `Boss-Fight abgeschlossen (${score}/${total})`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -1041,7 +1671,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const updatedFields = calculateVerseReview(verse, quality);
       const nextVerses = prev.bibleVerses.map((v) => (v.id === verseId ? { ...v, ...updatedFields } : v));
       const xpGain = quality >= 4 ? 35 : quality === 3 ? 25 : 15;
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         { ...prev, bibleVerses: nextVerses },
         xpGain,
         `Bibelvers geübt: ${verse.reference}`,
@@ -1049,7 +1679,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'quest-bible'
       );
       if (quality >= 3) soundFx.playCorrect(prev.profile.soundEnabled);
-      pushToast(xpGain, `Bibelvers gefestigt: ${verse.reference}`, leveledUp);
+      pushToast(xpGain, `Bibelvers gefestigt: ${verse.reference}`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -1096,14 +1726,14 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       addedAt: new Date().toISOString(),
     };
     mutateState((prev) => {
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         { ...prev, books: [entry, ...prev.books] },
         30,
         `Buch erfasst: ${book.title}`,
         'book'
       );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(30, `Buch hinzugefügt: ${book.title}`, leveledUp);
+      pushToast(30, `Buch hinzugefügt: ${book.title}`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -1210,7 +1840,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
 
     mutateState((prev) => {
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           profile: {
@@ -1224,7 +1854,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'discover'
       );
       soundFx.playDiscovery(prev.profile.soundEnabled);
-      pushToast(40, `Neues Fach bereit: ${subject.name}`, leveledUp);
+      pushToast(40, `Neues Fach bereit: ${subject.name}`, leveledUp, coinsEarned);
       return next;
     });
     return subjectId;
@@ -1242,7 +1872,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       completedAt: item.status === 'done' ? new Date().toISOString() : null,
     };
     mutateState((prev) => {
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         {
           ...prev,
           pendenzen: [newItem, ...(prev.pendenzen ?? [])],
@@ -1252,7 +1882,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         'pendenz'
       );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(10, `Erfasst: ${newItem.title}`, leveledUp);
+      pushToast(10, `Erfasst: ${newItem.title}`, leveledUp, coinsEarned);
       return next;
     });
     return id;
@@ -1285,7 +1915,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
 
       const xpGain = current.category === 'exam' ? 50 : 30;
-      const { next, leveledUp } = applyXpAndQuest(
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
         { ...prev, pendenzen: updatedList },
         xpGain,
         `Abgehakt: ${current.title}`,
@@ -1296,7 +1926,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } else {
         soundFx.playCorrect(prev.profile.soundEnabled);
       }
-      pushToast(xpGain, `Erledigt: ${current.title}`, leveledUp);
+      pushToast(xpGain, `Erledigt: ${current.title}`, leveledUp, coinsEarned);
       return next;
     });
   };
@@ -1356,11 +1986,91 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!Array.isArray(parsed.profile.customBossQuestions)) {
         parsed.profile.customBossQuestions = [];
       }
+      if (typeof parsed.profile.coins !== 'number') {
+        parsed.profile.coins = Math.round((parsed.profile.xp ?? 0) / 2);
+      }
+      if (!Array.isArray(parsed.profile.questionHistory)) {
+        parsed.profile.questionHistory = [];
+      }
+      if (!Array.isArray(parsed.profile.geminiSessions)) {
+        parsed.profile.geminiSessions = [];
+      }
+      if (!Array.isArray(parsed.profile.processedGeminiSessionIds)) {
+        parsed.profile.processedGeminiSessionIds = [];
+      }
       mutateState(parsed);
       return true;
     } catch {
       return false;
     }
+  };
+
+  const importGeminiSessions = (
+    sessions: ImportedSessionSummary[],
+    sourceLabel = 'Manueller JSON-Import'
+  ): SessionImportResult => {
+    if (sessions.length === 0) {
+      return {
+        importedSessions: 0,
+        totalQuestions: 0,
+        correctCount: 0,
+        xpEarned: 0,
+        coinsEarned: 0,
+        logs: [],
+      };
+    }
+
+    const result = applyGeminiSessionsToState(
+      stateRef.current,
+      sessions.map((session) => ({ session, sourceDocName: sourceLabel })),
+      allTopicsRef.current
+    );
+
+    if (result.importedSessions > 0) {
+      mutateState(result.nextState);
+      soundFx.playCorrect(result.nextState.profile.soundEnabled);
+      const toastLabel =
+        result.totalQuestions > 0
+          ? `Import: ${result.correctCount}/${result.totalQuestions} Fragen gewusst`
+          : `Import: ${result.importedSessions} Session${result.importedSessions === 1 ? '' : 's'} übernommen`;
+      pushToast(result.xpEarned, toastLabel, result.leveledUp, result.coinsEarned);
+    }
+
+    return {
+      importedSessions: result.importedSessions,
+      totalQuestions: result.totalQuestions,
+      correctCount: result.correctCount,
+      xpEarned: result.xpEarned,
+      coinsEarned: result.coinsEarned,
+      logs: result.logs,
+    };
+  };
+
+  const markQuestionMastered = (questionId: string) => {
+    mutateState((prev) => {
+      const target = (prev.profile.questionHistory ?? []).find((q) => q.id === questionId);
+      if (!target || target.result === 'correct') return prev;
+      const updatedHistory = (prev.profile.questionHistory ?? []).map((q) =>
+        q.id === questionId ? { ...q, result: 'correct' as const } : q
+      );
+      const { next, leveledUp, coinsEarned } = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            questionHistory: updatedHistory,
+          },
+        },
+        10,
+        'Offene Frage gemeistert',
+        'voice',
+        undefined,
+        5
+      );
+      soundFx.playCorrect(prev.profile.soundEnabled);
+      pushToast(10, 'Frage als verstanden abgehakt!', leveledUp, coinsEarned);
+      return next;
+    });
   };
 
   const resetAllData = () => {
@@ -1377,6 +2087,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       syncStatusDoc: driveConfig.syncStatusDoc,
       statusDocUrl: driveConfig.statusDocUrl,
       lastStatusDocSyncedAt: driveConfig.lastStatusDocSyncedAt,
+      inboxDocUrl: driveConfig.inboxDocUrl,
+      lastInboxCheckedAt: driveConfig.lastInboxCheckedAt,
+      lastInboxImportCount: driveConfig.lastInboxImportCount,
       userEmail: driveConfig.userEmail,
       lastSyncedAt: driveConfig.lastSyncedAt,
       hasPendingChanges,
@@ -1387,6 +2100,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       disconnect: disconnectDrive,
       syncNow: syncDriveNow,
       syncStatusDocNow,
+      checkGeminiInboxNow,
       pullFromDrive,
       pushToDrive,
     }),
@@ -1396,6 +2110,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       driveConfig.syncStatusDoc,
       driveConfig.statusDocUrl,
       driveConfig.lastStatusDocSyncedAt,
+      driveConfig.inboxDocUrl,
+      driveConfig.lastInboxCheckedAt,
+      driveConfig.lastInboxImportCount,
       driveConfig.userEmail,
       driveConfig.lastSyncedAt,
       hasPendingChanges,
@@ -1406,6 +2123,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       disconnectDrive,
       syncDriveNow,
       syncStatusDocNow,
+      checkGeminiInboxNow,
       pullFromDrive,
       pushToDrive,
     ]
@@ -1451,6 +2169,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deletePendenz,
         exportBackupJson,
         importBackupJson,
+        importGeminiSessions,
+        markQuestionMastered,
         resetAllData,
         driveSync,
       },

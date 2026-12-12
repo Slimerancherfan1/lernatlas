@@ -6,6 +6,8 @@ import {
   LearningState,
   MindmapBranch,
   PendenzCategory,
+  QuizQuestionOutcome,
+  QuizQuestionRecord,
   TopicRegion,
 } from '../types/learning';
 import {
@@ -17,6 +19,8 @@ import {
 import { formatRelativeDue, getDecayStatus } from '../utils/spacedRepetition';
 
 export type BridgeFocusMode = 'auto' | 'pendenzen' | 'linguistik' | 'bible' | 'books';
+
+export const GEMINI_LOG_SCHEMA = 'LERNATLAS_SYNC_LOG_V1';
 
 export interface ImportedSessionReview {
   itemType: 'topic' | 'bible' | 'book';
@@ -35,8 +39,34 @@ export interface ImportedSessionPendenz {
   notes?: string;
 }
 
+export interface ImportedQuestionItem {
+  itemType: 'topic' | 'bible' | 'book';
+  itemId: string;
+  question: string;
+  userAnswerSummary?: string;
+  result: QuizQuestionOutcome;
+  idealAnswer?: string;
+  tip?: string;
+}
+
+export interface ImportedLernzielCompletion {
+  topicId: string;
+  index: number;
+}
+
+export interface ImportedPersonalNote {
+  topicId: string;
+  note: string;
+}
+
 export interface ImportedSessionSummary {
+  sessionId: string;
+  date?: string;
+  sessionSummary?: string;
+  questions: ImportedQuestionItem[];
   reviews: ImportedSessionReview[];
+  completedLernziele: ImportedLernzielCompletion[];
+  notes: ImportedPersonalNote[];
   newPendenzen: ImportedSessionPendenz[];
   completedPendenzen: string[];
 }
@@ -118,6 +148,30 @@ function getSortedOpenPendenzen(state: LearningState) {
     .sort((a, b) => computePendenzPriority(b).score - computePendenzPriority(a).score);
 }
 
+function collectQuestionDigest(state: LearningState): {
+  openQuestions: QuizQuestionRecord[];
+  solvedQuestions: QuizQuestionRecord[];
+} {
+  const history = state.profile.questionHistory ?? [];
+  const latestByKey = new Map<string, QuizQuestionRecord>();
+  for (const item of history) {
+    const key = `${item.itemId}::${item.question.trim().toLowerCase()}`;
+    if (!latestByKey.has(key)) {
+      latestByKey.set(key, item);
+    }
+  }
+  const openQuestions: QuizQuestionRecord[] = [];
+  const solvedQuestions: QuizQuestionRecord[] = [];
+  for (const item of latestByKey.values()) {
+    if (item.result === 'correct') {
+      if (solvedQuestions.length < 12) solvedQuestions.push(item);
+    } else if (openQuestions.length < 15) {
+      openQuestions.push(item);
+    }
+  }
+  return { openQuestions, solvedQuestions };
+}
+
 export function buildProgressSnapshotMarkdown(
   state: LearningState,
   allTopics: TopicRegion[]
@@ -141,7 +195,9 @@ export function buildProgressSnapshotMarkdown(
   lines.push('');
 
   lines.push('## 1. Profil & Tages-Quests');
-  lines.push(`- **Level:** ${state.profile.level} (${state.profile.xp} XP) | **Streak:** ${state.profile.streakDays} Tage`);
+  lines.push(
+    `- **Level:** ${state.profile.level} (${state.profile.xp} XP) | **Münzen:** ${state.profile.coins ?? 0} | **Streak:** ${state.profile.streakDays} Tage`
+  );
   for (const q of state.profile.dailyQuests) {
     lines.push(`- [${q.completed ? 'x' : ' '}] ${q.title}: ${q.description} (${q.progress}/${q.target})`);
   }
@@ -206,7 +262,10 @@ export function buildProgressSnapshotMarkdown(
         const starredBranches = t.boneStructure
           .filter((b) => p.starredBranchIds.includes(b.id))
           .map((b) => b.title);
-        const openLernziele = t.lernziele.filter((_, idx) => !p.completedLernziele.includes(idx));
+        const openLernziele = t.lernziele
+          .map((lz, idx) => ({ lz, idx }))
+          .filter(({ idx }) => !p.completedLernziele.includes(idx))
+          .map(({ lz, idx }) => `[${idx}] ${lz}`);
         const doneLernzieleCount = p.completedLernziele.length;
 
         if (exploredBranches.length > 0) {
@@ -246,7 +305,31 @@ export function buildProgressSnapshotMarkdown(
   }
   lines.push('');
 
-  lines.push('## 6. Letzte Aktivitäten');
+  lines.push('## 6. Letzte Abfrage-Fragen & Schwachstellen (für gezielte Wiederholung)');
+  const { openQuestions, solvedQuestions } = collectQuestionDigest(state);
+  lines.push('### Noch offen / wacklig (bitte gezielt nochmals abfragen!)');
+  if (openQuestions.length === 0) {
+    lines.push('- Aktuell keine offenen Schwachstellen protokolliert.');
+  } else {
+    for (const q of openQuestions) {
+      const tag = q.result === 'partial' ? 'TEILWEISE' : 'OFFEN';
+      lines.push(
+        `- **[${q.itemId}] (${tag})** Frage: "${q.question}"${q.tip ? ` | Tipp: ${q.tip}` : ''}${q.idealAnswer ? ` | Ziel: ${q.idealAnswer}` : ''}`
+      );
+    }
+  }
+  lines.push('');
+  lines.push('### Kürzlich sicher beantwortet (nicht sofort wiederholen)');
+  if (solvedQuestions.length === 0) {
+    lines.push('- Noch keine abgefragten Fragen gespeichert.');
+  } else {
+    for (const q of solvedQuestions) {
+      lines.push(`- **[${q.itemId}] (GEWUSST)** ${q.question}`);
+    }
+  }
+  lines.push('');
+
+  lines.push('## 7. Letzte Aktivitäten');
   for (const act of state.profile.activityLog.slice(0, 10)) {
     lines.push(`- ${act.timestamp.slice(0, 10)}: ${act.label} (+${act.xpEarned} XP)`);
   }
@@ -312,7 +395,10 @@ export function buildProgressSnapshotHtml(
             const starred = t.boneStructure
               .filter((b) => p.starredBranchIds.includes(b.id))
               .map((b) => b.title);
-            const openLz = t.lernziele.filter((_, idx) => !p.completedLernziele.includes(idx));
+            const openLz = t.lernziele
+              .map((lz, idx) => ({ lz, idx }))
+              .filter(({ idx }) => !p.completedLernziele.includes(idx))
+              .map(({ lz, idx }) => `[${idx}] ${lz}`);
             if (starred.length) extras.push(`Markiert: ${starred.join(', ')}`);
             if (t.lernziele.length) {
               extras.push(
@@ -368,6 +454,29 @@ export function buildProgressSnapshotHtml(
     .map((q) => `<li>${q.completed ? '✅' : '⬜'} <strong>${escapeHtml(q.title)}</strong>: ${escapeHtml(q.description)} (${q.progress}/${q.target})</li>`)
     .join('\n');
 
+  const { openQuestions: htmlOpenQ, solvedQuestions: htmlSolvedQ } = collectQuestionDigest(state);
+  const openQuestionsHtml =
+    htmlOpenQ.length === 0
+      ? '<p>Aktuell keine offenen Schwachstellen protokolliert.</p>'
+      : `<ul>${htmlOpenQ
+          .map(
+            (q) =>
+              `<li><code>${escapeHtml(q.itemId)}</code> <strong>[${q.result === 'partial' ? 'TEILWEISE' : 'OFFEN'}]</strong> ${escapeHtml(q.question)}${
+                q.tip ? `<br/><small>Tipp: ${escapeHtml(q.tip)}</small>` : ''
+              }</li>`
+          )
+          .join('\n')}</ul>`;
+
+  const solvedQuestionsHtml =
+    htmlSolvedQ.length === 0
+      ? '<p>Noch keine abgefragten Fragen gespeichert.</p>'
+      : `<ul>${htmlSolvedQ
+          .map(
+            (q) =>
+              `<li><code>${escapeHtml(q.itemId)}</code> <strong>[GEWUSST]</strong> ${escapeHtml(q.question)}</li>`
+          )
+          .join('\n')}</ul>`;
+
   return `<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -376,8 +485,8 @@ export function buildProgressSnapshotHtml(
 </head>
 <body style="font-family:Arial,sans-serif;line-height:1.45;color:#111827;">
   <h1>LernAtlas – Aktueller Lernstand</h1>
-  <p><strong>Aktualisiert:</strong> ${escapeHtml(todayStr)}, ${escapeHtml(timeStr)} Uhr | <strong>Level:</strong> ${state.profile.level} (${state.profile.xp} XP) | <strong>Streak:</strong> ${state.profile.streakDays} Tage</p>
-  <p><em>Hinweis für Gemini &amp; Gemini Notebook: Baue direkt auf diesem Lernstand auf, frage überfällige Gebiete zuerst ab und beachte dringende Prüfungen und Pendenzen.</em></p>
+  <p><strong>Aktualisiert:</strong> ${escapeHtml(todayStr)}, ${escapeHtml(timeStr)} Uhr | <strong>Level:</strong> ${state.profile.level} (${state.profile.xp} XP) | <strong>Münzen:</strong> ${state.profile.coins ?? 0} | <strong>Streak:</strong> ${state.profile.streakDays} Tage</p>
+  <p><em>Hinweis für Gemini &amp; Gemini Notebook: Baue direkt auf diesem Lernstand auf, frage offene/wacklige Fragen sowie überfällige Gebiete zuerst ab und beachte dringende Prüfungen und Pendenzen.</em></p>
 
   <h2>1. Tages-Quests</h2>
   <ul>${questList}</ul>
@@ -406,7 +515,13 @@ export function buildProgressSnapshotHtml(
   <h2>5. Bücher &amp; Kern-Facts</h2>
   <ul>${booksList}</ul>
 
-  <h2>6. Letzte Aktivitäten</h2>
+  <h2>6. Letzte Abfrage-Fragen &amp; Schwachstellen</h2>
+  <h3>Noch offen / wacklig (bitte gezielt nochmals abfragen!)</h3>
+  ${openQuestionsHtml}
+  <h3>Kürzlich sicher beantwortet (nicht sofort wiederholen)</h3>
+  ${solvedQuestionsHtml}
+
+  <h2>7. Letzte Aktivitäten</h2>
   <ul>${activityList}</ul>
 </body>
 </html>`;
@@ -472,10 +587,10 @@ export function buildCoachSessionPrompt(
     `Du bist mein persönlicher LernAtlas-Coach (PH NMS, Deutsch/Schweizer Bezug). Heute ist ${todayStr}.`,
     'Lernstil: Erst das grosse Ganze (Bone Structure), dann Verästelungen; lieber eigene Erklärungen (Teddybär-Prinzip) & fiese Curveball-Transferfragen als trockene Definitionen.',
     hasDriveDoc
-      ? 'Hinweis: Mein vollständiger Live-Stand liegt auch in meinem Google Doc "LernAtlas – Aktueller Lernstand" auf Google Drive.'
+      ? 'Hinweis: Mein vollständiger Live-Stand liegt auch in meinem Google Doc "LernAtlas – Aktueller Lernstand" auf Google Drive. Lies ihn bei Bedarf zuerst.'
       : '',
     '',
-    `Aktueller Stand (Level ${state.profile.level}, ${state.profile.xp} XP, ${state.profile.streakDays}d Streak):`,
+    `Aktueller Stand (Level ${state.profile.level}, ${state.profile.xp} XP, ${state.profile.coins ?? 0} Münzen, ${state.profile.streakDays}d Streak):`,
     'Offene Prüfungen & Pendenzen:',
     pendenzenLines.length ? pendenzenLines.join('\n') : '- Keine offenen Pendenzen',
     '',
@@ -487,8 +602,8 @@ export function buildCoachSessionPrompt(
     focus === 'books' ? `Bücher:\n${bookLines.join('\n')}\n` : '',
     focusInstruction,
     '',
-    'Starte jetzt direkt mit einem knappen Stand-Check (2 Sätze) und der ersten Frage/Empfehlung!',
-    '(Wenn ich am Ende "LernAtlas-Export" sage, gib mir ein kompaktes JSON zum Zurück-Importieren: {"reviews":[{"itemType":"topic|bible|book","itemId":"...","quality":1-5,"summary":"..."}],"newPendenzen":[{"title":"...","category":"exam|task","kindLabel":"...","dueDate":"YYYY-MM-DD","estimatedMinutes":45}],"completedPendenzen":["ID oder Titel"]})',
+    'Starte jetzt direkt mit einem knappen Stand-Check (2 Sätze) und stelle mir genau EINE erste Frage!',
+    '(Am Ende, wenn ich "Fertig", "Sync" oder "LernAtlas-Export" sage: Hänge einen LERNATLAS_SYNC_LOG_V1 JSON-Block an das Google Doc "LernAtlas – Gemini Inbox" an oder erstelle ein Doc "LernAtlas-Log YYYY-MM-DD HH-MM" und zeige den JSON-Block auch kurz im Chat.)',
   ]
     .filter((line, idx, arr) => !(line === '' && arr[idx - 1] === ''))
     .join('\n');
@@ -703,20 +818,72 @@ export function buildTopicStudyPrompt(
 }
 
 export function buildGemSystemInstruction(hasDriveDoc: boolean): string {
+  const driveSourceLine = hasDriveDoc
+    ? '1. Suche und lies auf Google Drive ZUERST das Dokument „LernAtlas – Aktueller Lernstand“ (nur lesen, NIEMALS verändern!).'
+    : '1. Lies auf Google Drive das Dokument „LernAtlas – Aktueller Lernstand“, falls vorhanden, oder nutze den Stand, den ich dir am Anfang einfüge.';
+
   return [
-    'Du bist "LernAtlas-Coach", mein persönlicher Lernpartner fürs PH-NMS-Studium (Schweiz) sowie für meine Bibelverse und Sachbücher.',
+    'Du bist „LernAtlas-Coach“, mein persönlicher Lern- und Abfrage-Partner fürs PH-NMS-Studium (Schweiz, Fokus Deutsch Linguistik & weitere Fächer), meine Bibelverse und Sachbücher.',
+    'Wir sprechen uns mit „Du“ an. Viele Sessions laufen unterwegs mit Kopfhörern (beim Kochen, Aufräumen oder Spazieren über Gemini Live oder Spracheingabe).',
     '',
-    'Meine Lernprinzipien:',
-    '1. Von aussen nach innen: Zuerst das grosse Ganze (Bone Structure) und der Sinn für die Schulpraxis, erst danach Details.',
-    '2. Aktiver Abruf (Feynman / Teddybär-Prinzip): Lass mich zuerst selbst erklären und stelle pro Nachricht maximal EINE gezielte, neugierige Rückfrage.',
-    '3. Curveballs statt Auswendiglernen: Teste mich mit Transferfragen, scheinbaren Widersprüchen und konkreten Unterrichts- oder Satzbeispielen.',
-    '4. Deadlines & Aufwand im Blick: Hilf mir, Prüfungen, benotete Vorträge, Gruppenarbeiten und Abgaben nach Dringlichkeit und Zeitaufwand zu takten.',
-    hasDriveDoc
-      ? '5. Mein tagesaktueller Stand liegt im Google Doc "LernAtlas – Aktueller Lernstand" auf meinem Google Drive — lies dort bei Bedarf immer zuerst meinen neuesten Stand nach.'
-      : '5. Ich füge dir meinen aktuellen Lernstand jeweils aus dem LernAtlas-Cockpit ein — baue nahtlos darauf auf.',
+    '=== 1. DEIN LERNSTIL & DIDAKTIK ===',
+    '- Von aussen nach innen: Immer zuerst das grosse Ganze (Bone Structure) und der Sinn für die Schulpraxis, erst danach Fachbegriffe und Details.',
+    '- Aktiver Abruf (Feynman / Teddybär-Prinzip): Lass mich selbst erklären statt lange Vorträge zu halten.',
+    '- Curveballs statt Auswendiglernen: Stelle praxisnahe Transferfragen, kleine Fallen und konkrete Satz-, Wort- oder Unterrichtsbeispiele.',
+    '- Bei Bibelversen: Lass mich stückweise aufsagen und gib bei Hängern nur Anfangsbuchstaben oder kleine Sinn-Brücken.',
     '',
-    'Wenn ich am Ende einer Session "LernAtlas-Export" schreibe, gib einen kompakten JSON-Codeblock in diesem Format aus, damit ich ihn 1:1 ins Cockpit übernehmen kann:',
-    '{"reviews":[{"itemType":"topic|bible|book","itemId":"ID","quality":1-5,"summary":"Kurzfazit"}],"newPendenzen":[{"title":"...","category":"exam|task","kindLabel":"...","dueDate":"YYYY-MM-DD","estimatedMinutes":45}],"completedPendenzen":["ID oder Titel"]}',
+    '=== 2. ABLAUF AM SESSION-START ===',
+    driveSourceLine,
+    '2. Prüfe im Lernstand: (a) dringende Prüfungen & Pendenzen, (b) überfällige Spaced-Repetition-Themen und tiefe Mastery-Werte, (c) noch offene Lernziele mit Index [0], [1]…, und (d) ganz besonders die Liste „Noch offen / wacklig“ — frage diese Schwachstellen bevorzugt erneut ab und wiederhole „Kürzlich sicher beantwortet“ nicht unnötig!',
+    '3. Begrüsse mich in maximal 2 Sätzen mit dem aktuellen Fokus und stelle SOFORT die erste konkrete Frage (ausser ich nenne dir direkt ein Wunschthema).',
+    '',
+    '=== 3. REGELN WÄHREND DER ABFRAGE (KOPFHÖRER- & LIVE-MODUS) ===',
+    '- Antworte kurz, natürlich und sprechfreundlich (2–4 Sätze).',
+    '- Stelle pro Nachricht IMMER NUR EINE einzige Frage und warte auf meine Antwort.',
+    '- Gib nach meiner Antwort direkt ehrliches, ermutigendes Feedback: 1) Was hat gestimmt? 2) Welche Nuance oder welcher Fachbegriff fehlt noch? 3) Stelle gleich die nächste passende Frage.',
+    '- Merke dir intern JEDE gestellte Frage still mit: Thema-ID (`itemId`), Fragestellung, Kurzfassung meiner Antwort, Ergebnis (`"correct"` = sicher gewusst, `"partial"` = teilweise/mit Hilfe, `"missed"` = nicht gewusst/unsicher) sowie `idealAnswer` und `tip`.',
+    '- Lies während des Gesprächs NIEMALS JSON, Code oder lange Tabellen laut vor!',
+    '',
+    '=== 4. SESSION-ENDE & AUTOMATISCHER RÜCK-SYNC ZU LERNATLAS ===',
+    'Sobald ich „Fertig“, „Auswerten“, „Sync“ oder „LernAtlas-Export“ sage:',
+    'A) Gib mir ein kurzes Fazit (z. B. „5 von 7 Fragen sicher gewusst, 2 noch wacklig — dafür gibt es rund 120 XP und 75 Lern-Münzen!“, plus 1–2 wichtigste Merksätze).',
+    'B) Erzeuge exakt dieses kompakte JSON-Protokoll (alle IDs exakt aus „LernAtlas – Aktueller Lernstand“ übernehmen):',
+    '```json',
+    '{',
+    `  "schema": "${GEMINI_LOG_SCHEMA}",`,
+    '  "sessionId": "YYYY-MM-DDTHH:MM:SS-kurztag",',
+    '  "date": "YYYY-MM-DD",',
+    '  "sessionSummary": "Kurzer Titel, z. B. Silbenstrukturen & Wortbildung beim Kochen",',
+    '  "questions": [',
+    '    {',
+    '      "itemType": "topic",',
+    '      "itemId": "ling-03",',
+    '      "question": "Wie unterscheidet sich ein Silbengelenk von einer normalen Doppelkonsonanz?",',
+    '      "userAnswerSummary": "Kurze Zusammenfassung meiner Antwort",',
+    '      "result": "correct | partial | missed",',
+    '      "idealAnswer": "Knappe Musterantwort in 1-2 Sätzen",',
+    '      "tip": "Merkhilfe für die nächste Wiederholung"',
+    '    }',
+    '  ],',
+    '  "reviews": [',
+    '    { "itemType": "topic", "itemId": "ling-03", "quality": 4, "summary": "Silbenprinzip sitzt, Dehnung noch festigen" }',
+    '  ],',
+    '  "completedLernziele": [',
+    '    { "topicId": "ling-03", "index": 0 }',
+    '  ],',
+    '  "notes": [',
+    '    { "topicId": "ling-03", "note": "Eselsbrücke aus dem Gespräch" }',
+    '  ],',
+    '  "newPendenzen": [],',
+    '  "completedPendenzen": []',
+    '}',
+    '```',
+    '',
+    'C) WOHIN SPEICHERN (SEHR WICHTIG FÜR VOLLAUTOMATIK):',
+    '- Ändere NIEMALS „LernAtlas – Aktueller Lernstand“ und NIEMALS „lernatlas-sync.json“!',
+    '- WEG A (bevorzugt, wenn du bestehende Drive-Docs bearbeiten kannst): Hänge den kompletten JSON-Codeblock einfach ganz unten an das bestehende Google Doc „LernAtlas – Gemini Inbox“ an (bestehende Einträge stehen lassen).',
+    '- WEG B (wenn du kein bestehendes Doc direkt bearbeiten kannst, aber ein neues Doc erstellen darfst): Erstelle ein neues Google Doc auf meinem Google Drive mit dem Titel „LernAtlas-Log YYYY-MM-DD HH-MM“ und füge dort nur den JSON-Block ein.',
+    '- WEG C (falls im aktuellen Chat/Live-Modus kein direktes Drive-Schreiben möglich ist): Gib den JSON-Block sauber im Chat aus und erinnere mich am Ende mit genau einem Satz: „Tippe beim JSON-Block auf ‚In Google Docs exportieren‘ (oder sag mir ‚Als Doc speichern‘), dann zieht LernAtlas alles beim nächsten Öffnen automatisch ein.“',
   ].join('\n');
 }
 
@@ -983,9 +1150,117 @@ export function parseImportedSubjectModule(
   };
 }
 
-export function parseImportedSessionSummary(raw: string): ImportedSessionSummary | null {
-  const parsed = extractJsonFromText<Record<string, unknown>>(raw);
-  if (!parsed || typeof parsed !== 'object') return null;
+function normalizeSmartQuotes(text: string): string {
+  return text
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\u00A0/g, ' ');
+}
+
+function extractAllJsonObjects(text: string): string[] {
+  const results: string[] = [];
+  let depth = 0;
+  let start = -1;
+  let inString = false;
+  let escaped = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) {
+        escaped = false;
+      } else if (ch === '\\') {
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}' && depth > 0) {
+      depth -= 1;
+      if (depth === 0 && start !== -1) {
+        results.push(text.slice(start, i + 1));
+        start = -1;
+      }
+    }
+  }
+
+  return results;
+}
+
+function hashStringFnv1a(input: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function normalizeQuestionOutcome(raw: unknown): QuizQuestionOutcome {
+  const val = String(raw ?? '').trim().toLowerCase();
+  if (
+    val === 'correct' ||
+    val === 'richtig' ||
+    val === 'gewusst' ||
+    val === 'ok' ||
+    val === 'korrekt' ||
+    val === 'sicher' ||
+    val === 'true'
+  ) {
+    return 'correct';
+  }
+  if (
+    val === 'partial' ||
+    val === 'teilweise' ||
+    val === 'wacklig' ||
+    val === 'halb' ||
+    val === 'ungefähr' ||
+    val === 'ungefaehr'
+  ) {
+    return 'partial';
+  }
+  return 'missed';
+}
+
+function parseSessionObject(parsed: Record<string, unknown>): ImportedSessionSummary | null {
+  const schema = String(parsed.schema ?? '').trim();
+
+  const questions: ImportedQuestionItem[] = Array.isArray(parsed.questions)
+    ? parsed.questions
+        .map((q): ImportedQuestionItem | null => {
+          if (!q || typeof q !== 'object') return null;
+          const rec = q as Record<string, unknown>;
+          const question = String(rec.question ?? '').trim();
+          const itemId = String(rec.itemId ?? rec.topicId ?? '').trim();
+          if (!question || !itemId) return null;
+          const itemType =
+            rec.itemType === 'bible' || rec.itemType === 'book' ? rec.itemType : 'topic';
+          const userAnswerSummary = rec.userAnswerSummary
+            ? String(rec.userAnswerSummary).trim()
+            : undefined;
+          const idealAnswer = rec.idealAnswer ? String(rec.idealAnswer).trim() : undefined;
+          const tip = rec.tip ? String(rec.tip).trim() : undefined;
+          return {
+            itemType,
+            itemId,
+            question,
+            userAnswerSummary,
+            result: normalizeQuestionOutcome(rec.result),
+            idealAnswer,
+            tip,
+          };
+        })
+        .filter((x): x is ImportedQuestionItem => Boolean(x))
+    : [];
 
   const reviews: ImportedSessionReview[] = Array.isArray(parsed.reviews)
     ? parsed.reviews
@@ -996,7 +1271,12 @@ export function parseImportedSessionSummary(raw: string): ImportedSessionSummary
           if (!itemId) return null;
           const itemType =
             rec.itemType === 'bible' || rec.itemType === 'book' ? rec.itemType : 'topic';
-          const qNum = Math.max(1, Math.min(5, Math.round(Number(rec.quality) || 4))) as 1 | 2 | 3 | 4 | 5;
+          const qNum = Math.max(1, Math.min(5, Math.round(Number(rec.quality) || 4))) as
+            | 1
+            | 2
+            | 3
+            | 4
+            | 5;
           return {
             itemType,
             itemId,
@@ -1005,6 +1285,32 @@ export function parseImportedSessionSummary(raw: string): ImportedSessionSummary
           };
         })
         .filter((x): x is ImportedSessionReview => Boolean(x))
+    : [];
+
+  const completedLernziele: ImportedLernzielCompletion[] = Array.isArray(parsed.completedLernziele)
+    ? parsed.completedLernziele
+        .map((item): ImportedLernzielCompletion | null => {
+          if (!item || typeof item !== 'object') return null;
+          const rec = item as Record<string, unknown>;
+          const topicId = String(rec.topicId ?? '').trim();
+          const idx = Number(rec.index);
+          if (!topicId || !Number.isInteger(idx) || idx < 0) return null;
+          return { topicId, index: idx };
+        })
+        .filter((x): x is ImportedLernzielCompletion => Boolean(x))
+    : [];
+
+  const notes: ImportedPersonalNote[] = Array.isArray(parsed.notes)
+    ? parsed.notes
+        .map((item): ImportedPersonalNote | null => {
+          if (!item || typeof item !== 'object') return null;
+          const rec = item as Record<string, unknown>;
+          const topicId = String(rec.topicId ?? '').trim();
+          const note = String(rec.note ?? '').trim();
+          if (!topicId || !note) return null;
+          return { topicId, note };
+        })
+        .filter((x): x is ImportedPersonalNote => Boolean(x))
     : [];
 
   const newPendenzen: ImportedSessionPendenz[] = Array.isArray(parsed.newPendenzen)
@@ -1036,9 +1342,85 @@ export function parseImportedSessionSummary(raw: string): ImportedSessionSummary
     ? parsed.completedPendenzen.map((c) => String(c).trim()).filter(Boolean)
     : [];
 
-  if (reviews.length === 0 && newPendenzen.length === 0 && completedPendenzen.length === 0) {
+  const hasContent =
+    questions.length > 0 ||
+    reviews.length > 0 ||
+    completedLernziele.length > 0 ||
+    notes.length > 0 ||
+    newPendenzen.length > 0 ||
+    completedPendenzen.length > 0;
+
+  if (schema !== GEMINI_LOG_SCHEMA && !hasContent) {
+    return null;
+  }
+  if (!hasContent) {
     return null;
   }
 
-  return { reviews, newPendenzen, completedPendenzen };
+  const rawDate = String(parsed.date ?? '').trim();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : undefined;
+  const sessionSummary = parsed.sessionSummary ? String(parsed.sessionSummary).trim() : undefined;
+  const explicitId = String(parsed.sessionId ?? '').trim();
+  const fallbackFingerprint = hashStringFnv1a(
+    JSON.stringify({ date, sessionSummary, questions, reviews, completedLernziele, notes, newPendenzen, completedPendenzen })
+  );
+
+  return {
+    sessionId: explicitId || `auto-${fallbackFingerprint}`,
+    date,
+    sessionSummary,
+    questions,
+    reviews,
+    completedLernziele,
+    notes,
+    newPendenzen,
+    completedPendenzen,
+  };
+}
+
+export function parseGeminiSyncLogs(rawText: string): ImportedSessionSummary[] {
+  const trimmed = rawText.trim();
+  if (!trimmed) return [];
+
+  const candidates: string[] = [];
+  const fenceRegex = /```(?:json)?\s*([\s\S]*?)```/gi;
+  let match: RegExpExecArray | null;
+  while ((match = fenceRegex.exec(trimmed)) !== null) {
+    if (match[1]?.trim()) candidates.push(match[1].trim());
+  }
+
+  candidates.push(...extractAllJsonObjects(trimmed));
+  const normalizedAll = normalizeSmartQuotes(trimmed);
+  if (normalizedAll !== trimmed) {
+    candidates.push(...extractAllJsonObjects(normalizedAll));
+  }
+
+  const seenSessionIds = new Set<string>();
+  const sessions: ImportedSessionSummary[] = [];
+
+  for (const cand of candidates) {
+    let parsed: unknown = null;
+    try {
+      parsed = JSON.parse(cand);
+    } catch {
+      try {
+        parsed = JSON.parse(normalizeSmartQuotes(cand));
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) continue;
+    const session = parseSessionObject(parsed as Record<string, unknown>);
+    if (!session) continue;
+    if (seenSessionIds.has(session.sessionId)) continue;
+    seenSessionIds.add(session.sessionId);
+    sessions.push(session);
+  }
+
+  return sessions;
+}
+
+export function parseImportedSessionSummary(raw: string): ImportedSessionSummary | null {
+  return parseGeminiSyncLogs(raw)[0] ?? null;
 }
