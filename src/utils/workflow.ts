@@ -139,12 +139,28 @@ export const WORLD_ITEMS: WorldItemDef[] = [
     badge: 'Gefährte',
   },
   {
+    id: 'garden_sanctuary',
+    name: 'Garten der Stille',
+    cost: 75,
+    tagline: 'Ort für Bibelverse & Tiefgang',
+    description: 'Ein ruhiger Laternengarten am Ufer der Insel — ideal zum Auswendiglernen und Verinnerlichen von Bibelversen.',
+    badge: 'Bibel & Ruhe',
+  },
+  {
     id: 'mindmap_tent',
     name: 'Mindmap-Atelier',
     cost: 95,
     tagline: 'Werkstatt für Struktur & Skinning',
     description: 'Zeichentische, Farben und Pinnwände unter freiem Himmel, um grosse Strukturen visuell zu schärfen.',
     badge: 'Kreativ',
+  },
+  {
+    id: 'ollie_treehouse',
+    name: 'Ollies Lese-Baumhaus',
+    cost: 120,
+    tagline: 'Aussichtsplattform für Bücher & Notizen',
+    description: 'Ein gemütliches Baumhaus über dem Inselwald, in dem Ollie deine besten Buch-Erkenntnisse und Obsidian-Notizen hütet.',
+    badge: 'Bücher & Eule',
   },
   {
     id: 'script_library',

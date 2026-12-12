@@ -1,5 +1,7 @@
 export type WorldId = 'ph-nms' | 'bible' | 'books' | string;
 
+export type FocusRealm = 'study' | 'both' | 'personal';
+
 export type ActiveView =
   | 'map'
   | 'compass'
@@ -339,6 +341,7 @@ export interface UserProfile {
   subjectExamConfigs?: Record<string, SubjectExamConfig>;
   bossHistory?: BossFightAttempt[];
   heroClass?: HeroClassId | null;
+  focusRealm?: FocusRealm;
   unlockedSkillIds?: string[];
   claimedMilestoneIds?: string[];
   bonusSkillPoints?: number;

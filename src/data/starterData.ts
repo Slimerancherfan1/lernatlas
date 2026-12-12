@@ -682,6 +682,7 @@ export function createInitialLearningState(): LearningState {
       subjectExamConfigs: { ...DEFAULT_SUBJECT_EXAM_CONFIGS },
       bossHistory: [],
       heroClass: null,
+      focusRealm: 'both',
       unlockedSkillIds: [],
       claimedMilestoneIds: [],
       bonusSkillPoints: 0,

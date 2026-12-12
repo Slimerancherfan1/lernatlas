@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
@@ -19,6 +19,7 @@ import {
   resolveNotebookUrl,
 } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
+import { FocusRealm } from '../types/learning';
 
 interface TeddyTurn {
   role: 'user' | 'teddy';
@@ -27,33 +28,87 @@ interface TeddyTurn {
 
 interface TeddyCoachProps {
   initialTopicId?: string;
+  focusRealm?: FocusRealm;
   onOpenSettings: () => void;
 }
 
-export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSettings }) => {
-  const { state, allTopics, recordTopicReview } = useLearningStore();
-  const [selectedTopicId, setSelectedTopicId] = useState(
-    initialTopicId && allTopics.some((t) => t.id === initialTopicId)
-      ? initialTopicId
-      : allTopics[0]?.id ?? 'ling-01'
-  );
+export const TeddyCoach: React.FC<TeddyCoachProps> = ({
+  initialTopicId,
+  focusRealm = 'both',
+  onOpenSettings,
+}) => {
+  const { state, allTopics, recordTopicReview, reviewBibleVerse, awardXp } = useLearningStore();
 
-  const topic = useMemo(
-    () => allTopics.find((t) => t.id === selectedTopicId) ?? allTopics[0],
-    [allTopics, selectedTopicId]
-  );
+  const defaultSelection = useMemo(() => {
+    if (focusRealm === 'personal') {
+      if (state.bibleVerses[0]) return `verse:${state.bibleVerses[0].id}`;
+      if (state.books[0]) return `book:${state.books[0].id}`;
+    }
+    if (initialTopicId && allTopics.some((t) => t.id === initialTopicId)) {
+      return initialTopicId;
+    }
+    return allTopics[0]?.id ?? 'ling-01';
+  }, [focusRealm, initialTopicId, allTopics, state.bibleVerses, state.books]);
 
-  const promptObj = topic.teddyPrompts[0] ?? {
-    id: 'default',
-    title: topic.title,
-    scenario: `Erkläre mir in deinen eigenen Worten das grosse Ganze von „${topic.title}“.`,
-    keyConcepts: topic.boneStructure.map((b) => b.title),
-  };
+  const [selectedId, setSelectedId] = useState(defaultSelection);
+
+  useEffect(() => {
+    if (focusRealm === 'personal' && !selectedId.startsWith('verse:') && !selectedId.startsWith('book:')) {
+      if (state.bibleVerses[0]) setSelectedId(`verse:${state.bibleVerses[0].id}`);
+      else if (state.books[0]) setSelectedId(`book:${state.books[0].id}`);
+    } else if (focusRealm === 'study' && (selectedId.startsWith('verse:') || selectedId.startsWith('book:'))) {
+      setSelectedId(allTopics[0]?.id ?? 'ling-01');
+    }
+  }, [focusRealm, selectedId, state.bibleVerses, state.books, allTopics]);
+
+  const resolvedItem = useMemo(() => {
+    if (selectedId.startsWith('verse:')) {
+      const id = selectedId.slice('verse:'.length);
+      const verse = state.bibleVerses.find((v) => v.id === id) ?? state.bibleVerses[0];
+      if (verse) {
+        return {
+          kind: 'bible' as const,
+          id: verse.id,
+          title: `Bibelvers: ${verse.reference}`,
+          scenario: `Erkläre mir ${verse.reference} („${verse.theme}“) in deinen eigenen Worten — und was der Vers für deinen Alltag bedeutet!`,
+          keyConcepts:
+            verse.chunks.length > 0 ? verse.chunks : [verse.reference, verse.theme, verse.text],
+          topic: undefined,
+        };
+      }
+    }
+    if (selectedId.startsWith('book:')) {
+      const id = selectedId.slice('book:'.length);
+      const book = state.books.find((b) => b.id === id) ?? state.books[0];
+      if (book) {
+        return {
+          kind: 'book' as const,
+          id: book.id,
+          title: `Buch: ${book.title}`,
+          scenario: `Erkläre mir die Kernaussage von „${book.title}“ (${book.author}) so einfach, als würdest du es einer Freundin beim Kaffee erzählen!`,
+          keyConcepts:
+            book.facts.length > 0 ? book.facts.map((f) => f.text) : [book.bigPicture],
+          topic: undefined,
+        };
+      }
+    }
+    const topic = allTopics.find((t) => t.id === selectedId) ?? allTopics[0];
+    const tp = topic.teddyPrompts[0];
+    return {
+      kind: 'study' as const,
+      id: topic.id,
+      title: topic.title,
+      scenario:
+        tp?.scenario ?? `Erkläre mir in deinen eigenen Worten das grosse Ganze von „${topic.title}“.`,
+      keyConcepts: tp?.keyConcepts ?? topic.boneStructure.map((b) => b.title),
+      topic,
+    };
+  }, [selectedId, state.bibleVerses, state.books, allTopics]);
 
   const [history, setHistory] = useState<TeddyTurn[]>([
     {
       role: 'teddy',
-      text: `Hallo! Ich bin dein Lern-Teddy. ${promptObj.scenario} Leg einfach los — so einfach, dass sogar ein Kind in der Primarschule versteht, worum es geht!`,
+      text: `Hallo! Ich bin dein Lern-Teddy. ${resolvedItem.scenario} Leg einfach los — klar und in eigenen Worten!`,
     },
   ]);
   const [inputText, setInputText] = useState('');
@@ -63,15 +118,31 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
   const recRef = useRef<{ stop: () => void } | null>(null);
 
   const handleTopicChange = (newId: string) => {
-    setSelectedTopicId(newId);
-    const nextTopic = allTopics.find((t) => t.id === newId) ?? allTopics[0];
-    const nextPrompt = nextTopic.teddyPrompts[0];
+    setSelectedId(newId);
+    let nextTitle = '';
+    let nextScenario = 'Erkläre mir in deinen eigenen Worten, wie das grosse Ganze zusammenhängt.';
+    if (newId.startsWith('verse:')) {
+      const v = state.bibleVerses.find((x) => x.id === newId.slice(6));
+      if (v) {
+        nextTitle = v.reference;
+        nextScenario = `Erkläre mir ${v.reference} (${v.theme}) in deinen eigenen Worten und was er dir persönlich sagt.`;
+      }
+    } else if (newId.startsWith('book:')) {
+      const b = state.books.find((x) => x.id === newId.slice(5));
+      if (b) {
+        nextTitle = b.title;
+        nextScenario = `Erkläre mir die wichtigste Erkenntnis aus „${b.title}“ ganz einfach!`;
+      }
+    } else {
+      const t = allTopics.find((x) => x.id === newId) ?? allTopics[0];
+      nextTitle = t.title;
+      nextScenario = t.teddyPrompts[0]?.scenario ?? nextScenario;
+    }
+
     setHistory([
       {
         role: 'teddy',
-        text: `Neues Thema: ${nextTopic.title}! ${
-          nextPrompt?.scenario ?? 'Erkläre mir in deinen eigenen Worten, wie das grosse Ganze zusammenhängt.'
-        }`,
+        text: `Neues Thema: ${nextTitle}! ${nextScenario}`,
       },
     ]);
     setOfflineChecked([]);
@@ -131,17 +202,22 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
         .filter((h) => h.role === 'user')
         .map((h) => h.text)
         .join('\n');
-    const prompt = buildTeddyPrompt(
-      state,
-      topic,
-      promptObj.title,
-      promptObj.keyConcepts,
-      userDraft
-    );
+
+    const fallbackTopic = resolvedItem.topic ?? allTopics[0];
+    const prompt = resolvedItem.topic
+      ? buildTeddyPrompt(
+          state,
+          resolvedItem.topic,
+          resolvedItem.title,
+          resolvedItem.keyConcepts,
+          userDraft
+        )
+      : `Feynman-/Teddybär-Erklärung zu "${resolvedItem.title}":\n${resolvedItem.scenario}\nKernpunkte: ${resolvedItem.keyConcepts.join(' | ')}\nMeine Erklärung bisher: ${userDraft || '(noch leer — stelle mir bitte eine einfache Einstiegsfrage!)'}`;
+
     const url =
       target === 'chat'
         ? resolveGeminiChatUrl(state.profile.geminiLinks)
-        : resolveNotebookUrl(state.profile.geminiLinks, topic.subjectId);
+        : resolveNotebookUrl(state.profile.geminiLinks, fallbackTopic.subjectId);
     void launchWithPrompt(prompt, url);
     setCopiedTarget(target);
     window.setTimeout(() => setCopiedTarget((prev) => (prev === target ? null : prev)), 2200);
@@ -157,7 +233,7 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
     setInputText('');
 
     const lowered = explanation.toLowerCase();
-    const matched = promptObj.keyConcepts.filter((k) =>
+    const matched = resolvedItem.keyConcepts.filter((k) =>
       k
         .toLowerCase()
         .split(/[\s,/()]+/)
@@ -165,20 +241,34 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
     );
     const merged = Array.from(new Set([...offlineChecked, ...matched]));
     setOfflineChecked(merged);
-    const missing = promptObj.keyConcepts.filter((k) => !merged.includes(k));
+    const missing = resolvedItem.keyConcepts.filter((k) => !merged.includes(k));
     const reply =
-      merged.length >= Math.ceil(promptObj.keyConcepts.length / 2)
-        ? `Stark erklärt! Kernpunkte wie ${merged.join(', ')} sind schon drin.${
+      merged.length >= Math.ceil(resolvedItem.keyConcepts.length / 2)
+        ? `Stark erklärt! Kernpunkte sind schon drin.${
             missing.length > 0 ? ` Wie passt jetzt noch „${missing[0]}“ da hinein?` : ' Klicke links auf Abschliessen oder starte oben den Live-Teddy in Gemini!'
           }`
-        : `Spannender Start! Kannst du mir noch an einem konkreten Beispiel erklären, wie „${promptObj.keyConcepts.slice(0, 2).join(' & ')}“ im Alltag oder Schulzimmer zusammenspielen?`;
+        : `Spannender Start! Kannst du mir noch an einem konkreten Alltagsbeispiel erklären, wie das zusammenhängt?`;
     setHistory([...nextHistory, { role: 'teddy', text: reply }]);
   };
 
   const handleCompleteSession = () => {
-    const score = Math.round((offlineChecked.length / Math.max(1, promptObj.keyConcepts.length)) * 100);
+    const score = Math.round(
+      (offlineChecked.length / Math.max(1, resolvedItem.keyConcepts.length)) * 100
+    );
     const quality: 1 | 2 | 3 | 4 | 5 = score >= 80 ? 5 : score >= 55 ? 4 : 3;
-    recordTopicReview(topic.id, quality, `Teddybär-Session: ${topic.title}`, 'teddy');
+
+    if (resolvedItem.kind === 'bible') {
+      reviewBibleVerse(resolvedItem.id, quality);
+    } else if (resolvedItem.kind === 'book') {
+      awardXp(30, `Teddybär-Erklärung: ${resolvedItem.title}`, 'book');
+    } else {
+      recordTopicReview(
+        resolvedItem.id,
+        quality,
+        `Teddybär-Session: ${resolvedItem.title}`,
+        'teddy'
+      );
+    }
   };
 
   return (
@@ -186,7 +276,7 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Left Column: Teddy Mascot, Topic Picker & Concept Checklist */}
         <div className="space-y-4">
-          <div className="rounded-2xl border border-amber-500/30 bg-gradient-to-b from-[#1a2238] to-[#111829] p-5 text-center shadow-lg">
+          <div className="glass-panel rounded-2xl border border-amber-500/30 p-5 text-center shadow-lg">
             {/* Cute Illustrated SVG Teddy */}
             <div className="mx-auto flex h-28 w-28 items-center justify-center rounded-full border border-amber-400/30 bg-amber-500/10">
               <svg viewBox="0 0 120 120" className="h-24 w-24 animate-float-gentle">
@@ -213,18 +303,40 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
 
             <div className="mt-4 text-left">
               <label className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Thema wählen
+                Thema, Bibelvers oder Buch wählen
               </label>
               <select
-                value={selectedTopicId}
+                value={selectedId}
                 onChange={(e) => handleTopicChange(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-amber-400 focus:outline-none"
               >
-                {allTopics.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.number}. {t.title}
-                  </option>
-                ))}
+                {focusRealm !== 'personal' && (
+                  <optgroup label="Studium · Themen">
+                    {allTopics.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.number}. {t.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {focusRealm !== 'study' && state.bibleVerses.length > 0 && (
+                  <optgroup label="Bibelverse">
+                    {state.bibleVerses.map((v) => (
+                      <option key={v.id} value={`verse:${v.id}`}>
+                        Vers: {v.reference} ({v.theme})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {focusRealm !== 'study' && state.books.length > 0 && (
+                  <optgroup label="Bücher & Notizen">
+                    {state.books.map((b) => (
+                      <option key={b.id} value={`book:${b.id}`}>
+                        Buch: {b.title}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
               </select>
             </div>
           </div>
@@ -233,14 +345,14 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
           <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-4">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-bold uppercase tracking-wider text-amber-300">
-                Kernkonzepte im Blick
+                Kernpunkte im Blick
               </span>
               <span className="font-mono-code text-xs font-bold text-emerald-300">
-                {offlineChecked.length}/{promptObj.keyConcepts.length}
+                {offlineChecked.length}/{resolvedItem.keyConcepts.length}
               </span>
             </div>
             <div className="space-y-2">
-              {promptObj.keyConcepts.map((kc) => {
+              {resolvedItem.keyConcepts.map((kc) => {
                 const isHit = offlineChecked.includes(kc);
                 return (
                   <button
@@ -259,7 +371,7 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
                     <CheckCircle2
                       className={`h-4 w-4 shrink-0 ${isHit ? 'text-emerald-400' : 'text-slate-600'}`}
                     />
-                    <span>{kc}</span>
+                    <span className="line-clamp-2">{kc}</span>
                   </button>
                 );
               })}
@@ -269,7 +381,7 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
               onClick={handleCompleteSession}
               className="mt-4 w-full rounded-xl bg-gradient-to-r from-emerald-500 to-teal-500 py-2.5 text-xs font-bold text-slate-950 transition hover:brightness-110"
             >
-              Erklärung abschliessen & XP sichern
+              Erklärung abschliessen &amp; XP sichern
             </button>
           </div>
         </div>
@@ -299,18 +411,20 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
                 </span>
                 <ExternalLink className="h-3 w-3" />
               </button>
-              <button
-                type="button"
-                onClick={() => handleLaunchLiveTeddy('notebook')}
-                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
-              >
-                {copiedTarget === 'notebook' ? (
-                  <Check className="h-3 w-3 text-emerald-300" />
-                ) : (
-                  <BookOpen className="h-3 w-3" />
-                )}
-                <span>{copiedTarget === 'notebook' ? 'Kopiert!' : 'Im Gemini Notebook erklären'}</span>
-              </button>
+              {resolvedItem.kind === 'study' && (
+                <button
+                  type="button"
+                  onClick={() => handleLaunchLiveTeddy('notebook')}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25"
+                >
+                  {copiedTarget === 'notebook' ? (
+                    <Check className="h-3 w-3 text-emerald-300" />
+                  ) : (
+                    <BookOpen className="h-3 w-3" />
+                  )}
+                  <span>{copiedTarget === 'notebook' ? 'Kopiert!' : 'Im Gemini Notebook erklären'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenSettings}
@@ -336,7 +450,7 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({ initialTopicId, onOpenSe
                   }`}
                 >
                   <div className="mb-1 flex items-center justify-between gap-3 text-[11px] font-semibold text-slate-400">
-                    <span>{turn.role === 'user' ? 'Du (Lehrperson)' : 'Lern-Teddy'}</span>
+                    <span>{turn.role === 'user' ? 'Du' : 'Lern-Teddy'}</span>
                     {turn.role === 'teddy' && (
                       <button
                         onClick={() => speakText(turn.text)}

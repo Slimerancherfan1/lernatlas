@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
@@ -21,7 +21,7 @@ import {
   resolveGeminiChatUrl,
 } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
-import { ActiveView } from '../types/learning';
+import { ActiveView, FocusRealm } from '../types/learning';
 import {
   buildExploreQueue,
   buildStudyQueue,
@@ -33,6 +33,7 @@ import { isSpeechRecognitionSupported, startGermanDictation } from '../utils/spe
 
 interface CompanionDockProps {
   activeSubjectId: string;
+  focusRealm: FocusRealm;
   onNavigateToStep: (step: GuideStep) => void;
   onNavigateDirect: (view: ActiveView, topicId?: string) => void;
   onOpenVoice: (focus: BridgeFocusMode) => void;
@@ -59,7 +60,7 @@ export const FoxSvg: React.FC<{ className?: string }> = ({ className = 'h-10 w-1
   </svg>
 );
 
-const OwlSvg: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => (
+export const OwlSvg: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => (
   <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
     <path d="M13 20 L18 10 L25 18 Z" fill="#38bdf8" />
     <path d="M51 20 L46 10 L39 18 Z" fill="#38bdf8" />
@@ -77,6 +78,7 @@ const OwlSvg: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => 
 
 export const CompanionDock: React.FC<CompanionDockProps> = ({
   activeSubjectId,
+  focusRealm,
   onNavigateToStep,
   onNavigateDirect,
   onOpenVoice,
@@ -90,6 +92,14 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
   const [quickListening, setQuickListening] = useState(false);
   const [quickStatus, setQuickStatus] = useState<string | null>(null);
   const stopQuickVoiceRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    if (focusRealm === 'study' && openCompanion === 'explore') {
+      setOpenCompanion(null);
+    } else if (focusRealm === 'personal' && openCompanion === 'study') {
+      setOpenCompanion(null);
+    }
+  }, [focusRealm, openCompanion]);
 
   const studyQueue = useMemo(
     () => buildStudyQueue(state, allTopics, activeSubjectId),
@@ -254,12 +264,15 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
       ? (state.pendenzen ?? []).find((p) => p.id === activeStep.pendenzId)
       : undefined;
 
+  const showFox = focusRealm !== 'personal';
+  const showOwl = focusRealm !== 'study';
+
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-[min(96vw,470px)] -translate-x-1/2 flex-col items-center gap-3">
+    <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3 sm:right-6 sm:bottom-6">
       {/* Expanded Guide Card (Speech Bubble) */}
       {openCompanion && activeStep && (
         <div
-          className={`pointer-events-auto w-full rounded-3xl border p-4 shadow-2xl backdrop-blur-xl transition-all ${
+          className={`animate-view-enter pointer-events-auto w-[min(92vw,420px)] rounded-3xl border p-4 shadow-2xl backdrop-blur-xl ${
             openCompanion === 'study'
               ? 'border-amber-400/60 bg-[#131d33]/96 shadow-amber-950/60'
               : 'border-sky-400/50 bg-[#0f1c33]/96 shadow-sky-950/60'
@@ -474,62 +487,71 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
         </div>
       )}
 
-      {/* Centerpiece Fynn + Compact Ollie Dock */}
-      <div className="pointer-events-auto flex items-center gap-2.5">
-        {/* Main Hero Button: Fynn */}
-        <button
-          onClick={handlePressFox}
-          className={`group relative flex items-center gap-3 rounded-2xl border-2 px-4 py-2.5 shadow-2xl backdrop-blur-xl transition-all hover:-translate-y-0.5 ${
-            openCompanion === 'study'
-              ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-orange-500/25 to-amber-500/30 ring-4 ring-amber-400/30'
-              : 'border-amber-400/75 bg-gradient-to-r from-[#1a243d]/95 to-[#172038]/95 shadow-amber-950/50 hover:border-amber-300'
-          }`}
-          title="Klicken = Fynn sagt dir sofort, was als Nächstes dran ist!"
-        >
-          <div className="animate-float-gentle flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/25 ring-1 ring-amber-400/40">
-            <FoxSvg className="h-9 w-9 transition group-hover:scale-110" />
-          </div>
-          <div className="text-left">
-            <div className="flex items-center gap-1.5 text-sm font-bold text-amber-100">
-              <span>Fynn · Was jetzt?</span>
-              <ArrowRight className="h-3.5 w-3.5 text-amber-300 transition group-hover:translate-x-0.5" />
+      {/* Compact Bottom-Right Helper Buttons */}
+      <div className="pointer-events-auto flex items-center gap-2">
+        {showFox && (
+          <button
+            onClick={handlePressFox}
+            className={`group relative flex items-center gap-2.5 rounded-2xl border px-3 py-2 shadow-2xl backdrop-blur-xl transition-all hover:-translate-y-0.5 ${
+              openCompanion === 'study'
+                ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-orange-500/25 to-amber-500/30 ring-2 ring-amber-400/40'
+                : 'border-amber-400/55 bg-[#121c33]/92 shadow-amber-950/50 hover:border-amber-300'
+            }`}
+            title="Fynn (Studium-Helfer): Klicken für deinen nächsten Schritt"
+          >
+            <div className="animate-float-gentle flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 ring-1 ring-amber-400/35">
+              <FoxSvg className="h-7 w-7 transition group-hover:scale-110" />
             </div>
-            <div className="max-w-[190px] truncate text-[11px] text-amber-200/90 sm:max-w-[230px]">
-              {studyQueue[0]?.title ?? 'Studium & Pendenzen'}
+            <div className="text-left">
+              <div className="flex items-center gap-1 text-xs font-bold text-amber-100">
+                <span>Fynn</span>
+                <ArrowRight className="h-3 w-3 text-amber-300 transition group-hover:translate-x-0.5" />
+              </div>
+              <div className="hidden max-w-[130px] truncate text-[10px] text-amber-200/80 sm:block">
+                {studyQueue[0]?.title ?? 'Studien-Helfer'}
+              </div>
             </div>
-          </div>
 
-          {openPendenzenCount > 0 && (
-            <span className="absolute -top-2.5 -right-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-1.5 font-mono-code text-[11px] font-bold text-white shadow-lg">
-              {openPendenzenCount}
-            </span>
-          )}
-        </button>
+            {openPendenzenCount > 0 && (
+              <span className="absolute -top-2 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-1.5 font-mono-code text-[10px] font-bold text-white shadow-lg">
+                {openPendenzenCount}
+              </span>
+            )}
+          </button>
+        )}
 
-        {/* Secondary Companion Button: Ollie */}
-        <button
-          onClick={handlePressOwl}
-          className={`group relative flex items-center gap-2 rounded-2xl border px-3 py-2.5 shadow-xl backdrop-blur-md transition-all hover:-translate-y-0.5 ${
-            openCompanion === 'explore'
-              ? 'border-sky-300 bg-gradient-to-r from-sky-500/30 to-indigo-500/25 ring-2 ring-sky-400/40'
-              : 'border-sky-400/40 bg-[#121c33]/95 hover:border-sky-300'
-          }`}
-          title="Klicken = Ollie führt dich zu Bibelversen & Büchern!"
-        >
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/20">
-            <OwlSvg className="h-7 w-7 transition group-hover:scale-110" />
-          </div>
-          <div className="hidden text-left sm:block">
-            <div className="text-xs font-bold text-sky-100">Ollie</div>
-            <div className="max-w-[90px] truncate text-[10px] text-sky-200/80">Bibel & Buch</div>
-          </div>
+        {showOwl && (
+          <button
+            onClick={handlePressOwl}
+            className={`group relative flex items-center gap-2 rounded-2xl border px-3 py-2 shadow-xl backdrop-blur-xl transition-all hover:-translate-y-0.5 ${
+              openCompanion === 'explore'
+                ? 'border-sky-300 bg-gradient-to-r from-sky-500/30 to-indigo-500/25 ring-2 ring-sky-400/40'
+                : 'border-sky-400/45 bg-[#111b31]/92 hover:border-sky-300'
+            }`}
+            title="Ollie (Bibel & Bücher-Helfer): Klicken für deinen nächsten Vorschlag"
+          >
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 ring-1 ring-sky-400/30">
+              <OwlSvg className="h-7 w-7 transition group-hover:scale-110" />
+            </div>
+            <div className="text-left">
+              <div className="flex items-center gap-1 text-xs font-bold text-sky-100">
+                <span>Ollie</span>
+                <ArrowRight className="h-3 w-3 text-sky-300 transition group-hover:translate-x-0.5" />
+              </div>
+              <div className="hidden max-w-[115px] truncate text-[10px] text-sky-200/80 sm:block">
+                {focusRealm === 'personal'
+                  ? exploreQueue[0]?.title ?? 'Bibel & Buch'
+                  : 'Bibel & Buch'}
+              </div>
+            </div>
 
-          {dueExploreCount > 0 && (
-            <span className="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-sky-400 px-1.5 font-mono-code text-[10px] font-bold text-slate-950 shadow">
-              {dueExploreCount}
-            </span>
-          )}
-        </button>
+            {dueExploreCount > 0 && (
+              <span className="absolute -top-2 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-sky-400 px-1.5 font-mono-code text-[10px] font-bold text-slate-950 shadow">
+                {dueExploreCount}
+              </span>
+            )}
+          </button>
+        )}
       </div>
     </div>
   );

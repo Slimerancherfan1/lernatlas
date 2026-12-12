@@ -55,6 +55,7 @@ import {
   BossTrophy,
   CurveballQuestion,
   CustomSubject,
+  FocusRealm,
   GeminiLinksConfig,
   GeminiSessionRecord,
   HeroClassId,
@@ -154,6 +155,7 @@ interface LearningContextValue {
   recordTopicCurveballResult: (topicId: string, passed: boolean) => void;
   updateSubjectExamConfig: (subjectId: string, patch: Partial<SubjectExamConfig>) => void;
   selectHeroClass: (classId: HeroClassId) => void;
+  setFocusRealm: (realm: FocusRealm) => void;
   unlockSkillNode: (nodeId: string, payWith: 'sp' | 'coins') => boolean;
   claimMilestone: (milestoneId: string) => boolean;
   setResourceLink: (fileKey: string, url: string) => void;
@@ -690,6 +692,7 @@ function migrateStateToV2(parsed: LearningState): LearningState {
         subjectExamConfigs: { ...DEFAULT_SUBJECT_EXAM_CONFIGS },
         bossHistory: [],
         heroClass: null,
+        focusRealm: 'both',
         unlockedSkillIds: [],
         claimedMilestoneIds: [],
         bonusSkillPoints: 0,
@@ -787,6 +790,9 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   }
   if (parsed.profile.heroClass === undefined) {
     parsed.profile.heroClass = null;
+  }
+  if (!parsed.profile.focusRealm) {
+    parsed.profile.focusRealm = 'both';
   }
   if (!Array.isArray(parsed.profile.unlockedSkillIds)) {
     parsed.profile.unlockedSkillIds = [];
@@ -2112,6 +2118,17 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     pushToast(0, `Klasse gewählt: ${classDef.name}`, undefined, 0);
   };
 
+  const setFocusRealm = (realm: FocusRealm) => {
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        focusRealm: realm,
+      },
+    }));
+    soundFx.playCompanionHop(stateRef.current.profile.soundEnabled);
+  };
+
   const unlockSkillNode = (nodeId: string, payWith: 'sp' | 'coins'): boolean => {
     const node = SKILL_TREE_NODES.find((n) => n.id === nodeId);
     if (!node) return false;
@@ -2965,6 +2982,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         recordTopicCurveballResult,
         updateSubjectExamConfig,
         selectHeroClass,
+        setFocusRealm,
         unlockSkillNode,
         claimMilestone,
         setResourceLink,

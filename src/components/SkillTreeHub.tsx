@@ -32,9 +32,10 @@ import {
   SkillNodeDef,
 } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
-import { HeroClassId } from '../types/learning';
+import { FocusRealm, HeroClassId } from '../types/learning';
 
 interface SkillTreeHubProps {
+  focusRealm?: FocusRealm;
   onOpenWorld: () => void;
 }
 
@@ -48,7 +49,10 @@ const BRANCH_COLOR_MAP: Record<SkillBranchId, string> = {
   reallife: '#2dd4bf',
 };
 
-export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({ onOpenWorld }) => {
+export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
+  focusRealm = 'both',
+  onOpenWorld,
+}) => {
   const { state, allTopics, selectHeroClass, unlockSkillNode, claimMilestone } =
     useLearningStore();
 
@@ -236,6 +240,31 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({ onOpenWorld }) => {
           </div>
         )}
       </div>
+
+      {/* Personal Mode Connection Banner */}
+      {focusRealm !== 'study' && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-400/35 bg-sky-500/10 px-4 py-3 text-xs text-sky-100">
+          <div className="flex items-center gap-2">
+            <BookMarked className="h-4 w-4 shrink-0 text-sky-300" />
+            <span>
+              <strong>Auch für Bibelverse &amp; Bücher:</strong> Der Ast{' '}
+              <strong className="text-emerald-300">Gedächtnis &amp; Spaced Rep</strong> (+Münzen bei Versen &amp; Büchern),{' '}
+              <strong className="text-teal-300">Reallife-Meisterschaft</strong> und die neuen{' '}
+              <strong className="text-sky-200">Bibel &amp; Bücher-Meilensteine</strong> zahlen direkt auf dein persönliches Wachstum ein.
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setSubTab('milestones');
+              setMilestoneCat('Bibel & Bücher');
+            }}
+            className="rounded-lg border border-sky-400/40 bg-sky-500/20 px-3 py-1 font-bold text-sky-100 hover:bg-sky-500/30"
+          >
+            Bibel &amp; Bücher-Meilensteine →
+          </button>
+        </div>
+      )}
 
       {/* Sub-Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -455,13 +484,36 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({ onOpenWorld }) => {
                   >
                     <defs>
                       <radialGradient id="skillCoreBg" cx="50%" cy="50%" r="55%">
-                        <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.14" />
-                        <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.06" />
+                        <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.16" />
+                        <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.07" />
                         <stop offset="100%" stopColor="#070d1a" stopOpacity="0" />
                       </radialGradient>
+                      <filter id="skillGlow" x="-40%" y="-40%" width="180%" height="180%">
+                        <feGaussianBlur stdDeviation="4" result="blur" />
+                        <feMerge>
+                          <feMergeNode in="blur" />
+                          <feMergeNode in="SourceGraphic" />
+                        </feMerge>
+                      </filter>
                     </defs>
 
                     <rect x="-30" y="-30" width="1340" height="1100" fill="url(#skillCoreBg)" />
+
+                    {/* Constellation Stars */}
+                    {[
+                      [120, 140], [260, 90], [990, 120], [1140, 260],
+                      [150, 860], [1080, 880], [520, 70], [790, 960],
+                    ].map(([sx, sy], idx) => (
+                      <circle
+                        key={`star-${idx}`}
+                        cx={sx}
+                        cy={sy}
+                        r={1.8}
+                        fill="#bae6fd"
+                        className="animate-twinkle"
+                        style={{ animationDelay: `${idx * 0.45}s` }}
+                      />
+                    ))}
 
                     {/* Tier Rings */}
                     {[135, 245, 355, 455].map((r) => (
@@ -557,16 +609,18 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({ onOpenWorld }) => {
                         >
                           {reachable && (
                             <circle
-                              r={r + 6}
+                              r={r + 7}
                               fill="none"
                               stroke={color}
-                              strokeWidth="1.5"
-                              opacity="0.55"
+                              strokeWidth="1.6"
+                              strokeDasharray="4 3"
+                              opacity="0.7"
+                              className="animate-pulse"
                             />
                           )}
                           {isSel && (
                             <circle
-                              r={r + 9}
+                              r={r + 10}
                               fill="none"
                               stroke="#fde047"
                               strokeWidth="2.5"
@@ -577,6 +631,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({ onOpenWorld }) => {
                             fill={unlocked ? color : reachable ? '#1e293b' : '#0f172a'}
                             stroke={unlocked ? '#ffffff' : reachable ? color : '#475569'}
                             strokeWidth={unlocked ? 2.5 : 1.8}
+                            filter={unlocked ? 'url(#skillGlow)' : undefined}
                           />
                           {node.realLifeHabit && (
                             <circle cx={r - 3} cy={-r + 3} r={5} fill="#2dd4bf" stroke="#070d1a" />
@@ -737,6 +792,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({ onOpenWorld }) => {
                   'Spaced Rep',
                   'Curveballs & Auswendig',
                   'Bosskämpfe',
+                  'Bibel & Bücher',
                   'Welt & Klasse',
                 ] as const
               ).map((cat) => (

@@ -944,6 +944,7 @@ export type MilestoneCategory =
   | 'Spaced Rep'
   | 'Curveballs & Auswendig'
   | 'Bosskämpfe'
+  | 'Bibel & Bücher'
   | 'Welt & Klasse';
 
 export interface MilestoneDef {
@@ -1276,6 +1277,56 @@ export const MILESTONES: MilestoneDef[] = [
     rewardXp: 90,
     rewardSp: 1,
     measure: (s) => (s.profile.unlockedWorldItems ?? []).length,
+  },
+
+  // Bibel & Bücher (3)
+  {
+    id: 'ms-bible-3',
+    category: 'Bibel & Bücher',
+    title: 'Wort im Herzen',
+    description: 'Übe 3 Bibelverse aktiv (Mindestens 1 Wiederholung oder 50%+ Mastery).',
+    target: 3,
+    rewardCoins: 45,
+    rewardXp: 70,
+    rewardSp: 1,
+    measure: (s) =>
+      (s.bibleVerses ?? []).filter((v) => v.repetitions > 0 || v.mastery >= 50).length,
+  },
+  {
+    id: 'ms-books-5',
+    category: 'Bibel & Bücher',
+    title: 'Buch-Entdecker',
+    description: 'Meistere 5 Kern-Facts aus deinen Büchern & Obsidian-Notizen.',
+    target: 5,
+    rewardCoins: 50,
+    rewardXp: 75,
+    rewardSp: 1,
+    measure: (s) =>
+      (s.books ?? []).reduce(
+        (sum, b) => sum + b.facts.filter((f) => f.mastered).length,
+        0
+      ),
+  },
+  {
+    id: 'ms-holistic',
+    category: 'Bibel & Bücher',
+    title: 'Ganzheitlich wachsen',
+    description: 'Sei sowohl im Studium (min. 1 Thema) als auch bei Bibelversen oder Büchern aktiv.',
+    target: 2,
+    rewardCoins: 65,
+    rewardXp: 90,
+    rewardSp: 1,
+    measure: (s, topics) => {
+      const hasStudy = topics.some(
+        (t) =>
+          (s.topicProgress[t.id]?.repetitions ?? 0) > 0 ||
+          Object.values(s.topicProgress[t.id]?.workflowSteps ?? {}).some(Boolean)
+      );
+      const hasPersonal =
+        (s.bibleVerses ?? []).some((v) => v.repetitions > 0) ||
+        (s.books ?? []).some((b) => b.facts.some((f) => f.mastered));
+      return (hasStudy ? 1 : 0) + (hasPersonal ? 1 : 0);
+    },
   },
 ];
 

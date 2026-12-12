@@ -1,10 +1,12 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  BookMarked,
   BookOpen,
   Check,
   CheckCircle2,
   ExternalLink,
   Eye,
+  GraduationCap,
   HelpCircle,
   MessageSquare,
   Plus,
@@ -22,14 +24,23 @@ import {
   resolveNotebookUrl,
 } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
+import { CurveballQuestion, FocusRealm } from '../types/learning';
 
 interface CurveballArenaProps {
   initialTopicId?: string;
+  focusRealm?: FocusRealm;
   onOpenSettings: () => void;
+}
+
+interface EnrichedCurveball extends CurveballQuestion {
+  sourceKind: 'study' | 'bible' | 'book';
+  sourceBadge: string;
+  targetItemId?: string;
 }
 
 export const CurveballArena: React.FC<CurveballArenaProps> = ({
   initialTopicId,
+  focusRealm = 'both',
   onOpenSettings,
 }) => {
   const {
@@ -39,7 +50,11 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
     addCustomCurveballsBatch,
     recordTopicReview,
     recordTopicCurveballResult,
+    reviewBibleVerse,
+    awardXp,
   } = useLearningStore();
+
+  const [arenaMode, setArenaMode] = useState<FocusRealm>(focusRealm);
   const [filterTopicId, setFilterTopicId] = useState<string>(initialTopicId ?? 'all');
   const [activeIndex, setActiveIndex] = useState(0);
   const [userAnswer, setUserAnswer] = useState('');
@@ -51,19 +66,120 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
   const [geminiImportError, setGeminiImportError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
+  useEffect(() => {
+    setArenaMode(focusRealm);
+    setActiveIndex(0);
+    if (focusRealm === 'personal') {
+      setFilterTopicId('all');
+    }
+  }, [focusRealm]);
+
   // New custom curveball fields
-  const [newTopicId, setNewTopicId] = useState(initialTopicId ?? allTopics[0]?.id ?? 'ling-01');
+  const [newTopicId, setNewTopicId] = useState(
+    focusRealm === 'personal'
+      ? 'personal-bible'
+      : initialTopicId ?? allTopics[0]?.id ?? 'ling-01'
+  );
   const [newQuestion, setNewQuestion] = useState('');
   const [newHint, setNewHint] = useState('');
   const [newAnswer, setNewAnswer] = useState('');
   const [newDiff, setNewDiff] = useState<'tricky' | 'fies' | 'boss'>('fies');
 
+  const studyQuestions = useMemo<EnrichedCurveball[]>(() => {
+    const builtIn = allTopics.flatMap((t) =>
+      t.curveballs.map((q) => ({
+        ...q,
+        sourceKind: 'study' as const,
+        sourceBadge: `Thema ${t.number}: ${t.title}`,
+      }))
+    );
+    const customStudy = state.profile.customCurveballs
+      .filter((q) => !q.topicId.startsWith('personal-'))
+      .map((q) => {
+        const t = allTopics.find((top) => top.id === q.topicId);
+        return {
+          ...q,
+          sourceKind: 'study' as const,
+          sourceBadge: t ? `Thema ${t.number}: ${t.title}` : 'Studium',
+        };
+      });
+    return [...customStudy, ...builtIn];
+  }, [allTopics, state.profile.customCurveballs]);
+
+  const personalQuestions = useMemo<EnrichedCurveball[]>(() => {
+    const customPersonal: EnrichedCurveball[] = state.profile.customCurveballs
+      .filter((q) => q.topicId.startsWith('personal-'))
+      .map((q) => ({
+        ...q,
+        sourceKind: q.topicId === 'personal-books' ? 'book' : 'bible',
+        sourceBadge:
+          q.topicId === 'personal-books' ? 'Buch (Eigen)' : 'Bibelvers (Eigen)',
+      }));
+
+    const bibleGenerated: EnrichedCurveball[] = (state.bibleVerses ?? []).flatMap((v) => {
+      const firstChunk = v.chunks[0] ?? v.text.slice(0, 60);
+      const lastChunk = v.chunks[v.chunks.length - 1] ?? v.text.slice(-50);
+      return [
+        {
+          id: `cb-verse-transfer-${v.id}`,
+          topicId: `verse-${v.id}`,
+          question: `Alltags-Transfer zu ${v.reference} (${v.theme}): Was bedeutet dieser Vers konkret für eine schwierige Situation in deiner Woche — und wie lautet der Kernsatz wortwörtlich?`,
+          trapHint: `Denke an das Thema „${v.theme}“ und starte mit: „${firstChunk.slice(0, 32)}...“`,
+          idealAnswer: `${v.reference} (${v.translation}): „${v.text}“ — Konkreter Transfer: Sich bewusst auf ${v.theme} ausrichten statt aus eigener Hektik zu reagieren.`,
+          difficulty: 'tricky' as const,
+          sourceKind: 'bible' as const,
+          sourceBadge: `Bibelvers · ${v.reference}`,
+          targetItemId: v.id,
+        },
+        {
+          id: `cb-verse-recall-${v.id}`,
+          topicId: `verse-${v.id}`,
+          question: `Lücken-Check ${v.reference}: Wie geht der Vers nach „${firstChunk}“ genau weiter bis zum Schluss?`,
+          trapHint: `Achte auf den exakten Wortlaut am Ende: „...${lastChunk.slice(-28)}“`,
+          idealAnswer: `Vollständiger Wortlaut: „${v.text}“`,
+          difficulty: 'fies' as const,
+          sourceKind: 'bible' as const,
+          sourceBadge: `Bibelvers · ${v.reference}`,
+          targetItemId: v.id,
+        },
+      ];
+    });
+
+    const bookGenerated: EnrichedCurveball[] = (state.books ?? []).flatMap((b) => {
+      const explicit: EnrichedCurveball[] = (b.curveballs ?? []).map((cb) => ({
+        ...cb,
+        sourceKind: 'book' as const,
+        sourceBadge: `Buch · ${b.title}`,
+        targetItemId: b.id,
+      }));
+      const factTransfer: EnrichedCurveball[] = b.facts.slice(0, 2).map((f) => ({
+        id: `cb-book-${b.id}-${f.id}`,
+        topicId: `book-${b.id}`,
+        question: `Buch-Transfer (${b.title}): Warum ist die Erkenntnis „${f.text}“ in der Praxis entscheidend — und welche Falle vermeidest du damit?`,
+        trapHint: `Denke an den Kernnutzen aus „${b.title}“ (${b.author}): ${b.bigPicture.slice(0, 80)}...`,
+        idealAnswer: `${f.text} — Warum das zählt: ${f.whyItMatters}`,
+        difficulty: 'tricky' as const,
+        sourceKind: 'book' as const,
+        sourceBadge: `Buch · ${b.title}`,
+        targetItemId: b.id,
+      }));
+      return [...explicit, ...factTransfer];
+    });
+
+    return [...customPersonal, ...bibleGenerated, ...bookGenerated];
+  }, [state.profile.customCurveballs, state.bibleVerses, state.books]);
+
   const questions = useMemo(() => {
-    const builtIn = allTopics.flatMap((t) => t.curveballs);
-    const combined = [...state.profile.customCurveballs, ...builtIn];
-    if (filterTopicId === 'all') return combined;
-    return combined.filter((q) => q.topicId === filterTopicId);
-  }, [allTopics, state.profile.customCurveballs, filterTopicId]);
+    let pool: EnrichedCurveball[] = [];
+    if (arenaMode === 'study') pool = studyQuestions;
+    else if (arenaMode === 'personal') pool = personalQuestions;
+    else pool = [...studyQuestions, ...personalQuestions];
+
+    if (filterTopicId === 'all') return pool;
+    if (filterTopicId === 'only-bible') return pool.filter((q) => q.sourceKind === 'bible');
+    if (filterTopicId === 'only-books') return pool.filter((q) => q.sourceKind === 'book');
+    return pool.filter((q) => q.topicId === filterTopicId);
+  }, [arenaMode, studyQuestions, personalQuestions, filterTopicId]);
 
   const currentQ = questions[activeIndex % Math.max(1, questions.length)];
   const currentTopic = allTopics.find((t) => t.id === currentQ?.topicId);
@@ -95,7 +211,10 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
 
   const handleImportGeminiCurveballs = () => {
     setGeminiImportError(null);
-    const fallbackTopicId = filterTopicId === 'all' ? allTopics[0]?.id ?? 'ling-01' : filterTopicId;
+    const fallbackTopicId =
+      filterTopicId === 'all' || filterTopicId.startsWith('only-')
+        ? allTopics[0]?.id ?? 'ling-01'
+        : filterTopicId;
     const imported = parseImportedCurveballs(geminiJsonInput, fallbackTopicId);
     if (imported.length === 0) {
       setGeminiImportError(
@@ -125,13 +244,23 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
 
   const handleSelfRate = (quality: 1 | 2 | 3 | 4 | 5) => {
     if (!currentQ) return;
-    recordTopicCurveballResult(currentQ.topicId, quality >= 3);
-    recordTopicReview(
-      currentQ.topicId,
-      quality,
-      `Curveball gelöst (${currentTopic?.title ?? 'Linguistik'})`,
-      'curveball'
-    );
+    if (currentQ.sourceKind === 'bible' && currentQ.targetItemId) {
+      reviewBibleVerse(currentQ.targetItemId, quality);
+    } else if (currentQ.sourceKind === 'study' && currentTopic) {
+      recordTopicCurveballResult(currentQ.topicId, quality >= 3);
+      recordTopicReview(
+        currentQ.topicId,
+        quality,
+        `Curveball gelöst (${currentTopic.title})`,
+        'curveball'
+      );
+    } else {
+      awardXp(
+        quality >= 3 ? 25 : 10,
+        `Curveball gemeistert (${currentQ.sourceBadge})`,
+        currentQ.sourceKind === 'bible' ? 'bible' : 'book'
+      );
+    }
     setActiveIndex((i) => (i + 1) % Math.max(1, questions.length));
     resetCardState();
   };
@@ -151,7 +280,10 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
     setNewHint('');
     setNewAnswer('');
     setShowCreateForm(false);
-    setFilterTopicId(newTopicId);
+    if (newTopicId.startsWith('personal-') && arenaMode === 'study') {
+      setArenaMode('both');
+    }
+    setFilterTopicId(newTopicId.startsWith('personal-') ? 'all' : newTopicId);
     setActiveIndex(0);
     resetCardState();
   };
@@ -159,21 +291,51 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
   return (
     <div className="mx-auto max-w-5xl space-y-6 p-4 sm:p-6">
       {/* Header & Controls */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-sky-500/30 bg-[#121a2d] p-5">
+      <div className="glass-panel flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-sky-500/30 p-5">
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-sky-300">
             <Zap className="h-4 w-4" />
-            <span>Prüfungs-Dojo</span>
+            <span>Prüfungs- &amp; Transfer-Dojo</span>
           </div>
           <h1 className="mt-0.5 font-display text-2xl font-bold text-white">
             Curveball-Arena
           </h1>
           <p className="text-xs text-slate-400">
-            Knifflige Transferfragen aus deinen PH-Lösungen & eigene fiese Prüfungsfallen.
+            Knifflige Transferfragen für Studium, Bibelverse &amp; Bücher.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Arena Mode Filter */}
+          <div className="flex items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/90 p-1">
+            {(
+              [
+                { id: 'study', label: 'Studium', icon: <GraduationCap className="h-3.5 w-3.5" /> },
+                { id: 'both', label: 'Beides', icon: <Zap className="h-3.5 w-3.5" /> },
+                { id: 'personal', label: 'Bibel & Buch', icon: <BookMarked className="h-3.5 w-3.5" /> },
+              ] as const
+            ).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => {
+                  setArenaMode(m.id);
+                  setFilterTopicId('all');
+                  setActiveIndex(0);
+                  resetCardState();
+                }}
+                className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                  arenaMode === m.id
+                    ? 'bg-sky-400 text-slate-950'
+                    : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {m.icon}
+                <span>{m.label}</span>
+              </button>
+            ))}
+          </div>
+
           <select
             value={filterTopicId}
             onChange={(e) => {
@@ -183,12 +345,22 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
             }}
             className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white focus:border-sky-400 focus:outline-none"
           >
-            <option value="all">Alle Gebiete ({questions.length})</option>
-            {allTopics.map((t) => (
-              <option key={t.id} value={t.id}>
-                Thema {t.number}: {t.title}
-              </option>
-            ))}
+            <option value="all">Alle ({questions.length})</option>
+            {arenaMode !== 'study' && (
+              <optgroup label="Persönlich · Bibel & Bücher">
+                <option value="only-bible">Nur Bibelverse</option>
+                <option value="only-books">Nur Bücher &amp; Notizen</option>
+              </optgroup>
+            )}
+            {arenaMode !== 'personal' && (
+              <optgroup label="Studium · Themen">
+                {allTopics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Thema {t.number}: {t.title}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
 
           <button
@@ -199,13 +371,15 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
             <span>Eigener Curveball</span>
           </button>
 
-          <button
-            onClick={() => setShowGeminiImport((v) => !v)}
-            className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Mit Gemini generieren & importieren</span>
-          </button>
+          {arenaMode !== 'personal' && (
+            <button
+              onClick={() => setShowGeminiImport((v) => !v)}
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Mit Gemini generieren</span>
+            </button>
+          )}
           <button
             onClick={onOpenSettings}
             title="Gemini-Links anpassen"
@@ -225,7 +399,7 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
                 Neue Curveballs mit Gemini Notebook / Chat erstellen
               </div>
               <p className="text-xs text-slate-300">
-                1. Prompt kopieren & im Notebook auf deinen Skripten ausführen · 2. JSON-Antwort hier einfügen:
+                1. Prompt kopieren &amp; im Notebook auf deinen Skripten ausführen · 2. JSON-Antwort hier einfügen:
               </p>
             </div>
             <button
@@ -297,7 +471,7 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
           className="space-y-3 rounded-2xl border border-amber-400/40 bg-[#152036] p-5"
         >
           <div className="text-sm font-bold text-amber-200">
-            Eigene Prüfungs-Curveball-Frage entwerfen (+25 XP)
+            Eigene Curveball-Frage entwerfen (+25 XP)
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <select
@@ -305,11 +479,17 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
               onChange={(e) => setNewTopicId(e.target.value)}
               className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-white"
             >
-              {allTopics.map((t) => (
-                <option key={t.id} value={t.id}>
-                  Thema {t.number}: {t.title}
-                </option>
-              ))}
+              <optgroup label="Persönlich">
+                <option value="personal-bible">Bibelverse (Persönlich)</option>
+                <option value="personal-books">Bücher &amp; Notizen</option>
+              </optgroup>
+              <optgroup label="Studium · Themen">
+                {allTopics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Thema {t.number}: {t.title}
+                  </option>
+                ))}
+              </optgroup>
             </select>
             <select
               value={newDiff}
@@ -325,7 +505,7 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
             value={newQuestion}
             onChange={(e) => setNewQuestion(e.target.value)}
             rows={2}
-            placeholder="Deine Curveball-Frage (z.B. ein kniffliger Satz oder ein scheinbarer Widerspruch)..."
+            placeholder="Deine Curveball-Frage (z.B. ein kniffliger Satz, ein Vers-Transfer oder eine Buch-Anwendung)..."
             className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
           />
           <input
@@ -338,7 +518,7 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
             value={newAnswer}
             onChange={(e) => setNewAnswer(e.target.value)}
             rows={2}
-            placeholder="Deine Musterlösung (Begründung mit Fachbegriffen)..."
+            placeholder="Deine Musterlösung..."
             className="w-full rounded-xl border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
           />
           <div className="flex justify-end gap-2">
@@ -360,18 +540,24 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
       )}
 
       {/* Active Curveball Card */}
-      {currentQ && (
-        <div className="rounded-2xl border border-slate-800 bg-[#111829] p-6 shadow-xl">
+      {currentQ ? (
+        <div className="glass-panel rounded-2xl border border-slate-800 p-6 shadow-xl">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-lg bg-slate-800 px-2.5 py-1 font-mono-code text-xs text-amber-200">
                 Frage {(activeIndex % questions.length) + 1} / {questions.length}
               </span>
-              {currentTopic && (
-                <span className="text-xs font-semibold text-slate-400">
-                  Thema {currentTopic.number}: {currentTopic.title}
-                </span>
-              )}
+              <span
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold ${
+                  currentQ.sourceKind === 'bible'
+                    ? 'border-sky-400/40 bg-sky-500/15 text-sky-200'
+                    : currentQ.sourceKind === 'book'
+                    ? 'border-indigo-400/40 bg-indigo-500/15 text-indigo-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+              >
+                {currentQ.sourceBadge}
+              </span>
               {currentQ.isUserCreated && (
                 <span className="rounded bg-amber-500/20 px-2 py-0.5 text-[10px] font-bold text-amber-300">
                   Von dir erstellt
@@ -423,7 +609,11 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
               value={userAnswer}
               onChange={(e) => setUserAnswer(e.target.value)}
               rows={4}
-              placeholder="Formuliere hier deine Prüfungsantwort (Fachbegriff + Probe + Begründung)..."
+              placeholder={
+                currentQ.sourceKind === 'study'
+                  ? 'Formuliere hier deine Prüfungsantwort (Fachbegriff + Probe + Begründung)...'
+                  : 'Formuliere hier deine Antwort aus dem Kopf oder übertrage sie auf deinen Alltag...'
+              }
               className="w-full rounded-xl border border-slate-700 bg-slate-900/90 p-3.5 text-sm text-white placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
             />
 
@@ -448,15 +638,17 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
                   <ExternalLink className="h-3 w-3" />
                 </button>
 
-                <button
-                  onClick={() => handleLaunchEvaluate('notebook')}
-                  disabled={!userAnswer.trim()}
-                  className="flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
-                  title="Antwort im Gemini Notebook anhand der Skripte prüfen"
-                >
-                  {copiedId === 'eval-notebook' ? <Check className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
-                  <span>{copiedId === 'eval-notebook' ? 'Kopiert!' : 'Notebook'}</span>
-                </button>
+                {currentQ.sourceKind === 'study' && (
+                  <button
+                    onClick={() => handleLaunchEvaluate('notebook')}
+                    disabled={!userAnswer.trim()}
+                    className="flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-40"
+                    title="Antwort im Gemini Notebook anhand der Skripte prüfen"
+                  >
+                    {copiedId === 'eval-notebook' ? <Check className="h-3.5 w-3.5" /> : <BookOpen className="h-3.5 w-3.5" />}
+                    <span>{copiedId === 'eval-notebook' ? 'Kopiert!' : 'Notebook'}</span>
+                  </button>
+                )}
 
                 <button
                   onClick={() => setShowIdeal((v) => !v)}
@@ -494,31 +686,35 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
 
               <div className="border-t border-emerald-500/20 pt-3">
                 <div className="mb-2 text-xs text-slate-300">
-                  Wie sicher warst du? (Aktualisiert dein Spaced Repetition Intervall & gibt XP)
+                  Wie sicher warst du? (Aktualisiert dein Spaced Repetition Intervall &amp; gibt XP)
                 </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     onClick={() => handleSelfRate(2)}
                     className="rounded-lg border border-orange-400/40 bg-orange-500/15 px-3 py-1.5 text-xs font-semibold text-orange-200 hover:bg-orange-500/25"
                   >
-                    In die Falle getappt (morgen wieder)
+                    Noch unsicher (morgen wieder)
                   </button>
                   <button
                     onClick={() => handleSelfRate(4)}
                     className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
                   >
-                    Grundidee getroffen (+45 XP)
+                    Grundidee getroffen (+XP)
                   </button>
                   <button
                     onClick={() => handleSelfRate(5)}
                     className="rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
                   >
-                    Prüfungsreif geknackt! (+45 XP)
+                    Sicher geknackt! (+XP)
                   </button>
                 </div>
               </div>
             </div>
           )}
+        </div>
+      ) : (
+        <div className="rounded-2xl border border-dashed border-slate-700 p-8 text-center text-sm text-slate-400">
+          Keine Curveballs für diesen Filter gefunden. Wähle oben «Beides» oder füge Bibelverse/Bücher hinzu.
         </div>
       )}
     </div>
