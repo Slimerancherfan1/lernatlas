@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
@@ -6,28 +6,36 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Coins,
   Download,
   ExternalLink,
   FileText,
   GitBranch,
   Headphones,
+  Layers,
   Lightbulb,
+  Link2,
+  Loader2,
   Plus,
+  RotateCw,
   Sparkles,
   Star,
   Swords,
+  Trash2,
   Zap,
 } from 'lucide-react';
 import {
+  buildMindmapSkinningPrompt,
   buildTopicStudyPrompt,
   launchWithPrompt,
   resolveGeminiChatUrl,
   resolveNotebookUrl,
 } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
-import { TopicRegion } from '../types/learning';
+import { StudyWorkflowStepId, TopicRegion } from '../types/learning';
 import { downloadMarkdownFile, exportTopicToObsidianMarkdown } from '../utils/obsidian';
 import { formatRelativeDue } from '../utils/spacedRepetition';
+import { getCompletedWorkflowCount, STUDY_WORKFLOW_STEPS } from '../utils/workflow';
 
 interface TopicExplorerProps {
   topic: TopicRegion;
@@ -53,9 +61,16 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
     toggleBranchStar,
     toggleLernziel,
     togglePrimitiveMastered,
+    toggleWorkflowStep,
+    setResourceLink,
+    addTopicResource,
+    deleteTopicResource,
+    addTopicPrimitive,
+    resolveDriveFileUrl,
     addPersonalBranch,
     updatePersonalNotes,
     markQuestionMastered,
+    driveSync,
   } = useLearningStore();
 
   const progress = state.topicProgress[topic.id];
@@ -72,7 +87,43 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
   const [branchTitle, setBranchTitle] = useState('');
   const [branchSummary, setBranchSummary] = useState('');
   const [branchDetail, setBranchDetail] = useState('');
-  const [copiedBtn, setCopiedBtn] = useState<'notebook' | 'chat' | null>(null);
+  const [copiedBtn, setCopiedBtn] = useState<'notebook' | 'chat' | 'skin' | null>(null);
+
+  // Resource links & local PH file detection
+  const [localPhFiles, setLocalPhFiles] = useState<string[]>([]);
+  const [resolvingFile, setResolvingFile] = useState<string | null>(null);
+  const [editingFileLink, setEditingFileLink] = useState<string | null>(null);
+  const [fileLinkDraft, setFileLinkDraft] = useState('');
+  const [showAddResource, setShowAddResource] = useState(false);
+  const [newResLabel, setNewResLabel] = useState('');
+  const [newResUrl, setNewResUrl] = useState('');
+  const [newResKind, setNewResKind] = useState<'pdf' | 'drive' | 'mindmap' | 'link'>('pdf');
+
+  // Flashcards mode & add custom flashcard
+  const [flashcardQuizMode, setFlashcardQuizMode] = useState(false);
+  const [flashcardIndex, setFlashcardIndex] = useState(0);
+  const [flashcardFlipped, setFlashcardFlipped] = useState(false);
+  const [showAddPrimitive, setShowAddPrimitive] = useState(false);
+  const [newPrimTerm, setNewPrimTerm] = useState('');
+  const [newPrimDef, setNewPrimDef] = useState('');
+  const [newPrimExample, setNewPrimExample] = useState('');
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const isLocal =
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    if (!isLocal) return;
+    fetch('/api/ph-files')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { available?: boolean; files?: Array<{ name: string }> } | null) => {
+        if (data?.files) {
+          setLocalPhFiles(data.files.map((f) => f.name));
+        }
+      })
+      .catch(() => {
+        // ignore when static preview without API
+      });
+  }, []);
 
   const handleLaunchTopicBridge = (mode: 'notebook' | 'chat') => {
     const prompt = buildTopicStudyPrompt(state, topic, mode);
@@ -85,7 +136,77 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
     window.setTimeout(() => setCopiedBtn((prev) => (prev === mode ? null : prev)), 2000);
   };
 
+  const handleLaunchSkinningBridge = () => {
+    const prompt = buildMindmapSkinningPrompt(state, topic);
+    const url = resolveGeminiChatUrl(state.profile.geminiLinks);
+    void launchWithPrompt(prompt, url);
+    setCopiedBtn('skin');
+    window.setTimeout(() => setCopiedBtn((prev) => (prev === 'skin' ? null : prev)), 2000);
+  };
+
+  const handleOpenSourceFile = async (fileName: string) => {
+    const saved = state.profile.resourceLinks?.[fileName];
+    if (saved) {
+      window.open(saved, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    const isLocal =
+      typeof window !== 'undefined' &&
+      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+    const normalize = (s: string) =>
+      s
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9.]+/g, '');
+    const hasLocal =
+      isLocal && localPhFiles.some((f) => f === fileName || normalize(f) === normalize(fileName));
+
+    if (hasLocal) {
+      window.open(`/api/ph-file?name=${encodeURIComponent(fileName)}`, '_blank', 'noopener,noreferrer');
+      return;
+    }
+
+    if (driveSync.clientId) {
+      setResolvingFile(fileName);
+      const foundUrl = await resolveDriveFileUrl(fileName);
+      setResolvingFile(null);
+      if (foundUrl) {
+        window.open(foundUrl, '_blank', 'noopener,noreferrer');
+        return;
+      }
+    }
+
+    const driveSearch = `https://drive.google.com/drive/search?q=${encodeURIComponent(
+      fileName.replace(/\.[^.]+$/, '')
+    )}`;
+    window.open(driveSearch, '_blank', 'noopener,noreferrer');
+  };
+
+  const handleWorkflowQuickAction = (stepId: StudyWorkflowStepId) => {
+    if (stepId === 'pre_study') {
+      document.getElementById('topic-resources-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else if (stepId === 'mindmap') {
+      setActiveTab('mindmap');
+      setTimeout(() => {
+        document.getElementById('topic-mindmap-tree')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    } else if (stepId === 'seminar_details') {
+      setActiveTab('mindmap');
+      setTimeout(() => {
+        document.getElementById('topic-notes-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 60);
+    } else if (stepId === 'skin_mindmap') {
+      handleLaunchSkinningBridge();
+    } else if (stepId === 'curveballs_flashcards') {
+      onStartCurveball(topic.id);
+    }
+  };
+
   const allBranches = [...topic.boneStructure, ...(progress?.personalBranches ?? [])];
+  const allPrimitives = [...topic.primitives, ...(progress?.personalPrimitives ?? [])];
+  const wfDoneCount = getCompletedWorkflowCount(progress);
 
   const handleToggleBranch = (branchId: string) => {
     setExpandedBranches((prev) => {
@@ -117,6 +238,31 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
     setShowAddBranch(false);
   };
 
+  const handleAddResourceSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newResLabel.trim() || !newResUrl.trim()) return;
+    const rawUrl = newResUrl.trim();
+    const url = /^https?:\/\//i.test(rawUrl) || rawUrl.startsWith('/') ? rawUrl : `https://${rawUrl}`;
+    addTopicResource(topic.id, {
+      label: newResLabel.trim(),
+      url,
+      kind: newResKind,
+    });
+    setNewResLabel('');
+    setNewResUrl('');
+    setShowAddResource(false);
+  };
+
+  const handleAddPrimitiveSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newPrimTerm.trim() || !newPrimDef.trim()) return;
+    addTopicPrimitive(topic.id, newPrimTerm.trim(), newPrimDef.trim(), newPrimExample.trim());
+    setNewPrimTerm('');
+    setNewPrimDef('');
+    setNewPrimExample('');
+    setShowAddPrimitive(false);
+  };
+
   const connectedTopics = topic.connections
     .map((id) => allTopics.find((t) => t.id === id))
     .filter((t): t is TopicRegion => Boolean(t));
@@ -128,6 +274,8 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
     questionFilter === 'open'
       ? topicQuestions.filter((q) => q.result !== 'correct')
       : topicQuestions;
+
+  const activeFlashcard = allPrimitives[flashcardIndex % Math.max(1, allPrimitives.length)];
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
@@ -166,7 +314,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
               ) : (
                 <Headphones className="h-3.5 w-3.5" />
               )}
-              <span>{copiedBtn === 'chat' ? 'Kopiert!' : 'Gemini Live'}</span>
+              <span>{copiedBtn === 'chat' ? 'Kopiert!' : 'Gemini-Abfrage'}</span>
               <ExternalLink className="h-3 w-3 opacity-75" />
             </button>
             <button
@@ -215,6 +363,13 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
           </div>
 
           <div className="flex items-center gap-4 rounded-xl border border-slate-700/80 bg-slate-900/70 px-4 py-2.5">
+            <div>
+              <div className="text-[11px] text-slate-400">Ablauf</div>
+              <div className="font-mono-code text-lg font-bold text-amber-300">
+                {wfDoneCount}/5
+              </div>
+            </div>
+            <div className="h-8 w-px bg-slate-700" />
             <div>
               <div className="text-[11px] text-slate-400">Mastery</div>
               <div className="font-mono-code text-lg font-bold text-emerald-300">
@@ -266,6 +421,94 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
         )}
       </div>
 
+      {/* 5-Schritte-Lernablauf Pipeline */}
+      <div className="rounded-2xl border border-amber-400/35 bg-[#121a2d] p-5 shadow-lg">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-base font-bold text-amber-100 sm:text-lg">
+              <Layers className="h-5 w-5 text-amber-400" />
+              <span>Dein 5-Schritte-Lernablauf (Erst abhaken = XP &amp; Münzen)</span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Pre-Study → eigene Mindmap → Seminar-Details → Mindmap skinnen → Curveballs &amp; Flashcards
+            </p>
+          </div>
+          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 font-mono-code text-xs font-bold text-emerald-200">
+            {wfDoneCount} / 5 abgeschlossen
+          </span>
+        </div>
+
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {STUDY_WORKFLOW_STEPS.map((step) => {
+            const done = Boolean(progress?.workflowSteps?.[step.id]);
+            return (
+              <div
+                key={step.id}
+                className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
+                  done
+                    ? 'border-emerald-400/50 bg-emerald-950/25'
+                    : 'border-slate-800 bg-slate-900/70 hover:border-amber-400/40'
+                }`}
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <span
+                      className={`text-xs font-bold ${
+                        done ? 'text-emerald-200' : 'text-amber-200'
+                      }`}
+                    >
+                      {step.title}
+                    </span>
+                    <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono-code text-[10px] text-amber-300">
+                      +{step.xp} / +{step.coins}M
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-[11px] leading-snug text-slate-400">
+                    {step.description}
+                  </p>
+                </div>
+
+                <div className="mt-3 flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleWorkflowQuickAction(step.id)}
+                    className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-400/50 hover:text-sky-200"
+                  >
+                    <span>
+                      {step.id === 'pre_study'
+                        ? 'PDFs ansehen'
+                        : step.id === 'mindmap'
+                        ? 'Struktur öffnen'
+                        : step.id === 'seminar_details'
+                        ? 'Notizen / Details'
+                        : step.id === 'skin_mindmap'
+                        ? copiedBtn === 'skin'
+                          ? 'Skin-Prompt kopiert!'
+                          : 'Skinning in Gemini'
+                        : 'Curveballs starten'}
+                    </span>
+                    {step.id === 'skin_mindmap' && <ExternalLink className="h-3 w-3" />}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => toggleWorkflowStep(topic.id, step.id)}
+                    className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition ${
+                      done
+                        ? 'bg-emerald-400 text-slate-950 hover:brightness-95'
+                        : 'border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-400 hover:text-slate-950'
+                    }`}
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{done ? 'Abgehakt ✓' : 'Abschliessen'}</span>
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Mode Tabs */}
       <div className="flex items-center gap-2">
         <button
@@ -276,7 +519,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
               : 'border border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
           }`}
         >
-          Mindmap-Verästelungen & Lernziele
+          Mindmap-Struktur, PDFs &amp; Lernziele
         </button>
         <button
           onClick={() => setActiveTab('primitives')}
@@ -286,14 +529,14 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
               : 'border border-slate-800 bg-slate-900 text-slate-400 hover:text-white'
           }`}
         >
-          Primitives (Optional: {topic.primitives.length} Grundbegriffe)
+          Flashcards &amp; Grundbegriffe ({allPrimitives.length})
         </button>
       </div>
 
       {activeTab === 'mindmap' ? (
         <div className="grid gap-6 lg:grid-cols-3">
           {/* Left 2 Columns: Expandable Outside-In Mindmap Tree */}
-          <div className="space-y-4 lg:col-span-2">
+          <div id="topic-mindmap-tree" className="space-y-4 lg:col-span-2">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-lg font-bold text-amber-100">
                 Verästelungen (Von aussen nach innen)
@@ -346,7 +589,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                     type="submit"
                     className="rounded-lg bg-amber-400 px-4 py-1.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
                   >
-                    Speichern (+20 XP)
+                    Ast speichern
                   </button>
                 </div>
               </form>
@@ -383,8 +626,8 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                           <div className="flex flex-wrap items-center gap-2">
                             <span className="text-base font-bold text-white">{branch.title}</span>
                             {isExplored && (
-                              <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                                Erschlossen
+                              <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-300">
+                                Angeschaut
                               </span>
                             )}
                             {branch.isUserAdded && (
@@ -440,13 +683,182 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
             </div>
           </div>
 
-          {/* Right Column: Lernziele, Personal Notes & Source Files */}
+          {/* Right Column: Clickable PDFs, Lernziele, Personal Notes & Abfrage-Verlauf */}
           <div className="space-y-5">
+            {/* Clickable Source Files & Custom Links */}
+            <div
+              id="topic-resources-panel"
+              className="rounded-2xl border border-sky-500/30 bg-[#121a2d] p-4"
+            >
+              <div className="mb-2.5 flex items-center justify-between gap-2">
+                <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-sky-300">
+                  <FileText className="h-3.5 w-3.5" />
+                  <span>Verknüpfte PDFs &amp; PH-Unterlagen</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setShowAddResource((v) => !v)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2 py-1 text-[10px] font-bold text-sky-200 hover:bg-sky-500/25"
+                >
+                  <Plus className="h-3 w-3" />
+                  <span>Link / Mindmap</span>
+                </button>
+              </div>
+
+              {showAddResource && (
+                <form
+                  onSubmit={handleAddResourceSubmit}
+                  className="mb-3 space-y-2 rounded-xl border border-sky-400/35 bg-slate-900/90 p-3 text-xs"
+                >
+                  <input
+                    value={newResLabel}
+                    onChange={(e) => setNewResLabel(e.target.value)}
+                    placeholder="Name (z.B. Meine Mindmap / Skript PDF)"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                  />
+                  <input
+                    value={newResUrl}
+                    onChange={(e) => setNewResUrl(e.target.value)}
+                    placeholder="Link (Google Drive, PDF, Mindmap-URL...)"
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono-code text-[11px] text-white"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <select
+                      value={newResKind}
+                      onChange={(e) =>
+                        setNewResKind(e.target.value as 'pdf' | 'drive' | 'mindmap' | 'link')
+                      }
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-slate-200"
+                    >
+                      <option value="pdf">PDF / Skript</option>
+                      <option value="mindmap">Mindmap</option>
+                      <option value="drive">Google Drive</option>
+                      <option value="link">Web-Link</option>
+                    </select>
+                    <button
+                      type="submit"
+                      className="rounded-lg bg-sky-400 px-3 py-1 font-bold text-slate-950 hover:bg-sky-300"
+                    >
+                      Hinzufügen
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <ul className="space-y-2">
+                {topic.sourceFiles.map((f) => {
+                  const hasCustomUrl = Boolean(state.profile.resourceLinks?.[f]);
+                  const isEditing = editingFileLink === f;
+                  const isResolving = resolvingFile === f;
+
+                  return (
+                    <li
+                      key={f}
+                      className="rounded-xl border border-slate-800 bg-slate-900/75 p-2"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenSourceFile(f)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left font-mono-code text-[11px] text-sky-200 hover:text-amber-200"
+                          title="Direkt öffnen (lokale PDF/ZIP, gespeicherter Link oder Google Drive)"
+                        >
+                          {isResolving ? (
+                            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-300" />
+                          ) : (
+                            <ExternalLink className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+                          )}
+                          <span className="truncate underline decoration-sky-500/40 underline-offset-2">
+                            {f}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (isEditing) {
+                              setEditingFileLink(null);
+                            } else {
+                              setEditingFileLink(f);
+                              setFileLinkDraft(state.profile.resourceLinks?.[f] ?? '');
+                            }
+                          }}
+                          title="Direkten Link für diese Datei hinterlegen"
+                          className={`rounded-md p-1 transition ${
+                            hasCustomUrl
+                              ? 'text-emerald-300 hover:bg-slate-800'
+                              : 'text-slate-500 hover:bg-slate-800 hover:text-slate-200'
+                          }`}
+                        >
+                          <Link2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+
+                      {isEditing && (
+                        <div className="mt-2 flex gap-1.5">
+                          <input
+                            type="url"
+                            value={fileLinkDraft}
+                            onChange={(e) => setFileLinkDraft(e.target.value)}
+                            placeholder="https://drive.google.com/..."
+                            className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 font-mono-code text-[10px] text-white"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResourceLink(f, fileLinkDraft);
+                              setEditingFileLink(null);
+                            }}
+                            className="rounded-lg bg-emerald-400 px-2.5 py-1 text-[10px] font-bold text-slate-950"
+                          >
+                            OK
+                          </button>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
+
+                {(progress?.customResources ?? []).map((res) => (
+                  <li
+                    key={res.id}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-emerald-500/25 bg-emerald-950/15 p-2"
+                  >
+                    <a
+                      href={res.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex min-w-0 flex-1 items-center gap-2 text-xs font-semibold text-emerald-200 hover:text-amber-200"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span className="truncate">{res.label}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.2 text-[9px] uppercase text-slate-300">
+                        {res.kind ?? 'link'}
+                      </span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => deleteTopicResource(topic.id, res.id)}
+                      className="rounded p-1 text-slate-500 hover:text-rose-300"
+                      title="Link entfernen"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+
             {/* PH Lernziele */}
             <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-4">
-              <h3 className="mb-3 font-display text-base font-bold text-amber-100">
-                Prüfungs-Lernziele
-              </h3>
+              <div className="mb-3 flex items-center justify-between">
+                <h3 className="font-display text-base font-bold text-amber-100">
+                  Prüfungs-Lernziele
+                </h3>
+                <span className="text-[10px] font-semibold text-emerald-300">
+                  +10 XP · +5 M pro Ziel
+                </span>
+              </div>
               <div className="space-y-2">
                 {topic.lernziele.map((lz, idx) => {
                   const checked = progress?.completedLernziele.includes(idx) ?? false;
@@ -473,20 +885,23 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
             </div>
 
             {/* Personal Notes */}
-            <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-4">
+            <div
+              id="topic-notes-panel"
+              className="rounded-2xl border border-slate-800 bg-[#121a2d] p-4"
+            >
               <h3 className="mb-2 font-display text-base font-bold text-amber-100">
-                Eigene Gedanken / Eselsbrücken
+                Eigene Gedanken / Seminar-Details
               </h3>
               <textarea
                 value={progress?.personalNotes ?? ''}
                 onChange={(e) => updatePersonalNotes(topic.id, e.target.value)}
                 rows={4}
-                placeholder="Notiere hier eigene Beispiele, Querverbindungen oder Fragen (wird beim Obsidian-Export mitgenommen)..."
+                placeholder="Notiere hier Details aus dem Seminar, eigene Beispiele oder Skinning-Ideen (wird beim Obsidian-Export mitgenommen)..."
                 className="w-full rounded-xl border border-slate-700 bg-slate-900/80 p-3 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
               />
             </div>
 
-            {/* Abfrage-Verlauf (Gemini-Fragen zu diesem Thema) */}
+            {/* Abfrage-Verlauf */}
             <div className="rounded-2xl border border-emerald-500/25 bg-[#121a2d] p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <h3 className="font-display text-base font-bold text-emerald-200">
@@ -580,74 +995,198 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                 </div>
               )}
             </div>
-
-            {/* Source Files */}
-            <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-4">
-              <h3 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-400">
-                <FileText className="h-3.5 w-3.5" />
-                <span>Verknüpfte PH-Unterlagen</span>
-              </h3>
-              <ul className="space-y-1.5">
-                {topic.sourceFiles.map((f) => (
-                  <li
-                    key={f}
-                    className="truncate rounded-lg bg-slate-900/70 px-2.5 py-1.5 font-mono-code text-[11px] text-slate-300"
-                    title={f}
-                  >
-                    {f}
-                  </li>
-                ))}
-              </ul>
-            </div>
           </div>
         </div>
       ) : (
-        /* Optional Primitives Tab */
+        /* Flashcards & Grundbegriffe Tab */
         <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-5">
-          <div className="mb-4">
-            <h2 className="font-display text-lg font-bold text-amber-100">
-              Kompakte Primitives (nur die wichtigsten Kernbegriffe)
-            </h2>
-            <p className="text-xs text-slate-400">
-              Kein endloser Karteikarten-Stapel – nur die wenigen Grundbegriffe, die sitzen müssen,
-              damit du frei kombinieren kannst.
-            </p>
-          </div>
-          <div className="grid gap-4 md:grid-cols-3">
-            {topic.primitives.map((prim) => {
-              const done = progress?.masteredPrimitives.includes(prim.id) ?? false;
-              return (
-                <div
-                  key={prim.id}
-                  className={`flex flex-col justify-between rounded-xl border p-4 transition ${
-                    done
-                      ? 'border-emerald-500/40 bg-emerald-500/10'
-                      : 'border-slate-700 bg-slate-900/70'
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-lg font-bold text-amber-100">
+                Flashcards &amp; Kernbegriffe
+              </h2>
+              <p className="text-xs text-slate-400">
+                Nur die wichtigsten Grundbegriffe — wahlweise im Flashcard-Abfragemodus oder als Übersicht (+5 XP / +3 M pro Karte).
+              </p>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              {allPrimitives.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFlashcardQuizMode((v) => !v);
+                    setFlashcardFlipped(false);
+                  }}
+                  className={`flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                    flashcardQuizMode
+                      ? 'bg-amber-400 text-slate-950'
+                      : 'border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                   }`}
                 >
-                  <div>
-                    <div className="text-sm font-bold text-amber-200">{prim.term}</div>
-                    <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
-                      {prim.definition}
-                    </p>
-                    <div className="mt-2 rounded-lg bg-slate-950/70 px-2.5 py-1.5 font-mono-code text-[11px] text-slate-300">
-                      {prim.example}
+                  <RotateCw className="h-3.5 w-3.5" />
+                  <span>{flashcardQuizMode ? 'Alle Karten zeigen' : 'Flashcard-Abfrage starten'}</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowAddPrimitive((v) => !v)}
+                className="flex items-center gap-1 rounded-xl border border-dashed border-sky-400/50 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/20"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Eigene Flashcard</span>
+              </button>
+            </div>
+          </div>
+
+          {showAddPrimitive && (
+            <form
+              onSubmit={handleAddPrimitiveSubmit}
+              className="mb-5 grid gap-3 rounded-xl border border-sky-400/40 bg-slate-900/80 p-4 md:grid-cols-3"
+            >
+              <input
+                value={newPrimTerm}
+                onChange={(e) => setNewPrimTerm(e.target.value)}
+                placeholder="Vorderseite / Begriff"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+              <input
+                value={newPrimDef}
+                onChange={(e) => setNewPrimDef(e.target.value)}
+                placeholder="Rückseite / Erklärung"
+                className="rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+              />
+              <div className="flex gap-2">
+                <input
+                  value={newPrimExample}
+                  onChange={(e) => setNewPrimExample(e.target.value)}
+                  placeholder="Beispiel (optional)"
+                  className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg bg-sky-400 px-3 py-2 text-xs font-bold text-slate-950"
+                >
+                  Speichern
+                </button>
+              </div>
+            </form>
+          )}
+
+          {allPrimitives.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-700 p-6 text-center text-xs text-slate-400">
+              Noch keine Flashcards für dieses Thema hinterlegt — lege oben einfach deine erste eigene Flashcard an!
+            </div>
+          ) : flashcardQuizMode && activeFlashcard ? (
+            <div className="mx-auto max-w-xl rounded-2xl border border-amber-400/40 bg-slate-900/90 p-6 text-center shadow-xl">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
+                Flashcard {(flashcardIndex % allPrimitives.length) + 1} von {allPrimitives.length}
+              </div>
+              <h3 className="mt-3 font-display text-2xl font-bold text-white">
+                {activeFlashcard.term}
+              </h3>
+
+              {!flashcardFlipped ? (
+                <button
+                  type="button"
+                  onClick={() => setFlashcardFlipped(true)}
+                  className="mt-6 rounded-xl bg-amber-400 px-6 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110"
+                >
+                  Antwort aufdecken
+                </button>
+              ) : (
+                <div className="mt-5 space-y-3 border-t border-slate-800 pt-4 text-left">
+                  <p className="text-sm leading-relaxed text-slate-100">
+                    {activeFlashcard.definition}
+                  </p>
+                  {activeFlashcard.example && (
+                    <div className="rounded-lg bg-slate-950 px-3 py-2 font-mono-code text-xs text-amber-200">
+                      Beispiel: {activeFlashcard.example}
                     </div>
+                  )}
+                  <div className="flex flex-wrap justify-center gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFlashcardFlipped(false);
+                        setFlashcardIndex((i) => i + 1);
+                      }}
+                      className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:text-white"
+                    >
+                      Nochmal später
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const already = progress?.masteredPrimitives.includes(activeFlashcard.id);
+                        if (!already) {
+                          togglePrimitiveMastered(topic.id, activeFlashcard.id);
+                        }
+                        setFlashcardFlipped(false);
+                        setFlashcardIndex((i) => i + 1);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 hover:brightness-110"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      <span>
+                        {progress?.masteredPrimitives.includes(activeFlashcard.id)
+                          ? 'Sitzt! Weiter'
+                          : 'Sitzt! (+5 XP, +3 M)'}
+                      </span>
+                    </button>
                   </div>
-                  <button
-                    onClick={() => togglePrimitiveMastered(topic.id, prim.id)}
-                    className={`mt-4 rounded-lg py-1.5 text-xs font-semibold transition ${
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-3">
+              {allPrimitives.map((prim) => {
+                const done = progress?.masteredPrimitives.includes(prim.id) ?? false;
+                return (
+                  <div
+                    key={prim.id}
+                    className={`flex flex-col justify-between rounded-xl border p-4 transition ${
                       done
-                        ? 'bg-emerald-500/20 text-emerald-200'
-                        : 'bg-slate-800 text-slate-300 hover:bg-amber-400 hover:text-slate-950'
+                        ? 'border-emerald-500/40 bg-emerald-500/10'
+                        : 'border-slate-700 bg-slate-900/70'
                     }`}
                   >
-                    {done ? '✓ Sitzt im Kopf' : 'Als verstanden abhaken'}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
+                    <div>
+                      <div className="text-sm font-bold text-amber-200">{prim.term}</div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-200">
+                        {prim.definition}
+                      </p>
+                      {prim.example && (
+                        <div className="mt-2 rounded-lg bg-slate-950/70 px-2.5 py-1.5 font-mono-code text-[11px] text-slate-300">
+                          {prim.example}
+                        </div>
+                      )}
+                    </div>
+                    <button
+                      onClick={() => togglePrimitiveMastered(topic.id, prim.id)}
+                      className={`mt-4 flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-semibold transition ${
+                        done
+                          ? 'bg-emerald-500/20 text-emerald-200'
+                          : 'bg-slate-800 text-slate-300 hover:bg-amber-400 hover:text-slate-950'
+                      }`}
+                    >
+                      {done ? (
+                        <span>✓ Sitzt im Kopf</span>
+                      ) : (
+                        <>
+                          <span>Als verstanden abhaken</span>
+                          <span className="inline-flex items-center gap-0.5 text-[10px] opacity-80">
+                            (+5 XP / <Coins className="h-2.5 w-2.5" />3)
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

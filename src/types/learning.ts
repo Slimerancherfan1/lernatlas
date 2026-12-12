@@ -4,12 +4,27 @@ export type ActiveView =
   | 'map'
   | 'compass'
   | 'deadlines'
+  | 'world'
   | 'explorer'
   | 'teddy'
   | 'curveball'
   | 'boss'
   | 'bible'
   | 'books';
+
+export type StudyWorkflowStepId =
+  | 'pre_study'
+  | 'mindmap'
+  | 'seminar_details'
+  | 'skin_mindmap'
+  | 'curveballs_flashcards';
+
+export interface TopicResourceLink {
+  id: string;
+  label: string;
+  url: string;
+  kind?: 'pdf' | 'drive' | 'mindmap' | 'link';
+}
 
 export type RegionStatus = 'unexplored' | 'discovered' | 'exploring' | 'mastered';
 export type DecayStatus = 'unexplored' | 'fresh' | 'due_soon' | 'overdue';
@@ -100,6 +115,9 @@ export interface TopicProgress {
   personalBranches: MindmapBranch[];
   personalNotes: string;
   masteredPrimitives: string[];
+  workflowSteps?: Partial<Record<StudyWorkflowStepId, boolean>>;
+  customResources?: TopicResourceLink[];
+  personalPrimitives?: PrimitiveCard[];
 }
 
 export interface BibleVerse {
@@ -170,7 +188,7 @@ export interface BossTrophy {
 export interface ActivityEntry {
   id: string;
   timestamp: string;
-  type: 'discover' | 'teddy' | 'curveball' | 'boss' | 'bible' | 'book' | 'voice' | 'mindmap' | 'pendenz';
+  type: 'discover' | 'teddy' | 'curveball' | 'boss' | 'bible' | 'book' | 'voice' | 'mindmap' | 'pendenz' | 'workflow' | 'world';
   label: string;
   xpEarned: number;
 }
@@ -257,9 +275,13 @@ export interface UserProfile {
   questionHistory: QuizQuestionRecord[];
   geminiSessions: GeminiSessionRecord[];
   processedGeminiSessionIds: string[];
+  claimedRewardIds: string[];
+  resourceLinks: Record<string, string>;
+  unlockedWorldItems: string[];
 }
 
 export interface LearningState {
+  stateVersion?: number;
   profile: UserProfile;
   topicProgress: Record<string, TopicProgress>;
   bibleVerses: BibleVerse[];

@@ -15,6 +15,7 @@ import { MODULE_BIG_PICTURE } from '../data/linguistikData';
 import { useLearningStore } from '../store/useLearningStore';
 import { TopicRegion } from '../types/learning';
 import { getDecayStatus } from '../utils/spacedRepetition';
+import { getCompletedWorkflowCount, STUDY_WORKFLOW_STEPS } from '../utils/workflow';
 
 interface WorldMapProps {
   subjectId: string;
@@ -27,7 +28,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   onSelectTopic,
   onStartModuleBoss,
 }) => {
-  const { state, allTopics, discoverTopic } = useLearningStore();
+  const { state, allTopics } = useLearningStore();
   const [showBigPicture, setShowBigPicture] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -56,7 +57,6 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   const customSubject = (state.profile.customSubjects ?? []).find((s) => s.id === subjectId);
 
   const handleNodeClick = (topic: TopicRegion) => {
-    discoverTopic(topic.id);
     onSelectTopic(topic.id);
   };
 
@@ -78,9 +78,11 @@ export const WorldMap: React.FC<WorldMapProps> = ({
     return list;
   }, [subjectTopics]);
 
-  const discoveredCount = subjectTopics.filter(
-    (t) => (state.topicProgress[t.id]?.status ?? 'unexplored') !== 'unexplored'
-  ).length;
+  const discoveredCount = subjectTopics.filter((t) => {
+    const p = state.topicProgress[t.id];
+    const wfDone = getCompletedWorkflowCount(p);
+    return wfDone > 0 || (p?.status ?? 'unexplored') !== 'unexplored';
+  }).length;
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-4 p-4 sm:p-6">
@@ -295,7 +297,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({
               {subjectTopics.map((topic) => {
                 const prog = state.topicProgress[topic.id];
                 const decay = getDecayStatus(prog);
-                const isUnexplored = decay === 'unexplored';
+                const wfDone = getCompletedWorkflowCount(prog);
+                const isUnexplored = decay === 'unexplored' && wfDone === 0;
                 const isOverdue = decay === 'overdue';
                 const isMastered = prog?.status === 'mastered';
                 const hasStars = (prog?.starredBranchIds.length ?? 0) > 0;
@@ -366,24 +369,44 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                         {topic.title}
                       </div>
 
-                      {/* Mastery Bar or Discovery Hint */}
+                      {/* Mastery Bar or Workflow Dots */}
                       {isUnexplored ? (
                         <div className="mt-2 flex items-center gap-1 text-[11px] text-amber-200/80 opacity-0 transition group-hover:opacity-100">
                           <Sparkles className="h-3 w-3" />
-                          <span>Klicken zum Entdecken (+35 XP)</span>
+                          <span>Öffnen · 5-Schritte-Plan</span>
                         </div>
                       ) : (
-                        <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-                          <div
-                            className={`h-full rounded-full transition-all ${
-                              isOverdue
-                                ? 'bg-orange-400'
-                                : isMastered
-                                ? 'bg-emerald-400'
-                                : 'bg-amber-400'
-                            }`}
-                            style={{ width: `${Math.max(8, mastery)}%` }}
-                          />
+                        <div className="mt-2.5 space-y-1.5">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                            <div
+                              className={`h-full rounded-full transition-all ${
+                                isOverdue
+                                  ? 'bg-orange-400'
+                                  : isMastered
+                                  ? 'bg-emerald-400'
+                                  : 'bg-amber-400'
+                              }`}
+                              style={{ width: `${Math.max(8, mastery)}%` }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="flex items-center gap-1">
+                              {STUDY_WORKFLOW_STEPS.map((s) => (
+                                <span
+                                  key={s.id}
+                                  title={s.title}
+                                  className={`h-1.5 w-4 rounded-full ${
+                                    prog?.workflowSteps?.[s.id]
+                                      ? 'bg-emerald-400'
+                                      : 'bg-slate-700'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+                            <span className="font-mono-code text-[9px] text-slate-400">
+                              {wfDone}/5
+                            </span>
+                          </div>
                         </div>
                       )}
                     </div>

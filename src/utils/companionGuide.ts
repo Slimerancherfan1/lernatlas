@@ -3,23 +3,33 @@ import {
   LearningState,
   PendenzCategory,
   PendenzItem,
+  StudyWorkflowStepId,
   TopicRegion,
 } from '../types/learning';
 import { getDecayStatus } from './spacedRepetition';
+import {
+  computePendenzReward,
+  getCompletedWorkflowCount,
+  getNextWorkflowStep,
+} from './workflow';
 
 export interface GuideStep {
   id: string;
   companion: 'study' | 'explore';
-  kind: 'pendenz' | 'topic_review' | 'topic_discover' | 'boss' | 'bible' | 'book';
+  kind: 'pendenz' | 'workflow_step' | 'topic_review' | 'boss' | 'bible' | 'book';
   title: string;
   subtitle: string;
   badge: string;
   effortLabel?: string;
   reason: string;
+  fynnQuestion?: string;
+  xpReward?: number;
+  coinsReward?: number;
   score: number;
   targetView: ActiveView;
   pendenzId?: string;
   topicId?: string;
+  workflowStep?: StudyWorkflowStepId;
   verseId?: string;
   bookId?: string;
   secondaryStudyView?: ActiveView;
@@ -124,12 +134,12 @@ export function computePendenzPriority(
 export function buildStudyQueue(
   state: LearningState,
   allTopics: TopicRegion[],
+  activeSubjectId?: string,
   nowMs = Date.now()
 ): GuideStep[] {
   const steps: GuideStep[] = [];
   const pendenzen = (state.pendenzen ?? []).filter((p) => p.status !== 'done');
 
-  // Index upcoming exams by subject and linked topics for smart topic boosting
   const upcomingExams = pendenzen
     .map((p) => ({ item: p, prio: computePendenzPriority(p, nowMs) }))
     .filter(({ item, prio }) => item.category === 'exam' && prio.daysUntilDue <= 21);
@@ -138,6 +148,7 @@ export function buildStudyQueue(
     const prio = computePendenzPriority(p, nowMs);
     const due = formatDueCountdown(p.dueDate, p.dueTime, nowMs);
     const linkedTopicId = p.linkedTopicIds?.[0];
+    const reward = computePendenzReward(p);
     steps.push({
       id: `pendenz-${p.id}`,
       companion: 'study',
@@ -152,24 +163,15 @@ export function buildStudyQueue(
           : due.text,
       effortLabel: formatEffort(p.estimatedMinutes || 30),
       reason: prio.reason,
+      fynnQuestion: `Hast du "${p.title}" schon erledigt oder möchtest du jetzt damit starten?`,
+      xpReward: reward.xp,
+      coinsReward: reward.coins,
       score: prio.score,
       targetView: 'deadlines',
       pendenzId: p.id,
       secondaryStudyView: linkedTopicId ? 'explorer' : undefined,
       secondaryTopicId: linkedTopicId,
     });
-  }
-
-  const overdueTopics: TopicRegion[] = [];
-  const dueSoonTopics: TopicRegion[] = [];
-  const unexploredTopics: TopicRegion[] = [];
-
-  for (const t of allTopics) {
-    const prog = state.topicProgress[t.id];
-    const decay = getDecayStatus(prog);
-    if (decay === 'overdue') overdueTopics.push(t);
-    else if (decay === 'due_soon') dueSoonTopics.push(t);
-    else if (decay === 'unexplored') unexploredTopics.push(t);
   }
 
   const examBoostForTopic = (t: TopicRegion): { bonus: number; examTitle?: string } => {
@@ -184,6 +186,35 @@ export function buildStudyQueue(
     };
   };
 
+  const overdueTopics: TopicRegion[] = [];
+  const inProgressTopics: TopicRegion[] = [];
+  const unstartedTopics: TopicRegion[] = [];
+
+  for (const t of allTopics) {
+    const prog = state.topicProgress[t.id];
+    const decay = getDecayStatus(prog);
+    const wfDone = getCompletedWorkflowCount(prog);
+    const nextWf = getNextWorkflowStep(prog);
+
+    if ((prog?.repetitions ?? 0) > 0 && decay === 'overdue') {
+      overdueTopics.push(t);
+    } else if (wfDone > 0 && nextWf) {
+      inProgressTopics.push(t);
+    } else if (wfDone === 0) {
+      unstartedTopics.push(t);
+    }
+  }
+
+  // Sort unstarted topics so activeSubjectId (or ph-nms) comes first
+  const preferredSubject = activeSubjectId || 'ph-nms';
+  unstartedTopics.sort((a, b) => {
+    const aPref = a.subjectId === preferredSubject ? 0 : 1;
+    const bPref = b.subjectId === preferredSubject ? 0 : 1;
+    if (aPref !== bPref) return aPref - bPref;
+    return a.number - b.number;
+  });
+
+  // 2. Overdue Spaced Repetition
   for (const t of overdueTopics) {
     const { bonus, examTitle } = examBoostForTopic(t);
     const prog = state.topicProgress[t.id];
@@ -191,14 +222,17 @@ export function buildStudyQueue(
       id: `topic-rev-${t.id}`,
       companion: 'study',
       kind: 'topic_review',
-      title: `Auffrischen: ${t.title}`,
+      title: `Spaced Repetition: ${t.title}`,
       subtitle: `Thema ${t.number} · Mastery ${prog?.mastery ?? 0}%`,
-      badge: 'Spaced Repetition fällig',
+      badge: 'Wiederholung fällig',
       effortLabel: '15 Min.',
       reason: examTitle
-        ? `Wichtig für "${examTitle}" — dieses Gebiet verliert gerade an Leuchtkraft.`
-        : 'Dieses Gebiet verliert auf deiner Karte an Leuchtkraft. Eine kurze Curveball-Runde festigt es.',
-      score: 96 + bonus,
+        ? `Wichtig für "${examTitle}" — kurze Curveball- oder Flashcard-Auffrischung.`
+        : 'Dieses Thema ist heute wieder zur Spaced-Repetition-Auffrischung fällig.',
+      fynnQuestion: `Bereit für eine kurze Spaced-Repetition-Runde zu "${t.title}"?`,
+      xpReward: 40,
+      coinsReward: 20,
+      score: 100 + bonus,
       targetView: 'curveball',
       topicId: t.id,
       secondaryStudyView: 'explorer',
@@ -206,45 +240,62 @@ export function buildStudyQueue(
     });
   }
 
-  for (const t of dueSoonTopics.slice(0, 3)) {
-    const { bonus, examTitle } = examBoostForTopic(t);
+  // 3. In-progress topics -> exact next step in 5-step workflow
+  for (const t of inProgressTopics.slice(0, 4)) {
     const prog = state.topicProgress[t.id];
+    const nextWf = getNextWorkflowStep(prog);
+    if (!nextWf) continue;
+    const doneCount = getCompletedWorkflowCount(prog);
+    const { bonus, examTitle } = examBoostForTopic(t);
     steps.push({
-      id: `topic-soon-${t.id}`,
+      id: `wf-${t.id}-${nextWf.id}`,
       companion: 'study',
-      kind: 'topic_review',
-      title: `Vertiefen: ${t.title}`,
-      subtitle: `Thema ${t.number} · Mastery ${prog?.mastery ?? 0}%`,
-      badge: 'Bald fällig · Teddybär',
-      effortLabel: '15 Min.',
+      kind: 'workflow_step',
+      title: `${nextWf.title}: ${t.title}`,
+      subtitle: `Thema ${t.number} · Ablauf ${doneCount}/5 abgeschlossen`,
+      badge: `Schritt ${nextWf.order}/5 · ${nextWf.shortLabel}`,
+      effortLabel: nextWf.effortLabel,
       reason: examTitle
-        ? `Erkläre dieses Thema dem Teddybär für "${examTitle}" — so sitzt es tief.`
-        : 'Erkläre einen Hauptast frei dem Teddybär, um die Mastery über 80% zu heben.',
-      score: 68 + bonus,
-      targetView: 'teddy',
+        ? `${nextWf.description} (unterstützt "${examTitle}").`
+        : nextWf.description,
+      fynnQuestion: `${nextWf.fynnQuestion} (Thema ${t.number}: ${t.title})`,
+      xpReward: nextWf.xp,
+      coinsReward: nextWf.coins,
+      score: 82 + doneCount * 3 + bonus,
+      targetView: nextWf.id === 'curveballs_flashcards' ? 'curveball' : 'explorer',
       topicId: t.id,
+      workflowStep: nextWf.id,
       secondaryStudyView: 'explorer',
       secondaryTopicId: t.id,
     });
   }
 
-  if (unexploredTopics.length > 0) {
-    const next = unexploredTopics[0];
-    const { bonus, examTitle } = examBoostForTopic(next);
+  // 4. Next unstarted topics -> Pre-Study step
+  for (const t of unstartedTopics.slice(0, 3)) {
+    const nextWf = getNextWorkflowStep(state.topicProgress[t.id]);
+    if (!nextWf) continue;
+    const { bonus, examTitle } = examBoostForTopic(t);
+    const isActiveSubj = t.subjectId === preferredSubject;
     steps.push({
-      id: `topic-disc-${next.id}`,
+      id: `wf-start-${t.id}`,
       companion: 'study',
-      kind: 'topic_discover',
-      title: `Neuland: ${next.title}`,
-      subtitle: `${next.regionName} (Thema ${next.number})`,
-      badge: 'Neu entdecken',
-      effortLabel: '25 Min.',
+      kind: 'workflow_step',
+      title: `${nextWf.title}: ${t.title}`,
+      subtitle: `Thema ${t.number} · ${t.regionName}`,
+      badge: 'Schritt 1/5 · Pre-Study',
+      effortLabel: nextWf.effortLabel,
       reason: examTitle
-        ? `Dieses Gebiet gehört noch zu "${examTitle}" — lüfte den Nebel von aussen nach innen.`
-        : 'Folge der Bone Structure und lüfte das nächste Gebiet auf deiner Weltkarte.',
-      score: 52 + bonus,
+        ? `Verknüpft mit "${examTitle}" — starte mit Pre-Study & verlinkten PDFs.`
+        : 'Starte entspannt von aussen nach innen: PDFs/Unterlagen sichten & danach mindmappen.',
+      fynnQuestion: `${nextWf.fynnQuestion} (Thema ${t.number}: ${t.title})`,
+      xpReward: nextWf.xp,
+      coinsReward: nextWf.coins,
+      score: 58 + (isActiveSubj ? 10 : 0) + bonus,
       targetView: 'explorer',
-      topicId: next.id,
+      topicId: t.id,
+      workflowStep: nextWf.id,
+      secondaryStudyView: 'explorer',
+      secondaryTopicId: t.id,
     });
   }
 
@@ -254,10 +305,13 @@ export function buildStudyQueue(
       companion: 'study',
       kind: 'boss',
       title: 'Modul-Endboss herausfordern',
-      subtitle: 'Alle Pendenzen erledigt & Themen im Blick!',
+      subtitle: 'Alle Pendenzen erledigt & Themen im 5-Schritte-Plan durch!',
       badge: 'Boss-Ready',
       effortLabel: '10 Min.',
       reason: 'Alles Wichtige ist abgehakt — gönn dir eine schnelle Boss-Runde zur Krönung!',
+      fynnQuestion: 'Alles erledigt! Lust auf eine Boss-Fight-Probe?',
+      xpReward: 50,
+      coinsReward: 30,
       score: 40,
       targetView: 'boss',
       topicId: 'all',
@@ -297,6 +351,8 @@ export function buildExploreQueue(
       reason: isDue
         ? `Perfekt für zwischendurch: mit Lückentext & Anfangsbuchstaben festigen.`
         : `Noch ${100 - v.mastery}% bis zur vollen Sicherheit — eine kurze Runde genügt.`,
+      xpReward: 20,
+      coinsReward: 10,
       score: isDue ? 100 - v.mastery * 0.4 : 50 - v.mastery * 0.3,
       targetView: 'bible',
       verseId: v.id,
@@ -321,13 +377,14 @@ export function buildExploreQueue(
         openFacts > 0
           ? `Schau dir die wichtigsten Erkenntnisse aus "${b.title}" an und teste dich im Quiz-Modus.`
           : `Alle Facts sitzen — mach einen kurzen Abruf-Check oder ergänze eine neue Erkenntnis.`,
+      xpReward: 10,
+      coinsReward: 5,
       score: openFacts > 0 ? 75 + openFacts * 4 : 35,
       targetView: 'books',
       bookId: b.id,
     });
   }
 
-  // Interleave so the user smoothly hops between Bibelverse and Bücher
   const merged: GuideStep[] = [];
   const maxLen = Math.max(bibleSteps.length, bookSteps.length);
   for (let i = 0; i < maxLen; i++) {
@@ -345,6 +402,8 @@ export function buildExploreQueue(
       badge: 'Freies Entdecken',
       effortLabel: '5 Min.',
       reason: 'Alle Verse und Bücher sind top gefestigt — wiederhole deinen Lieblingsvers!',
+      xpReward: 20,
+      coinsReward: 10,
       score: 20,
       targetView: 'bible',
     });
@@ -398,7 +457,6 @@ export function parseSpokenPendenzLocal(
   const raw = spokenText.trim();
   const lower = raw.toLowerCase();
 
-  // 1. Category & kindLabel
   const isGraded = /\b(prüfung|pruefung|klausur|modulprüfung|test|examen|benotet|leistungsnachweis)\b/i.test(
     raw
   );
@@ -419,10 +477,9 @@ export function parseSpokenPendenzLocal(
     kindLabel = 'Vorbereitung';
   }
 
-  // 2. Due date extraction
   const base = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate());
   let targetDate = new Date(base);
-  targetDate.setDate(base.getDate() + 3); // sensible default if no date mentioned
+  targetDate.setDate(base.getDate() + 3);
 
   const numericDateMatch = raw.match(/\b(\d{1,2})\.(\d{1,2})\.(?:(\d{2,4}))?\b/);
   const monthNameMatch = lower.match(
@@ -475,7 +532,6 @@ export function parseSpokenPendenzLocal(
     }
   }
 
-  // 3. Time extraction
   let dueTime: string | undefined;
   const timeMatch = raw.match(/\b(?:um\s+)?(\d{1,2})(?::|\.|h)(\d{2})\s*(?:uhr)?\b/i);
   const hourOnlyMatch = raw.match(/\bum\s+(\d{1,2})\s+uhr\b/i);
@@ -488,7 +544,6 @@ export function parseSpokenPendenzLocal(
     dueTime = `${String(hh).padStart(2, '0')}:00`;
   }
 
-  // 4. Effort estimation
   let estimatedMinutes = isGraded ? 120 : 45;
   const hoursMatch = lower.match(/(\d+(?:[.,]\d+)?)\s*(?:stunde|stunden|std\.?)\b/);
   const minsMatch = lower.match(/(\d+)\s*(?:minute|minuten|min\.?)\b/);
@@ -500,7 +555,6 @@ export function parseSpokenPendenzLocal(
     estimatedMinutes = Math.max(10, Number(minsMatch[1]));
   }
 
-  // 5. Clean up title
   const cleanedTitle = raw
     .replace(/^(ich muss noch|ich habe noch|wir haben|pendenz:?|aufgabe:?|erinnere mich an)\s+/i, '')
     .replace(/\s+(?:bis|am|für)\s+(?:heute|morgen|übermorgen|nächste woche|montag|dienstag|mittwoch|donnerstag|freitag|samstag|sonntag)\b/gi, '')

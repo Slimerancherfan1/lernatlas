@@ -23,6 +23,7 @@ interface TopHudProps {
   onOpenVoice: () => void;
   onOpenSettings: () => void;
   onOpenDriveSync: () => void;
+  onOpenWorld: () => void;
 }
 
 export const TopHud: React.FC<TopHudProps> = ({
@@ -30,6 +31,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenVoice,
   onOpenSettings,
   onOpenDriveSync,
+  onOpenWorld,
 }) => {
   const { state, toggleSound, driveSync } = useLearningStore();
   const lvl = getLevelInfo(state.profile.xp);
@@ -167,13 +169,15 @@ export const TopHud: React.FC<TopHudProps> = ({
             <span>{state.profile.streakDays}d</span>
           </div>
 
-          <div
-            className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200"
-            title="Ersammelte Lern-Münzen"
+          <button
+            type="button"
+            onClick={onOpenWorld}
+            className="flex items-center gap-1.5 rounded-lg border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition hover:border-amber-300 hover:bg-amber-500/20"
+            title="Meine Lern-Welt öffnen & Münzen einsetzen"
           >
             <Coins className="h-4 w-4 text-amber-300" />
             <span className="font-mono-code">{state.profile.coins ?? 0}</span>
-          </div>
+          </button>
         </div>
 
         {/* Action Controls */}

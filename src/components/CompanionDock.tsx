@@ -4,6 +4,8 @@ import {
   BookOpen,
   Check,
   Clock,
+  Coins,
+  ExternalLink,
   Headphones,
   Mic,
   MicOff,
@@ -11,7 +13,13 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { BridgeFocusMode } from '../services/geminiBridge';
+import {
+  BridgeFocusMode,
+  buildCoachSessionPrompt,
+  buildWorkflowStepPrompt,
+  launchWithPrompt,
+  resolveGeminiChatUrl,
+} from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { ActiveView } from '../types/learning';
 import {
@@ -24,65 +32,57 @@ import { soundFx } from '../utils/sounds';
 import { isSpeechRecognitionSupported, startGermanDictation } from '../utils/speechInput';
 
 interface CompanionDockProps {
+  activeSubjectId: string;
   onNavigateToStep: (step: GuideStep) => void;
   onNavigateDirect: (view: ActiveView, topicId?: string) => void;
   onOpenVoice: (focus: BridgeFocusMode) => void;
 }
 
-const FoxSvg: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
+export const FoxSvg: React.FC<{ className?: string }> = ({ className = 'h-10 w-10' }) => (
   <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-    {/* Ears */}
     <path d="M12 28 L14 8 L28 20 Z" fill="#f97316" />
     <path d="M15 24 L16 12 L25 20 Z" fill="#fed7aa" />
     <path d="M52 28 L50 8 L36 20 Z" fill="#f97316" />
     <path d="M49 24 L48 12 L39 20 Z" fill="#fed7aa" />
-    {/* Head */}
     <ellipse cx="32" cy="36" rx="22" ry="18" fill="#fb923c" />
-    {/* White cheeks / snout */}
     <path
       d="M11 37 C16 34 24 38 32 52 C40 38 48 34 53 37 C49 48 41 55 32 55 C23 55 15 48 11 37 Z"
       fill="#fff7ed"
     />
-    {/* Eyes */}
     <circle cx="23" cy="33" r="3.2" fill="#0f172a" />
     <circle cx="41" cy="33" r="3.2" fill="#0f172a" />
     <circle cx="24" cy="31.8" r="1.1" fill="#ffffff" />
     <circle cx="42" cy="31.8" r="1.1" fill="#ffffff" />
-    {/* Nose */}
     <ellipse cx="32" cy="45" rx="3.4" ry="2.4" fill="#1e293b" />
-    {/* Cheek sparkle */}
     <circle cx="18" cy="39" r="2" fill="#fdba74" opacity="0.7" />
     <circle cx="46" cy="39" r="2" fill="#fdba74" opacity="0.7" />
   </svg>
 );
 
-const OwlSvg: React.FC<{ className?: string }> = ({ className = 'h-9 w-9' }) => (
+const OwlSvg: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => (
   <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-    {/* Ear tufts */}
     <path d="M13 20 L18 10 L25 18 Z" fill="#38bdf8" />
     <path d="M51 20 L46 10 L39 18 Z" fill="#38bdf8" />
-    {/* Body / Head */}
     <ellipse cx="32" cy="36" rx="21" ry="20" fill="#0284c7" />
     <ellipse cx="32" cy="43" rx="14" ry="12" fill="#bae6fd" opacity="0.9" />
-    {/* Eye rings */}
     <circle cx="23" cy="30" r="8.5" fill="#e0f2fe" />
     <circle cx="41" cy="30" r="8.5" fill="#e0f2fe" />
-    {/* Golden pupils */}
     <circle cx="23" cy="30" r="4.5" fill="#0f172a" />
     <circle cx="41" cy="30" r="4.5" fill="#0f172a" />
     <circle cx="24.5" cy="28.5" r="1.5" fill="#fde047" />
     <circle cx="42.5" cy="28.5" r="1.5" fill="#fde047" />
-    {/* Beak */}
     <path d="M29 35 L35 35 L32 41 Z" fill="#fbbf24" />
   </svg>
 );
 
 export const CompanionDock: React.FC<CompanionDockProps> = ({
+  activeSubjectId,
   onNavigateToStep,
   onNavigateDirect,
   onOpenVoice,
 }) => {
-  const { state, allTopics, addPendenz, setPendenzStatus } = useLearningStore();
+  const { state, allTopics, addPendenz, setPendenzStatus, toggleWorkflowStep, driveSync } =
+    useLearningStore();
 
   const [openCompanion, setOpenCompanion] = useState<'study' | 'explore' | null>(null);
   const [studyIndex, setStudyIndex] = useState(0);
@@ -91,7 +91,10 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
   const [quickStatus, setQuickStatus] = useState<string | null>(null);
   const stopQuickVoiceRef = useRef<(() => void) | null>(null);
 
-  const studyQueue = useMemo(() => buildStudyQueue(state, allTopics), [state, allTopics]);
+  const studyQueue = useMemo(
+    () => buildStudyQueue(state, allTopics, activeSubjectId),
+    [state, allTopics, activeSubjectId]
+  );
   const exploreQueue = useMemo(() => buildExploreQueue(state), [state]);
 
   const openPendenzenCount = (state.pendenzen ?? []).filter((p) => p.status !== 'done').length;
@@ -101,7 +104,6 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
 
   const currentStudyStep = studyQueue[studyIndex % Math.max(1, studyQueue.length)];
   const currentExploreStep = exploreQueue[exploreIndex % Math.max(1, exploreQueue.length)];
-
   const activeStep = openCompanion === 'study' ? currentStudyStep : currentExploreStep;
 
   const handlePressFox = () => {
@@ -115,7 +117,6 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
       }
       return;
     }
-    // Already open -> hop playfully to next item!
     const nextIdx = (studyIndex + 1) % Math.max(1, studyQueue.length);
     setStudyIndex(nextIdx);
     const nextStep = studyQueue[nextIdx];
@@ -165,17 +166,38 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
     }
   };
 
-  const handleCompleteAndNext = (pendenzId: string) => {
+  const handleCompletePendenzAndNext = (pendenzId: string) => {
     setPendenzStatus(pendenzId, 'done');
     setStudyIndex(0);
-    setQuickStatus('Super! Abgehakt — weiter zum nächsten Punkt!');
-    // Predict remaining steps so navigation jumps cleanly right away
+    setQuickStatus('Stark! Pendenz abgehakt — hier kommt dein nächster Schritt!');
     const remaining = studyQueue.filter((s) => s.pendenzId !== pendenzId);
     if (remaining[0]) {
       setTimeout(() => {
         onNavigateToStep(remaining[0]);
       }, 180);
     }
+  };
+
+  const handleCompleteWorkflowAndNext = (step: GuideStep) => {
+    if (!step.topicId || !step.workflowStep) return;
+    toggleWorkflowStep(step.topicId, step.workflowStep);
+    setStudyIndex(0);
+    setQuickStatus('Super! Schritt abgehakt — Fynn zeigt dir direkt, was als Nächstes dran ist.');
+  };
+
+  const handleLaunchGeminiForStep = (step: GuideStep) => {
+    const topic = step.topicId ? allTopics.find((t) => t.id === step.topicId) : undefined;
+    const url = resolveGeminiChatUrl(state.profile.geminiLinks);
+    if (topic && step.workflowStep) {
+      const prompt = buildWorkflowStepPrompt(state, topic, step.workflowStep);
+      void launchWithPrompt(prompt, url);
+      setQuickStatus('Aufgaben-Briefing kopiert & Gemini geöffnet!');
+      return;
+    }
+    const hasDoc = Boolean(driveSync.status === 'synced' && driveSync.syncStatusDoc);
+    const prompt = buildCoachSessionPrompt(state, allTopics, 'auto', hasDoc);
+    void launchWithPrompt(prompt, url);
+    setQuickStatus('Briefing kopiert & Gemini geöffnet!');
   };
 
   const handleQuickFoxVoice = () => {
@@ -190,18 +212,25 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
       onInterim: (txt) => setQuickStatus(`"${txt}"`),
       onFinal: async (finalText) => {
         const lower = finalText.toLowerCase();
-        // Hands-free complete command if viewing a pendenz
         if (
           currentStudyStep?.kind === 'pendenz' &&
           currentStudyStep.pendenzId &&
           /^(erledigt|fertig|abgehakt|geschafft|abgeschlossen)\b/.test(lower)
         ) {
-          handleCompleteAndNext(currentStudyStep.pendenzId);
+          handleCompletePendenzAndNext(currentStudyStep.pendenzId);
+          return;
+        }
+        if (
+          currentStudyStep?.kind === 'workflow_step' &&
+          currentStudyStep.topicId &&
+          currentStudyStep.workflowStep &&
+          /^(erledigt|fertig|abgehakt|geschafft|abgeschlossen)\b/.test(lower)
+        ) {
+          handleCompleteWorkflowAndNext(currentStudyStep);
           return;
         }
 
-        // Otherwise create a new Pendenz via local spoken parser
-        const parsed = parseSpokenPendenzLocal(finalText, 'ph-nms');
+        const parsed = parseSpokenPendenzLocal(finalText, activeSubjectId || 'ph-nms');
         addPendenz({
           title: parsed.title,
           category: parsed.category,
@@ -209,7 +238,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
           dueDate: parsed.dueDate,
           dueTime: parsed.dueTime,
           estimatedMinutes: parsed.estimatedMinutes,
-          subjectId: parsed.subjectId ?? 'ph-nms',
+          subjectId: parsed.subjectId ?? activeSubjectId ?? 'ph-nms',
           notes: parsed.notes,
         });
         setStudyIndex(0);
@@ -226,28 +255,28 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
       : undefined;
 
   return (
-    <div className="fixed bottom-4 left-4 z-40 flex flex-col items-start gap-3">
+    <div className="pointer-events-none fixed bottom-4 left-1/2 z-40 flex w-[min(96vw,470px)] -translate-x-1/2 flex-col items-center gap-3">
       {/* Expanded Guide Card (Speech Bubble) */}
       {openCompanion && activeStep && (
         <div
-          className={`w-[min(92vw,370px)] rounded-3xl border p-4 shadow-2xl backdrop-blur-xl transition-all ${
+          className={`pointer-events-auto w-full rounded-3xl border p-4 shadow-2xl backdrop-blur-xl transition-all ${
             openCompanion === 'study'
-              ? 'border-amber-400/50 bg-[#131d33]/95 shadow-amber-950/50'
-              : 'border-sky-400/50 bg-[#0f1c33]/95 shadow-sky-950/50'
+              ? 'border-amber-400/60 bg-[#131d33]/96 shadow-amber-950/60'
+              : 'border-sky-400/50 bg-[#0f1c33]/96 shadow-sky-950/60'
           }`}
         >
           {/* Bubble Header */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
               <div
-                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border ${
+                className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${
                   openCompanion === 'study'
-                    ? 'border-amber-400/40 bg-amber-500/15'
+                    ? 'border-amber-400/50 bg-amber-500/20'
                     : 'border-sky-400/40 bg-sky-500/15'
                 }`}
               >
                 {openCompanion === 'study' ? (
-                  <FoxSvg className="h-8 w-8" />
+                  <FoxSvg className="h-9 w-9" />
                 ) : (
                   <OwlSvg className="h-8 w-8" />
                 )}
@@ -255,11 +284,11 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
               <div>
                 <div className="text-xs font-bold text-white">
                   {openCompanion === 'study'
-                    ? 'Fynn · Dein Studien-Fuchs'
+                    ? 'Fynn · Dein Entscheidungs-Coach'
                     : 'Ollie · Bibel & Bücher-Eule'}
                 </div>
                 <div className="text-[11px] text-slate-400">
-                  Schritt {(openCompanion === 'study' ? studyIndex : exploreIndex) + 1} von{' '}
+                  Vorschlag {(openCompanion === 'study' ? studyIndex : exploreIndex) + 1} von{' '}
                   {openCompanion === 'study' ? studyQueue.length : exploreQueue.length}
                 </div>
               </div>
@@ -274,13 +303,13 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
             </button>
           </div>
 
-          {/* Badges */}
+          {/* Badges + Fair Reward */}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
                 openCompanion === 'study'
-                  ? 'bg-amber-400/20 text-amber-200 border border-amber-400/40'
-                  : 'bg-sky-400/20 text-sky-200 border border-sky-400/40'
+                  ? 'border border-amber-400/40 bg-amber-400/20 text-amber-200'
+                  : 'border border-sky-400/40 bg-sky-400/20 text-sky-200'
               }`}
             >
               {activeStep.badge}
@@ -290,20 +319,26 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                 <Clock className="h-3 w-3 text-sky-300" />~{activeStep.effortLabel}
               </span>
             )}
+            {activeStep.xpReward && activeStep.coinsReward && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-emerald-200">
+                +{activeStep.xpReward} XP · <Coins className="h-3 w-3 text-amber-300" />+
+                {activeStep.coinsReward}
+              </span>
+            )}
           </div>
 
-          {/* Title & Reasoning */}
+          {/* Title & Fynn Question / Reasoning */}
           <div className="mt-2.5">
             <h3 className="text-sm font-bold leading-snug text-white">{activeStep.title}</h3>
             <p className="mt-0.5 text-[11px] text-slate-400">{activeStep.subtitle}</p>
             <p
               className={`mt-2 rounded-xl px-3 py-2 text-xs leading-relaxed ${
                 openCompanion === 'study'
-                  ? 'bg-amber-500/10 text-amber-100/95'
-                  : 'bg-sky-500/10 text-sky-100/95'
+                  ? 'bg-amber-500/12 text-amber-100'
+                  : 'bg-sky-500/10 text-sky-100'
               }`}
             >
-              {activeStep.reason}
+              {activeStep.fynnQuestion ?? activeStep.reason}
             </p>
           </div>
 
@@ -328,7 +363,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                   </button>
                 )}
                 <button
-                  onClick={() => handleCompleteAndNext(activePendenz.id)}
+                  onClick={() => handleCompletePendenzAndNext(activePendenz.id)}
                   className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110"
                 >
                   <Check className="h-3.5 w-3.5" />
@@ -346,18 +381,59 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                   </button>
                 )}
               </>
+            ) : openCompanion === 'study' &&
+              activeStep.kind === 'workflow_step' &&
+              activeStep.topicId &&
+              activeStep.workflowStep ? (
+              <>
+                <button
+                  onClick={() => onNavigateToStep(activeStep)}
+                  className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110"
+                >
+                  <span>Öffnen</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={() => handleCompleteWorkflowAndNext(activeStep)}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110"
+                >
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Abhaken & Weiter</span>
+                </button>
+                <button
+                  onClick={() => handleLaunchGeminiForStep(activeStep)}
+                  title="Passende Anweisung kopieren & Gemini öffnen"
+                  className="flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Gemini</span>
+                  <ExternalLink className="h-3 w-3 opacity-75" />
+                </button>
+              </>
             ) : (
-              <button
-                onClick={() => onNavigateToStep(activeStep)}
-                className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110 ${
-                  openCompanion === 'study'
-                    ? 'bg-gradient-to-r from-amber-400 to-orange-400'
-                    : 'bg-gradient-to-r from-sky-400 to-cyan-300'
-                }`}
-              >
-                <span>Jetzt öffnen</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
+              <>
+                <button
+                  onClick={() => onNavigateToStep(activeStep)}
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110 ${
+                    openCompanion === 'study'
+                      ? 'bg-gradient-to-r from-amber-400 to-orange-400'
+                      : 'bg-gradient-to-r from-sky-400 to-cyan-300'
+                  }`}
+                >
+                  <span>Jetzt öffnen</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+                {openCompanion === 'study' && (
+                  <button
+                    onClick={() => handleLaunchGeminiForStep(activeStep)}
+                    title="Gemini-Abfrage starten"
+                    className="flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  >
+                    <Headphones className="h-3.5 w-3.5" />
+                    <span>Gemini</span>
+                  </button>
+                )}
+              </>
             )}
 
             <button
@@ -398,42 +474,42 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
         </div>
       )}
 
-      {/* Twin Animal Companion Buttons */}
-      <div className="flex items-center gap-2.5">
-        {/* Button 1: Fynn der Studien-Fuchs */}
+      {/* Centerpiece Fynn + Compact Ollie Dock */}
+      <div className="pointer-events-auto flex items-center gap-2.5">
+        {/* Main Hero Button: Fynn */}
         <button
           onClick={handlePressFox}
-          className={`group relative flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 shadow-2xl backdrop-blur-md transition-all hover:-translate-y-0.5 ${
+          className={`group relative flex items-center gap-3 rounded-2xl border-2 px-4 py-2.5 shadow-2xl backdrop-blur-xl transition-all hover:-translate-y-0.5 ${
             openCompanion === 'study'
-              ? 'border-amber-300 bg-gradient-to-r from-amber-500/30 to-orange-500/25 ring-2 ring-amber-400/40'
-              : 'border-amber-400/45 bg-[#141f36]/95 hover:border-amber-300'
+              ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-orange-500/25 to-amber-500/30 ring-4 ring-amber-400/30'
+              : 'border-amber-400/75 bg-gradient-to-r from-[#1a243d]/95 to-[#172038]/95 shadow-amber-950/50 hover:border-amber-300'
           }`}
-          title="Klicken = Fynn führt dich zum nächsten wichtigsten Studien-Schritt!"
+          title="Klicken = Fynn sagt dir sofort, was als Nächstes dran ist!"
         >
-          <div className="animate-float-gentle flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20">
-            <FoxSvg className="h-8 w-8 transition group-hover:scale-110" />
+          <div className="animate-float-gentle flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/25 ring-1 ring-amber-400/40">
+            <FoxSvg className="h-9 w-9 transition group-hover:scale-110" />
           </div>
           <div className="text-left">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-100">
-              <span>Fynn · Nächstes</span>
-              <ArrowRight className="h-3 w-3 text-amber-300 transition group-hover:translate-x-0.5" />
+            <div className="flex items-center gap-1.5 text-sm font-bold text-amber-100">
+              <span>Fynn · Was jetzt?</span>
+              <ArrowRight className="h-3.5 w-3.5 text-amber-300 transition group-hover:translate-x-0.5" />
             </div>
-            <div className="max-w-[140px] truncate text-[10px] text-amber-200/80">
+            <div className="max-w-[190px] truncate text-[11px] text-amber-200/90 sm:max-w-[230px]">
               {studyQueue[0]?.title ?? 'Studium & Pendenzen'}
             </div>
           </div>
 
           {openPendenzenCount > 0 && (
-            <span className="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-1.5 font-mono-code text-[10px] font-bold text-white shadow">
+            <span className="absolute -top-2.5 -right-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-1.5 font-mono-code text-[11px] font-bold text-white shadow-lg">
               {openPendenzenCount}
             </span>
           )}
         </button>
 
-        {/* Button 2: Ollie die Wissens-Eule */}
+        {/* Secondary Companion Button: Ollie */}
         <button
           onClick={handlePressOwl}
-          className={`group relative flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 shadow-2xl backdrop-blur-md transition-all hover:-translate-y-0.5 ${
+          className={`group relative flex items-center gap-2 rounded-2xl border px-3 py-2.5 shadow-xl backdrop-blur-md transition-all hover:-translate-y-0.5 ${
             openCompanion === 'explore'
               ? 'border-sky-300 bg-gradient-to-r from-sky-500/30 to-indigo-500/25 ring-2 ring-sky-400/40'
               : 'border-sky-400/40 bg-[#121c33]/95 hover:border-sky-300'
@@ -441,15 +517,11 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
           title="Klicken = Ollie führt dich zu Bibelversen & Büchern!"
         >
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/20">
-            <OwlSvg className="h-8 w-8 transition group-hover:scale-110" />
+            <OwlSvg className="h-7 w-7 transition group-hover:scale-110" />
           </div>
           <div className="hidden text-left sm:block">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-sky-100">
-              <span>Ollie · Bibel & Buch</span>
-            </div>
-            <div className="max-w-[130px] truncate text-[10px] text-sky-200/80">
-              {exploreQueue[0]?.title ?? 'Verse & Bücher'}
-            </div>
+            <div className="text-xs font-bold text-sky-100">Ollie</div>
+            <div className="max-w-[90px] truncate text-[10px] text-sky-200/80">Bibel & Buch</div>
           </div>
 
           {dueExploreCount > 0 && (

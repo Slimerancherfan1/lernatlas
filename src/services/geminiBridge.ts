@@ -8,6 +8,7 @@ import {
   PendenzCategory,
   QuizQuestionOutcome,
   QuizQuestionRecord,
+  StudyWorkflowStepId,
   TopicRegion,
 } from '../types/learning';
 import {
@@ -17,6 +18,11 @@ import {
   toLocalDateKey,
 } from '../utils/companionGuide';
 import { formatRelativeDue, getDecayStatus } from '../utils/spacedRepetition';
+import {
+  getCompletedWorkflowCount,
+  getWorkflowStepDef,
+  STUDY_WORKFLOW_STEPS,
+} from '../utils/workflow';
 
 export type BridgeFocusMode = 'auto' | 'pendenzen' | 'linguistik' | 'bible' | 'books';
 
@@ -254,7 +260,14 @@ export function buildProgressSnapshotMarkdown(
           ? 'Noch nicht begonnen'
           : `${decay.toUpperCase()} (${formatRelativeDue(p?.nextReviewAt ?? null)})`;
 
-      lines.push(`- **[${t.id}] Thema ${t.number}: ${t.title}** — Status: ${status} | Mastery: ${mastery}% | Spaced Repetition: ${dueLabel}`);
+      const wfDone = getCompletedWorkflowCount(p);
+      const wfSummary = `${wfDone}/5 Schritte (${STUDY_WORKFLOW_STEPS.map(
+        (s) => `${p?.workflowSteps?.[s.id] ? '✓' : '⬜'} ${s.shortLabel}`
+      ).join(', ')})`;
+
+      lines.push(
+        `- **[${t.id}] Thema ${t.number}: ${t.title}** — Status: ${status} | Mastery: ${mastery}% | Ablauf: ${wfSummary} | Spaced Repetition: ${dueLabel}`
+      );
       if (p) {
         const exploredBranches = t.boneStructure
           .filter((b) => p.exploredBranchIds.includes(b.id))
@@ -412,6 +425,11 @@ export function buildProgressSnapshotHtml(
               extras.push(`Eigene Äste: ${p.personalBranches.map((b) => b.title).join(', ')}`);
             }
           }
+          const wfDone = getCompletedWorkflowCount(p);
+          const wfText = `${wfDone}/5 (${STUDY_WORKFLOW_STEPS.map(
+            (s) => `${p?.workflowSteps?.[s.id] ? '✓' : '⬜'} ${s.shortLabel}`
+          ).join(', ')})`;
+          extras.unshift(`Ablauf: ${wfText}`);
           return `<tr>
             <td><code>${escapeHtml(t.id)}</code></td>
             <td><strong>${t.number}. ${escapeHtml(t.title)}</strong>${extras.length ? `<br/><small>${escapeHtml(extras.join(' | '))}</small>` : ''}</td>
@@ -542,9 +560,10 @@ export function buildCoachSessionPrompt(
   for (const t of allTopics) {
     const p = state.topicProgress[t.id];
     const decay = getDecayStatus(p);
-    const label = `[${t.id}] Thema ${t.number}: ${t.title} (${p?.mastery ?? 0}%)`;
+    const wfDone = getCompletedWorkflowCount(p);
+    const label = `[${t.id}] Thema ${t.number}: ${t.title} (${p?.mastery ?? 0}%, Ablauf ${wfDone}/5)`;
     if (decay === 'overdue') overdue.push(label);
-    else if (p && p.status !== 'unexplored') exploring.push(label);
+    else if (p && (p.status !== 'unexplored' || wfDone > 0)) exploring.push(label);
 
     if (p && p.starredBranchIds.length > 0) {
       const names = t.boneStructure
@@ -793,6 +812,10 @@ export function buildTopicStudyPrompt(
 ): string {
   const p = state.topicProgress[topic.id];
   const mastery = p?.mastery ?? 0;
+  const wfDone = getCompletedWorkflowCount(p);
+  const wfSummary = STUDY_WORKFLOW_STEPS.map(
+    (s) => `${p?.workflowSteps?.[s.id] ? '✓' : '⬜'} ${s.title}`
+  ).join(' | ');
   const starred = topic.boneStructure
     .filter((b) => p?.starredBranchIds.includes(b.id))
     .map((b) => b.title);
@@ -801,7 +824,8 @@ export function buildTopicStudyPrompt(
   );
 
   const base = [
-    `Thema ${topic.number}: "${topic.title}" (LernAtlas-ID: ${topic.id}, mein aktueller Stand: ${mastery}% Mastery).`,
+    `Thema ${topic.number}: "${topic.title}" (LernAtlas-ID: ${topic.id}, Stand: ${mastery}% Mastery, Ablauf: ${wfDone}/5).`,
+    `Mein 5-Schritte-Stand: ${wfSummary}`,
     `Grosses Ganze: ${topic.bigPicture}`,
     starred.length ? `Meine Stern-Fokus-Äste: ${starred.join(', ')}` : '',
     openLz.length ? `Noch offene Lernziele:\n- ${openLz.join('\n- ')}` : 'Alle Lernziele bereits abgehakt — jetzt Transfer & Härtetest!',
@@ -815,6 +839,84 @@ export function buildTopicStudyPrompt(
   }
 
   return `${base}\n\nLass uns dieses Thema im Dialog/Live trainieren: Starte zuerst mit einer kurzen Frage nach dem grossen Zusammenhang (Feynman-Prinzip) und geh dann auf meine offenen Lernziele und mögliche Prüfungsfallen ein!`;
+}
+
+export function buildMindmapSkinningPrompt(
+  state: LearningState,
+  topic: TopicRegion
+): string {
+  const p = state.topicProgress[topic.id];
+  const branches = topic.boneStructure.map((b) => `- ${b.title}: ${b.summary}`).join('\n');
+  return [
+    `Hilf mir beim "Mindmap-Skinning" (Schritt 4/5) zum Thema "${topic.title}" (ID: ${topic.id}).`,
+    `Das grosse Ganze: ${topic.bigPicture}`,
+    branches ? `Aktuelle Hauptstruktur:\n${branches}` : '',
+    p?.personalNotes?.trim() ? `Meine bisherigen Notizen:\n${p.personalNotes.trim()}` : '',
+    '',
+    'Ich lade dir gleich ein Foto / einen Screenshot oder Stichpunkte meiner Mindmap hoch (oder beschreibe sie dir).',
+    'Sag mir konkret:',
+    '1. Wo die grosse Struktur (von aussen nach innen) noch klarer oder hierarchischer werden kann,',
+    '2. Welche Punkte ich stärker visuell (Symbole, Pfeile, Farben, kurze Schlüsselwörter statt Sätze) darstellen soll,',
+    '3. Ob wichtige Prüfungsbegriffe oder Querverbindungen noch fehlen.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+export function buildWorkflowStepPrompt(
+  state: LearningState,
+  topic: TopicRegion,
+  stepId: StudyWorkflowStepId
+): string {
+  if (stepId === 'skin_mindmap') {
+    return buildMindmapSkinningPrompt(state, topic);
+  }
+  const step = getWorkflowStepDef(stepId);
+  const p = state.topicProgress[topic.id];
+  const branches = topic.boneStructure.map((b) => `- ${b.title}: ${b.summary}`).join('\n');
+
+  if (stepId === 'pre_study') {
+    return [
+      `Schritt 1/5 (Pre-Study) für Thema ${topic.number}: "${topic.title}" (ID: ${topic.id}).`,
+      `Grosses Ganze: ${topic.bigPicture}`,
+      topic.sourceFiles.length ? `Meine Unterlagen: ${topic.sourceFiles.join(', ')}` : '',
+      '',
+      'Gib mir einen glasklaren 3-Minuten-Überblick von aussen nach innen (Was ist das Grundproblem? Welche 3–5 Hauptäste sollte ich in meiner eigenen Pre-Study-Mindmap anlegen?), bevor ich ins Seminar gehe.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  if (stepId === 'mindmap') {
+    return [
+      `Schritt 2/5 (Mindmap erstellen) für Thema ${topic.number}: "${topic.title}" (ID: ${topic.id}).`,
+      `Grosses Ganze: ${topic.bigPicture}`,
+      branches ? `Orientierungs-Äste:\n${branches}` : '',
+      '',
+      'Hilf mir, von der grossen Struktur zu den Details zu mindmappen: Welche 4–5 Hauptäste und max. 2–3 kurze Schlüsselwörter pro Ast ergeben die beste visuelle Übersicht?',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  if (stepId === 'seminar_details') {
+    return [
+      `Schritt 3/5 (Seminar & Details ergänzen) für Thema ${topic.number}: "${topic.title}" (ID: ${topic.id}).`,
+      p?.personalNotes?.trim() ? `Meine Seminar-Notizen:\n${p.personalNotes.trim()}` : '',
+      '',
+      'Prüfe mit mir kurz: Welche konkreten Unterrichtsbeispiele, Proben oder typischen Stolpersteine sollte ich nach dem Seminar noch in meine Mindmap ergänzen?',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  // curveballs_flashcards
+  return [
+    `Schritt 5/5 (${step.title}) für Thema ${topic.number}: "${topic.title}" (ID: ${topic.id}).`,
+    `Grosses Ganze: ${topic.bigPicture}`,
+    '',
+    'Frage mich jetzt aktiv mit knackigen Curveball-Transferfragen und kurzen Flashcard-Checks ab (immer genau EINE Frage pro Nachricht, auf mein Zeichen am Ende mit LERNATLAS_SYNC_LOG_V1 auswerten)!',
+  ].join('\n');
 }
 
 export function buildGemSystemInstruction(hasDriveDoc: boolean): string {

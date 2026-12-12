@@ -675,6 +675,45 @@ export async function findExternalGeminiLogDocs(
     }));
 }
 
+export async function findDriveFileByName(
+  token: string,
+  fileName: string
+): Promise<{ id: string; name: string; webViewLink: string } | null> {
+  const clean = fileName.trim();
+  if (!clean) return null;
+
+  const esc = (val: string) => val.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const baseNoExt = clean.replace(/\.[^.]+$/, '');
+  const topicPrefix = clean.match(/^(\d{2})/)?.[1];
+
+  const queries = [
+    `name='${esc(clean)}' and trashed=false`,
+    `name contains '${esc(baseNoExt)}' and trashed=false`,
+  ];
+  if (topicPrefix) {
+    queries.push(`name contains 'Thema ${Number(topicPrefix)}' and mimeType='application/zip' and trashed=false`);
+  }
+
+  for (const rawQ of queries) {
+    const q = encodeURIComponent(rawQ);
+    const url = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,webViewLink,mimeType)&pageSize=5`;
+    const res = await driveFetch(url, token);
+    if (!res.ok) continue;
+    const data = (await res.json()) as {
+      files?: Array<{ id?: string; name?: string; webViewLink?: string }>;
+    };
+    const hit = data.files?.find((f) => f.id && f.name);
+    if (hit?.id && hit.name) {
+      return {
+        id: hit.id,
+        name: hit.name,
+        webViewLink: hit.webViewLink || `https://drive.google.com/file/d/${hit.id}/view`,
+      };
+    }
+  }
+  return null;
+}
+
 function mergeGeminiLinks(
   remoteLinks?: Partial<GeminiLinksConfig>,
   localLinks?: Partial<GeminiLinksConfig>
@@ -700,13 +739,13 @@ function mergeGeminiLinks(
 }
 
 export function prepareStateForDrive(state: LearningState): LearningState {
-  const fallbackCoins = Math.round((state.profile.xp ?? 0) / 2);
   return {
     ...state,
+    stateVersion: state.stateVersion ?? 2,
     updatedAt: state.updatedAt ?? new Date().toISOString(),
     profile: {
       ...state.profile,
-      coins: typeof state.profile.coins === 'number' ? state.profile.coins : fallbackCoins,
+      coins: typeof state.profile.coins === 'number' ? state.profile.coins : 0,
       geminiLinks: mergeGeminiLinks(state.profile.geminiLinks),
       customBossQuestions: Array.isArray(state.profile.customBossQuestions)
         ? state.profile.customBossQuestions
@@ -720,6 +759,16 @@ export function prepareStateForDrive(state: LearningState): LearningState {
       processedGeminiSessionIds: Array.isArray(state.profile.processedGeminiSessionIds)
         ? state.profile.processedGeminiSessionIds
         : [],
+      claimedRewardIds: Array.isArray(state.profile.claimedRewardIds)
+        ? state.profile.claimedRewardIds
+        : [],
+      resourceLinks:
+        state.profile.resourceLinks && typeof state.profile.resourceLinks === 'object'
+          ? state.profile.resourceLinks
+          : {},
+      unlockedWorldItems: Array.isArray(state.profile.unlockedWorldItems)
+        ? state.profile.unlockedWorldItems
+        : [],
     },
   };
 }
@@ -732,10 +781,10 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
     ? local.profile.processedGeminiSessionIds
     : [];
   const mergedProcessed = Array.from(new Set([...remoteProcessed, ...localProcessed])).slice(-250);
-  const fallbackCoins = Math.round((remote.profile?.xp ?? local.profile?.xp ?? 0) / 2);
 
   return {
     ...remote,
+    stateVersion: remote.stateVersion ?? local.stateVersion ?? 2,
     pendenzen: Array.isArray(remote.pendenzen) ? remote.pendenzen : buildStarterPendenzen(),
     updatedAt: remote.updatedAt ?? new Date().toISOString(),
     profile: {
@@ -745,7 +794,7 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
           ? remote.profile.coins
           : typeof local.profile?.coins === 'number'
           ? local.profile.coins
-          : fallbackCoins,
+          : 0,
       geminiLinks: mergeGeminiLinks(remote.profile?.geminiLinks, local.profile?.geminiLinks),
       customBossQuestions: Array.isArray(remote.profile?.customBossQuestions)
         ? remote.profile.customBossQuestions
@@ -757,6 +806,16 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
         ? remote.profile.geminiSessions
         : local.profile?.geminiSessions ?? [],
       processedGeminiSessionIds: mergedProcessed,
+      claimedRewardIds: Array.isArray(remote.profile?.claimedRewardIds)
+        ? remote.profile.claimedRewardIds
+        : local.profile?.claimedRewardIds ?? [],
+      resourceLinks: {
+        ...(local.profile?.resourceLinks ?? {}),
+        ...(remote.profile?.resourceLinks ?? {}),
+      },
+      unlockedWorldItems: Array.isArray(remote.profile?.unlockedWorldItems)
+        ? remote.profile.unlockedWorldItems
+        : local.profile?.unlockedWorldItems ?? [],
     },
   };
 }

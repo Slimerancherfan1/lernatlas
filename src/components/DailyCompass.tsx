@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
@@ -8,38 +8,90 @@ import {
   CheckCircle2,
   Clock,
   Coins,
-  Compass,
+  ExternalLink,
   Flame,
   GraduationCap,
   Headphones,
+  Layers,
   MessageSquareText,
   RefreshCw,
   Sparkles,
   Star,
 } from 'lucide-react';
-import { ActiveView } from '../types/learning';
-import { useLearningStore } from '../store/useLearningStore';
 import {
+  buildCoachSessionPrompt,
+  buildWorkflowStepPrompt,
+  launchWithPrompt,
+  resolveGeminiChatUrl,
+} from '../services/geminiBridge';
+import { useLearningStore } from '../store/useLearningStore';
+import { ActiveView } from '../types/learning';
+import {
+  buildStudyQueue,
   computePendenzPriority,
   formatDueCountdown,
   formatEffort,
+  GuideStep,
 } from '../utils/companionGuide';
 import {
   computeDailyMission,
   formatRelativeDue,
   getDecayStatus,
 } from '../utils/spacedRepetition';
+import { computePendenzReward, STUDY_WORKFLOW_STEPS } from '../utils/workflow';
+import { FoxSvg } from './CompanionDock';
 
 interface DailyCompassProps {
+  activeSubjectId: string;
   onNavigate: (view: ActiveView, topicId?: string) => void;
+  onNavigateToStep: (step: GuideStep) => void;
   onOpenVoice: () => void;
 }
 
-export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVoice }) => {
-  const { state, allTopics, setPendenzStatus, markQuestionMastered, driveSync } = useLearningStore();
+export const DailyCompass: React.FC<DailyCompassProps> = ({
+  activeSubjectId,
+  onNavigate,
+  onNavigateToStep,
+  onOpenVoice,
+}) => {
+  const {
+    state,
+    allTopics,
+    setPendenzStatus,
+    toggleWorkflowStep,
+    markQuestionMastered,
+    driveSync,
+  } = useLearningStore();
+  const [stepOffset, setStepOffset] = useState(0);
   const [checkingInbox, setCheckingInbox] = useState(false);
   const [inboxNotice, setInboxNotice] = useState<string | null>(null);
+  const [geminiCopied, setGeminiCopied] = useState(false);
+
   const mission = computeDailyMission(state, allTopics);
+  const studyQueue = useMemo(
+    () => buildStudyQueue(state, allTopics, activeSubjectId),
+    [state, allTopics, activeSubjectId]
+  );
+
+  const activeFynnStep = studyQueue[stepOffset % Math.max(1, studyQueue.length)];
+  const upcomingQueue = useMemo(() => {
+    if (studyQueue.length <= 1) return [];
+    const rotated = [
+      ...studyQueue.slice((stepOffset % studyQueue.length) + 1),
+      ...studyQueue.slice(0, stepOffset % studyQueue.length),
+    ];
+    return rotated.slice(0, 3);
+  }, [studyQueue, stepOffset]);
+
+  const subjectTopics = useMemo(
+    () => allTopics.filter((t) => t.subjectId === activeSubjectId),
+    [allTopics, activeSubjectId]
+  );
+  const activeSubjectName =
+    activeSubjectId === 'ph-nms'
+      ? 'Deutsch · Linguistik'
+      : (state.profile.customSubjects ?? []).find((s) => s.id === activeSubjectId)?.name ??
+        'Aktives Modul';
 
   const recentSessions = (state.profile.geminiSessions ?? []).slice(0, 4);
   const openWeakQuestions = (() => {
@@ -64,81 +116,264 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
     window.setTimeout(() => setInboxNotice(null), 3000);
   };
 
+  const handleCompleteCurrentStep = () => {
+    if (!activeFynnStep) return;
+    if (activeFynnStep.kind === 'pendenz' && activeFynnStep.pendenzId) {
+      setPendenzStatus(activeFynnStep.pendenzId, 'done');
+      setStepOffset(0);
+    } else if (
+      activeFynnStep.kind === 'workflow_step' &&
+      activeFynnStep.topicId &&
+      activeFynnStep.workflowStep
+    ) {
+      toggleWorkflowStep(activeFynnStep.topicId, activeFynnStep.workflowStep);
+      setStepOffset(0);
+    }
+  };
+
+  const handleLaunchFynnGemini = () => {
+    if (!activeFynnStep) return;
+    const url = resolveGeminiChatUrl(state.profile.geminiLinks);
+    const topic = activeFynnStep.topicId
+      ? allTopics.find((t) => t.id === activeFynnStep.topicId)
+      : undefined;
+    const prompt =
+      topic && activeFynnStep.workflowStep
+        ? buildWorkflowStepPrompt(state, topic, activeFynnStep.workflowStep)
+        : buildCoachSessionPrompt(
+            state,
+            allTopics,
+            'auto',
+            Boolean(driveSync.status === 'synced' && driveSync.syncStatusDoc)
+          );
+    void launchWithPrompt(prompt, url);
+    setGeminiCopied(true);
+    window.setTimeout(() => setGeminiCopied(false), 2200);
+  };
+
   const prioritizedPendenzen = (state.pendenzen ?? [])
     .filter((p) => p.status !== 'done')
     .map((item) => ({ item, prio: computePendenzPriority(item) }))
     .sort((a, b) => b.prio.score - a.prio.score);
 
-  const exploredCount = allTopics.filter(
-    (t) => (state.topicProgress[t.id]?.status ?? 'unexplored') !== 'unexplored'
-  ).length;
+  const exploredCount = allTopics.filter((t) => {
+    const p = state.topicProgress[t.id];
+    const wfDone = STUDY_WORKFLOW_STEPS.some((s) => Boolean(p?.workflowSteps?.[s.id]));
+    return wfDone || (p?.status ?? 'unexplored') !== 'unexplored';
+  }).length;
   const masteredCount = allTopics.filter(
     (t) => state.topicProgress[t.id]?.status === 'mastered'
   ).length;
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
-      {/* Hero Briefing */}
-      <div className="relative overflow-hidden rounded-2xl border border-amber-400/30 bg-gradient-to-br from-[#162137] via-[#11192b] to-[#0d1321] p-6 shadow-xl">
-        <div className="flex flex-col justify-between gap-6 md:flex-row md:items-center">
-          <div className="space-y-2.5">
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-200">
-              <Compass className="h-3.5 w-3.5" />
-              <span>Dein Lern-Kompass für heute</span>
+      {/* Fynn Command Center Hero */}
+      {activeFynnStep && (
+        <div className="relative overflow-hidden rounded-3xl border-2 border-amber-400/45 bg-gradient-to-br from-[#19243d] via-[#121a2d] to-[#0c1220] p-5 shadow-2xl sm:p-6">
+          <div className="flex flex-col justify-between gap-5 lg:flex-row lg:items-center">
+            <div className="flex items-start gap-4">
+              <div className="animate-float-gentle flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl border border-amber-400/50 bg-amber-500/20 shadow-lg">
+                <FoxSvg className="h-12 w-12" />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/45 bg-amber-500/20 px-3 py-0.5 text-xs font-bold text-amber-200">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Fynn hat für dich entschieden · Schritt #1</span>
+                  </span>
+                  <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] font-semibold text-sky-200">
+                    {activeFynnStep.badge}
+                  </span>
+                  {activeFynnStep.effortLabel && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-slate-800/80 px-2.5 py-0.5 text-[11px] text-slate-300">
+                      <Clock className="h-3 w-3 text-sky-300" />~{activeFynnStep.effortLabel}
+                    </span>
+                  )}
+                  {activeFynnStep.xpReward && activeFynnStep.coinsReward && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-emerald-200">
+                      +{activeFynnStep.xpReward} XP · <Coins className="h-3 w-3 text-amber-300" />+
+                      {activeFynnStep.coinsReward} Münzen
+                    </span>
+                  )}
+                </div>
+
+                <h1 className="font-display text-2xl font-bold text-white sm:text-3xl">
+                  {activeFynnStep.title}
+                </h1>
+                <p className="text-xs font-medium text-slate-400">{activeFynnStep.subtitle}</p>
+                <p className="max-w-2xl rounded-xl border border-amber-400/20 bg-amber-500/10 px-3.5 py-2 text-sm leading-relaxed text-amber-100">
+                  {activeFynnStep.fynnQuestion ?? activeFynnStep.reason}
+                </p>
+              </div>
             </div>
-            <h1 className="font-display text-2xl font-bold text-amber-100 sm:text-3xl">
-              {mission.headline}
-            </h1>
-            <p className="max-w-2xl text-sm leading-relaxed text-slate-300">
-              {mission.reason}
-            </p>
+
+            <div className="flex flex-wrap items-center gap-2.5 lg:flex-col lg:items-stretch">
+              <button
+                onClick={() => onNavigateToStep(activeFynnStep)}
+                className="flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-110"
+              >
+                <span>Jetzt ausführen</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+
+              {(activeFynnStep.kind === 'pendenz' || activeFynnStep.kind === 'workflow_step') && (
+                <button
+                  onClick={handleCompleteCurrentStep}
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-4 py-2.5 text-xs font-bold text-slate-950 shadow transition hover:brightness-110"
+                >
+                  <Check className="h-4 w-4" />
+                  <span>Als erledigt abhaken</span>
+                </button>
+              )}
+
+              <div className="flex gap-2">
+                <button
+                  onClick={handleLaunchFynnGemini}
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-100 transition hover:bg-emerald-500/25"
+                >
+                  <Headphones className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>{geminiCopied ? 'Kopiert!' : 'Mit Gemini'}</span>
+                  <ExternalLink className="h-3 w-3 opacity-75" />
+                </button>
+                <button
+                  onClick={() => setStepOffset((n) => n + 1)}
+                  className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-amber-400/50 hover:text-white"
+                >
+                  <span>Überspringen</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="flex flex-wrap gap-3">
-            <button
-              onClick={() => onNavigate(mission.primaryAction.view, mission.primaryAction.topicId)}
-              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 px-5 py-3 text-sm font-bold text-slate-950 shadow-lg shadow-amber-500/20 transition hover:brightness-110"
-            >
-              <span>{mission.primaryAction.label}</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
+          {/* Upcoming steps strip */}
+          {upcomingQueue.length > 0 && (
+            <div className="mt-5 border-t border-slate-700/60 pt-4">
+              <div className="mb-2 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                Danach auf deinem Pfad (Fynns Reihenfolge)
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                {upcomingQueue.map((step, idx) => (
+                  <button
+                    key={step.id}
+                    onClick={() => onNavigateToStep(step)}
+                    className="flex items-start justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/70 p-3 text-left transition hover:border-amber-400/45"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                        #{idx + 2} · {step.badge}
+                      </div>
+                      <div className="mt-0.5 truncate text-xs font-bold text-white">
+                        {step.title}
+                      </div>
+                    </div>
+                    {step.xpReward && (
+                      <span className="shrink-0 rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono-code text-[10px] font-bold text-emerald-300">
+                        +{step.xpReward} XP
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-            <button
-              onClick={onOpenVoice}
-              className="flex items-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-4 py-3 text-sm font-semibold text-emerald-100 transition hover:bg-emerald-500/25"
-            >
-              <Headphones className="h-4 w-4 text-emerald-300" />
-              <span>On-the-Go Briefing</span>
-            </button>
+          {/* Quick Stats */}
+          <div className="mt-4 grid grid-cols-2 gap-3 border-t border-slate-700/60 pt-4 sm:grid-cols-4">
+            <div className="rounded-xl bg-slate-900/60 p-3">
+              <div className="text-xs text-slate-400">Themen gestartet</div>
+              <div className="mt-0.5 font-mono-code text-lg font-bold text-amber-200">
+                {exploredCount} / {allTopics.length}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/60 p-3">
+              <div className="text-xs text-slate-400">Gemeistert (80%+)</div>
+              <div className="mt-0.5 font-mono-code text-lg font-bold text-emerald-300">
+                {masteredCount}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/60 p-3">
+              <div className="text-xs text-slate-400">Fällige Bibelverse</div>
+              <div className="mt-0.5 font-mono-code text-lg font-bold text-sky-300">
+                {mission.dueVerses.length}
+              </div>
+            </div>
+            <div className="rounded-xl bg-slate-900/60 p-3">
+              <div className="text-xs text-slate-400">Offene Pendenzen</div>
+              <div className="mt-0.5 font-mono-code text-lg font-bold text-rose-300">
+                {prioritizedPendenzen.length}
+              </div>
+            </div>
           </div>
         </div>
+      )}
 
-        {/* Quick Stats */}
-        <div className="mt-6 grid grid-cols-2 gap-3 border-t border-slate-700/60 pt-4 sm:grid-cols-4">
-          <div className="rounded-xl bg-slate-900/60 p-3">
-            <div className="text-xs text-slate-400">Gebiete erkundet</div>
-            <div className="mt-0.5 font-mono-code text-lg font-bold text-amber-200">
-              {exploredCount} / {allTopics.length}
-            </div>
+      {/* 5-Schritte-Workflow Überblick für aktuelles Modul */}
+      <div className="rounded-2xl border border-amber-500/25 bg-[#121a2d] p-5">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="flex items-center gap-2 font-display text-lg font-bold text-amber-100">
+              <Layers className="h-5 w-5 text-amber-400" />
+              <span>5-Schritte-Ablauf · {activeSubjectName}</span>
+            </h2>
+            <p className="text-xs text-slate-400">
+              Pre-Study → Mindmap → Seminar &amp; Details → Mindmap skinnen → Curveballs &amp; Flashcards
+            </p>
           </div>
-          <div className="rounded-xl bg-slate-900/60 p-3">
-            <div className="text-xs text-slate-400">Gemeistert (80%+)</div>
-            <div className="mt-0.5 font-mono-code text-lg font-bold text-emerald-300">
-              {masteredCount}
-            </div>
-          </div>
-          <div className="rounded-xl bg-slate-900/60 p-3">
-            <div className="text-xs text-slate-400">Fällige Bibelverse</div>
-            <div className="mt-0.5 font-mono-code text-lg font-bold text-sky-300">
-              {mission.dueVerses.length}
-            </div>
-          </div>
-          <div className="rounded-xl bg-slate-900/60 p-3">
-            <div className="text-xs text-slate-400">Offene Pendenzen</div>
-            <div className="mt-0.5 font-mono-code text-lg font-bold text-rose-300">
-              {prioritizedPendenzen.length}
-            </div>
-          </div>
+          <button
+            onClick={() => onNavigate('map')}
+            className="rounded-xl border border-slate-700 bg-slate-800/80 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-400/50 hover:text-amber-200"
+          >
+            Zur Weltkarte
+          </button>
+        </div>
+
+        <div className="grid gap-2.5 md:grid-cols-2">
+          {subjectTopics.map((topic) => {
+            const prog = state.topicProgress[topic.id];
+            const wf = prog?.workflowSteps ?? {};
+            const doneCount = STUDY_WORKFLOW_STEPS.filter((s) => wf[s.id]).length;
+            return (
+              <div
+                key={topic.id}
+                className="flex flex-col justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/65 p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => onNavigate('explorer', topic.id)}
+                    className="truncate text-left text-sm font-bold text-white hover:text-amber-200"
+                  >
+                    {topic.number}. {topic.title}
+                  </button>
+                  <span className="shrink-0 font-mono-code text-xs font-bold text-emerald-300">
+                    {doneCount}/5
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {STUDY_WORKFLOW_STEPS.map((step) => {
+                    const isDone = Boolean(wf[step.id]);
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        onClick={() => toggleWorkflowStep(topic.id, step.id)}
+                        title={`${step.title} (+${step.xp} XP, +${step.coins} M)`}
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+                          isDone
+                            ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-200'
+                            : 'border border-slate-700 bg-slate-800/80 text-slate-400 hover:border-amber-400/50 hover:text-white'
+                        }`}
+                      >
+                        {isDone && <Check className="h-3 w-3" />}
+                        <span>{step.shortLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 
@@ -147,25 +382,28 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 font-display text-lg font-bold text-rose-200">
             <CalendarClock className="h-5 w-5 text-rose-400" />
-            <span>Nächste Prüfungen & Pendenzen</span>
+            <span>Nächste Prüfungen &amp; Pendenzen</span>
           </h2>
           <button
             onClick={() => onNavigate('deadlines')}
             className="flex items-center gap-1 rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
           >
-            <span>Alle verwalten & einsprechen</span>
+            <span>Alle verwalten &amp; einsprechen</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </div>
 
         {prioritizedPendenzen.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
-            Keine offenen Pendenzen! Klicke auf <strong className="text-amber-200">Prüfungen & Pendenzen</strong>, um neue Termine reinzusprechen.
+            Keine offenen Pendenzen! Klicke auf{' '}
+            <strong className="text-amber-200">Prüfungen &amp; Pendenzen</strong>, um neue Termine
+            reinzusprechen.
           </div>
         ) : (
           <div className="grid gap-3 md:grid-cols-2">
-            {prioritizedPendenzen.slice(0, 4).map(({ item, prio }) => {
+            {prioritizedPendenzen.slice(0, 6).map(({ item, prio }) => {
               const due = formatDueCountdown(item.dueDate, item.dueTime);
+              const reward = computePendenzReward(item);
               return (
                 <div
                   key={item.id}
@@ -189,6 +427,9 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
                       </span>
                       <span className="text-slate-500">·</span>
                       <span className="text-slate-400">~{formatEffort(item.estimatedMinutes)}</span>
+                      <span className="rounded bg-emerald-500/15 px-1.5 py-0.2 font-mono-code text-[10px] text-emerald-300">
+                        +{reward.xp} XP / +{reward.coins} M
+                      </span>
                     </div>
                     <div className="mt-1 truncate text-sm font-semibold text-white">
                       {item.title}
@@ -199,8 +440,8 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
                   </div>
                   <button
                     onClick={() => setPendenzStatus(item.id, 'done')}
-                    title="Als erledigt abhaken"
-                    className="flex shrink-0 items-center gap-1 rounded-xl bg-emerald-400/20 px-2.5 py-2 text-xs font-bold text-emerald-200 border border-emerald-400/40 transition hover:bg-emerald-400 hover:text-slate-950"
+                    title={`Als erledigt abhaken (+${reward.xp} XP, +${reward.coins} Münzen)`}
+                    className="flex shrink-0 items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-400/20 px-2.5 py-2 text-xs font-bold text-emerald-200 transition hover:bg-emerald-400 hover:text-slate-950"
                   >
                     <Check className="h-3.5 w-3.5" />
                   </button>
@@ -213,7 +454,6 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
 
       {/* Quests & Spaced Repetition Radar */}
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Daily Quests */}
         <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-5">
           <div className="mb-4 flex items-center justify-between">
             <h2 className="flex items-center gap-2 font-display text-lg font-bold text-amber-100">
@@ -277,7 +517,11 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
 
           <div className="space-y-2.5">
             {allTopics
-              .filter((t) => (state.topicProgress[t.id]?.status ?? 'unexplored') !== 'unexplored')
+              .filter((t) => {
+                const p = state.topicProgress[t.id];
+                const wfDone = STUDY_WORKFLOW_STEPS.some((s) => Boolean(p?.workflowSteps?.[s.id]));
+                return wfDone || (p?.repetitions ?? 0) > 0;
+              })
               .slice(0, 5)
               .map((t) => {
                 const p = state.topicProgress[t.id];
@@ -314,10 +558,9 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
                 );
               })}
 
-            {exploredCount <= 1 && (
+            {exploredCount === 0 && (
               <div className="rounded-xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
-                Öffne weitere Gebiete auf der <strong className="text-amber-200">Weltkarte</strong>, um
-                sie in deinen Spaced-Repetition-Rhythmus aufzunehmen.
+                Sobald du dein erstes Thema im 5-Schritte-Ablauf startest, plant LernAtlas hier automatisch deine Spaced-Repetition-Termine.
               </div>
             )}
           </div>
@@ -332,7 +575,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
             <span>Nach Interesse entdecken</span>
           </h2>
           <p className="mb-3 text-xs text-slate-400">
-            Folge deinem eigenen Fokus – klicke direkt in markierte oder noch unentdeckte Gebiete:
+            Direkt in ein Thema oder deine Bibelverse einsteigen:
           </p>
           <div className="grid gap-2.5 sm:grid-cols-2">
             {mission.curiosityPicks.map((t) => (
@@ -362,7 +605,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
                 {mission.dueVerses.length} Verse bereit
               </div>
               <div className="mt-1 text-xs text-slate-300">
-                Mit Lückentext & Anfangsbuchstaben-Modus
+                Mit Lückentext &amp; Anfangsbuchstaben-Modus
               </div>
             </button>
           </div>
@@ -371,24 +614,32 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
         <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-5">
           <h2 className="mb-3 flex items-center gap-2 font-display text-lg font-bold text-amber-100">
             <Award className="h-5 w-5 text-emerald-400" />
-            <span>Letzte Abenteuer-Logs</span>
+            <span>Verdiente Fortschritte</span>
           </h2>
-          <div className="space-y-2">
-            {state.profile.activityLog.slice(0, 5).map((act) => (
-              <div
-                key={act.id}
-                className="flex items-center justify-between rounded-lg bg-slate-900/60 px-3 py-2 text-xs"
-              >
-                <div className="flex items-center gap-2 text-slate-200">
-                  <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                  <span>{act.label}</span>
+          {state.profile.activityLog.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-slate-700 p-4 text-center text-xs text-slate-400">
+              Alles bei 0 gestartet! Hake deinen ersten Schritt oder eine Pendenz ab, um dir echte XP &amp; Münzen zu verdienen.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {state.profile.activityLog.slice(0, 5).map((act) => (
+                <div
+                  key={act.id}
+                  className="flex items-center justify-between rounded-lg bg-slate-900/60 px-3 py-2 text-xs"
+                >
+                  <div className="flex items-center gap-2 text-slate-200">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                    <span>{act.label}</span>
+                  </div>
+                  {act.xpEarned > 0 && (
+                    <span className="font-mono-code font-semibold text-emerald-300">
+                      +{act.xpEarned} XP
+                    </span>
+                  )}
                 </div>
-                <span className="font-mono-code font-semibold text-emerald-300">
-                  +{act.xpEarned} XP
-                </span>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
@@ -441,7 +692,6 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
           </div>
         ) : (
           <div className="grid gap-5 lg:grid-cols-2">
-            {/* Letzte Sessions */}
             <div className="space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wider text-slate-400">
                 Letzte Abfrage-Sessions
@@ -488,7 +738,6 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
               )}
             </div>
 
-            {/* Offene / wacklige Fragen */}
             <div className="space-y-2.5">
               <div className="text-xs font-bold uppercase tracking-wider text-rose-300">
                 Noch offen / wacklig ({openWeakQuestions.length})
@@ -541,7 +790,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({ onNavigate, onOpenVo
                         <button
                           type="button"
                           onClick={() => markQuestionMastered(q.id)}
-                          title="Als verstanden abhaken (+10 XP, +5 Münzen)"
+                          title="Als verstanden abhaken (+8 XP, +4 Münzen)"
                           className="shrink-0 rounded-lg border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-bold text-emerald-200 transition hover:bg-emerald-400 hover:text-slate-950"
                         >
                           ✓ Verstanden

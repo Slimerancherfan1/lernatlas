@@ -28,6 +28,7 @@ import {
   toLocalDateKey,
 } from '../utils/companionGuide';
 import { isSpeechRecognitionSupported, startGermanDictation } from '../utils/speechInput';
+import { computePendenzReward } from '../utils/workflow';
 
 interface DeadlinesHubProps {
   highlightedPendenzId?: string | null;
@@ -661,7 +662,7 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
               type="submit"
               className="rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-5 py-2.5 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110"
             >
-              {editingId ? 'Änderungen speichern' : 'Pendenz speichern (+10 XP)'}
+              {editingId ? 'Änderungen speichern' : 'Pendenz speichern'}
             </button>
           </div>
         </form>
@@ -777,6 +778,7 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
           <div className="space-y-3">
             {filteredList.map(({ item, prio }) => {
               const due = formatDueCountdown(item.dueDate, item.dueTime);
+              const reward = computePendenzReward(item);
               const isHighlighted = highlightedPendenzId === item.id;
               const isDone = item.status === 'done';
               const linkedTopic = item.linkedTopicIds?.[0]
@@ -922,10 +924,14 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
                             )}
                             <button
                               onClick={() => setPendenzStatus(item.id, 'done')}
-                              className="flex items-center gap-1 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:brightness-110"
+                              title={`Erledigt (+${reward.xp} XP, +${reward.coins} Münzen)`}
+                              className="flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-sm transition hover:brightness-110"
                             >
                               <Check className="h-3.5 w-3.5" />
                               <span>Erledigt</span>
+                              <span className="rounded bg-slate-950/15 px-1.5 py-0.2 font-mono-code text-[10px]">
+                                +{reward.xp} XP · +{reward.coins}M
+                              </span>
                             </button>
                           </>
                         ) : (

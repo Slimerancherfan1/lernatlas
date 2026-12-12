@@ -8,6 +8,7 @@ import {
   Plus,
   Sparkles,
   Swords,
+  Trees,
   Zap,
 } from 'lucide-react';
 import { ActiveView } from '../types/learning';
@@ -33,16 +34,17 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
   const openPendenzenCount = (state.pendenzen ?? []).filter((p) => p.status !== 'done').length;
 
   const mainNav: { id: ActiveView; label: string; icon: React.ReactNode; badge?: string }[] = [
+    { id: 'compass', label: 'Fynn · Jetzt tun', icon: <Compass className="h-4 w-4" /> },
     { id: 'map', label: 'Weltkarte', icon: <Map className="h-4 w-4" /> },
-    { id: 'compass', label: 'Tages-Kompass', icon: <Compass className="h-4 w-4" /> },
     {
       id: 'deadlines',
       label: 'Prüfungen & Pendenzen',
       icon: <CalendarClock className="h-4 w-4" />,
       badge: openPendenzenCount > 0 ? String(openPendenzenCount) : undefined,
     },
-    { id: 'teddy', label: 'Teddybär', icon: <Sparkles className="h-4 w-4" /> },
+    { id: 'world', label: 'Meine Welt', icon: <Trees className="h-4 w-4" /> },
     { id: 'curveball', label: 'Curveballs', icon: <Zap className="h-4 w-4" /> },
+    { id: 'teddy', label: 'Teddybär', icon: <Sparkles className="h-4 w-4" /> },
     { id: 'boss', label: 'Boss-Fight', icon: <Swords className="h-4 w-4" /> },
     { id: 'bible', label: 'Bibelverse', icon: <BookMarked className="h-4 w-4" /> },
     { id: 'books', label: 'Bücher & Notizen', icon: <BookOpen className="h-4 w-4" /> },
@@ -94,7 +96,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
                 key={subj.id}
                 onClick={() => {
                   onSelectSubject(subj.id);
-                  if (activeView === 'bible' || activeView === 'books' || activeView === 'deadlines') {
+                  if (activeView === 'bible' || activeView === 'books' || activeView === 'deadlines' || activeView === 'world') {
                     onSelectView('map');
                   }
                 }}

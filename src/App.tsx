@@ -6,6 +6,7 @@ import { CompanionDock } from './components/CompanionDock';
 import { CurveballArena } from './components/CurveballArena';
 import { DailyCompass } from './components/DailyCompass';
 import { DeadlinesHub } from './components/DeadlinesHub';
+import { MyWorld } from './components/MyWorld';
 import { NavigationRail } from './components/NavigationRail';
 import { PrimitivesForge } from './components/PrimitivesForge';
 import { SettingsModal } from './components/SettingsModal';
@@ -21,7 +22,7 @@ import { GuideStep } from './utils/companionGuide';
 
 const CockpitShell: React.FC = () => {
   const { allTopics, toasts, dismissToast } = useLearningStore();
-  const [activeView, setActiveView] = useState<ActiveView>('map');
+  const [activeView, setActiveView] = useState<ActiveView>('compass');
   const [activeSubjectId, setActiveSubjectId] = useState<string>('ph-nms');
   const [selectedTopicId, setSelectedTopicId] = useState<string>('ling-01');
   const [highlightedPendenzId, setHighlightedPendenzId] = useState<string | null>(null);
@@ -78,6 +79,7 @@ const CockpitShell: React.FC = () => {
           setSettingsTab('backup');
           setSettingsOpen(true);
         }}
+        onOpenWorld={() => setActiveView('world')}
       />
 
       <NavigationRail
@@ -95,7 +97,7 @@ const CockpitShell: React.FC = () => {
         }}
       />
 
-      <main className="pb-28">
+      <main className="pb-36">
         {activeView === 'map' && (
           <WorldMap
             subjectId={activeSubjectId}
@@ -112,10 +114,14 @@ const CockpitShell: React.FC = () => {
 
         {activeView === 'compass' && (
           <DailyCompass
+            activeSubjectId={activeSubjectId}
             onNavigate={handleNavigate}
+            onNavigateToStep={handleNavigateToGuideStep}
             onOpenVoice={() => openVoiceWithFocus('auto')}
           />
         )}
+
+        {activeView === 'world' && <MyWorld />}
 
         {activeView === 'deadlines' && (
           <DeadlinesHub
@@ -182,13 +188,14 @@ const CockpitShell: React.FC = () => {
       </main>
 
       <CompanionDock
+        activeSubjectId={activeSubjectId}
         onNavigateToStep={handleNavigateToGuideStep}
         onNavigateDirect={handleNavigate}
         onOpenVoice={openVoiceWithFocus}
       />
 
       {/* XP & Level-Up Toasts */}
-      <div className="fixed right-4 bottom-4 z-40 flex flex-col gap-2">
+      <div className="fixed right-4 bottom-28 z-50 flex flex-col gap-2 sm:bottom-4">
         {toasts.map((t) => (
           <div
             key={t.id}

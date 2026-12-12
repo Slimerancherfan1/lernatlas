@@ -24,7 +24,7 @@ export const BookLibrary: React.FC<BookLibraryProps> = ({
   initialBookId,
   onOpenVoiceBooks,
 }) => {
-  const { state, addBook, toggleBookFact, addBookFact, deleteBook, awardXp } = useLearningStore();
+  const { state, addBook, toggleBookFact, addBookFact, deleteBook } = useLearningStore();
   const [selectedId, setSelectedId] = useState(initialBookId || state.books[0]?.id || '');
 
   useEffect(() => {
@@ -82,7 +82,6 @@ export const BookLibrary: React.FC<BookLibraryProps> = ({
       newFactText.trim(),
       newFactWhy.trim() || 'Für Praxis & Verständnis'
     );
-    awardXp(10, `Buch-Fact ergänzt: ${activeBook.title}`, 'book');
     setNewFactText('');
     setNewFactWhy('');
   };
@@ -342,7 +341,7 @@ export const BookLibrary: React.FC<BookLibraryProps> = ({
                         <button
                           onClick={() => toggleBookFact(activeBook.id, fact.id)}
                           className="shrink-0 rounded-lg p-1 text-slate-400 hover:text-emerald-300"
-                          title="Als verankert markieren"
+                          title="Als verankert abhaken (+10 XP, +5 Münzen)"
                         >
                           <CheckCircle2
                             className={`h-5 w-5 ${

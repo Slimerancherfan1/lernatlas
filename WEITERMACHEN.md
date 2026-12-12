@@ -74,18 +74,28 @@
 7. **Neu umgesetzt (12.12.2026): Fragen-Protokoll (Gewusst vs. Offen), Lern-Münzen & Gemini-Projekt-Workflow:**
    - **Pro-Frage-Verlauf (`QuizQuestionRecord`, `GeminiSessionRecord`, `DailyCompass.tsx`, `TopicExplorer.tsx`):** Jede in Gemini gestellte Abfrage-Frage wird als `correct` (✅), `partial` (🟡) oder `missed` (❌) gespeichert, im Kompass und direkt beim jeweiligen Thema angezeigt und lässt sich per 1 Klick (`✓ Verstanden` / `✓ Sitzt jetzt`) abhaken.
    - **Lern-Münzen (`coins` in `UserProfile`, `TopHud.tsx`, Toasts):** Zusätzlich zu XP gibt es jetzt ersammelte Lern-Münzen im HUD (auch für abgefragte Gemini-Fragen und -Sessions).
+8. **Neu umgesetzt (12.12.2026, v2): Fair-Economy-Reset, 5-Schritte-Lernablauf, Fynn-Zentrum, klickbare PH-PDFs & Phase 1 Lern-Welt:**
+   - **v2 Fair-Economy-Reset & Anti-Farming (`stateVersion: 2`, `useLearningStore.ts`, `workflow.ts`):** Einmalige Migration setzt alte Start-/Klick-XP & Münzen auf `0` zurück. Kein XP/Geld mehr für blosses Anklicken von Themen, Mindmap-Ästen oder Erstellen von Notizen/Pendenzen. Belohnungen gibt es ausschliesslich für echtes Abschliessen/Abhaken (reversibel via `claimedRewardIds`, ausgewogen nach Zeitaufwand und Benotung).
+   - **5-Schritte-Lernablauf pro Thema (`STUDY_WORKFLOW_STEPS` in `workflow.ts`, `TopicExplorer.tsx`, `DailyCompass.tsx`):** `1. Pre-Study` → `2. Mindmap` → `3. Seminar & Details` → `4. Mindmap skinnen` (inkl. 1-Klick-Skinning-Prompt für Gemini) → `5. Curveballs & Flashcards` (inkl. Flip-Flashcard-Abfragemodus).
+   - **Fynn als präsentes Zentrum (`CompanionDock.tsx`, `DailyCompass.tsx`, `companionGuide.ts`):** Startansicht ist jetzt **`Fynn · Jetzt tun`** (`activeView: 'compass'`). Der grosse Fynn-Button schwebt mittig unten, nimmt Entscheidungen ab und hakt Pendenzen sowie Workflow-Schritte direkt ab.
+   - **Klickbare PH-Unterlagen & PDF/ZIP-Server (`server.mjs`, `googleDriveSync.ts`, `TopicExplorer.tsx`):** Alle `sourceFiles` sind direkt anklickbar (gespeicherter Direktlink → lokaler `/api/ph-file`-Server inkl. ZIP-Direktauslieferung aus `../NMS` → Google-Drive-Suche via `findDriveFileByName`), plus eigene Links/Mindmaps pro Thema.
+   - **Echte Dezember-Termine & Module (`starterData.ts`):** Enthält neben Deutsch Linguistik die Module **NMG**, **Didaktik** und **Psychologie · Entwicklung & Lernen** sowie die 6 konkreten Abgaben & Vorträge (Spracherwerb-Reflexion morgen 13.12., NMG-PPT/Psychologie/Didaktik am 14.12., NMG-Vortrag & Deutsch-Reflexion am 16.12.).
+   - **Phase 1 „Meine Lern-Welt“ (`MyWorld.tsx`, `TopHud.tsx`):** Klick auf die Münzen öffnet die eigene 2D-Lerninsel mit Fynn und 6 freischaltbaren Bauwerken (`WORLD_ITEMS`).
 
 ---
 
-## 3. Nächste Schritte (Wo wir direkt weiterfahren)
+## 3. Ausbau-Phasen für die gamifizierte Lern-Welt (Roadmap)
 
-1. **Lokalen Build mit `Publish-Lerncockpit.ps1` auf GitHub Pages veröffentlichen (sobald gewünscht).**
-2. **Drive-Sync einmalig auf neuen Scope aktualisieren & Gemini-Projekt einrichten:**
-   - In LernAtlas → **Setup & Fächer → Google Drive & Backup** einmal auf **Konto wechseln** klicken, damit `drive.readonly` für externe `LernAtlas-Log`-Docs aktiv ist.
-   - Im **Gemini-Projekt** (für aktive Sprach-/Kopfhörer-Abfragen) die kopierbare **Master-Anweisung** aus **Setup & Fächer → Gemini & Notebook** einfügen und deinen Google-Drive-Ordner / die Docs verknüpfen (`Gemini Notebook` bleibt parallel für Podcasts & Skript-Deep-Dives).
-3. **Echte Studien-Termine eintragen & testen:**
-   - Die 4 Starter-Pendenzen im Tab **Prüfungen & Pendenzen** durch deine echten Prüfungen, benoteten Vorträge, Gruppenarbeiten und Abgaben ersetzen (gerne direkt per Mikrofon reinsprechen) und mit **Fynn** durchklicken.
-4. **Weitere Fächer neben Linguistik anlegen:**
-   - Über **+ Fach** weitere PH-Module importieren und mit deinen Prüfungen/Pendenzen verknüpfen, damit **Fynn** fächerübergreifend priorisiert.
-5. **Optionale Ausbau-Ideen für später:**
-   - Wiederkehrende Pendenzen (z. B. wöchentliche Seminar-Vorbereitung) und Kalender-Export (`.ics`) und ein Shop/Belohnungen für die ersammelten Lern-Münzen.
+- **Phase 1 (Aktiv):** 2D-Lerninsel & Münz-Ausbau (Lagerfeuer, Fuchsbau, Mindmap-Atelier, PH-Wissensbibliothek, Sternwarte, Leuchtturm) durch verdiente Lern-Münzen.
+- **Phase 2 (Nächster Schritt):** Gefährten-Upgrades (Outfits & Ausrüstung für Fynn & Ollie) sowie Modul-Trophäen für bestandene Prüfungen.
+- **Phase 3 (Ausbau):** Begehbare 2D-/Isometrie-Insel — mit Fynn über die Insel laufen und Gebäude direkt als Lern-Portale betreten.
+- **Phase 4 (Zukunft):** Echtes **3D-Adventure** (z. B. Three.js / React Three Fiber), in dem jedes PH-Modul eine eigene begehbare 3D-Landschaft darstellt.
+
+---
+
+## 4. Nächste Schritte (Wo wir direkt weiterfahren)
+
+1. **Drive-Sync einmalig verbinden/prüfen:** In LernAtlas → **Setup & Fächer → Google Drive & Backup** kurz prüfen, dass Drive auf `Verbunden & synchronisiert` steht (v2-Reset überschreibt automatisch alte v1-Stände auf Drive).
+2. **NMG-Vortrag-Datum prüfen:** Falls der NMG-Vortrag doch an einem anderen Tag liegt (aktuell als `2026-12-16` hinterlegt), unter **Prüfungen & Pendenzen** mit 1 Klick anpassen.
+3. **Unterlagen direkt verknüpfen:** Bei NMG, Didaktik und Psychologie über **+ Link / Mindmap** in den jeweiligen Themen direkt deine PDFs/PowerPoints/Mindmaps hinterlegen.
+4. **Wiederkehrende Pendenzen & Phase 2 der Lern-Welt** bei Bedarf als nächstes angehen.
