@@ -14,6 +14,7 @@ import {
   ExternalLink,
   Flame,
   Gauge,
+  Gift,
   GraduationCap,
   Headphones,
   Layers,
@@ -30,6 +31,12 @@ import {
   Trees,
   Zap,
 } from 'lucide-react';
+import {
+  CHEST_TARGET_ACTIONS,
+  getDailyDirectBounty,
+  getDailyDiscoverySpot,
+  getDailyMerchantState,
+} from '../data/realLifeShop';
 import { computeActiveRpgBonuses, evaluateAchievements, SKILL_TREE_NODES } from '../data/rpgSystem';
 import {
   buildCoachSessionPrompt,
@@ -64,6 +71,7 @@ import {
   WORLD_ITEMS,
 } from '../utils/workflow';
 import { FoxSvg, OwlSvg } from './CompanionDock';
+import { SurpriseSpotWidget } from './SurpriseSpotWidget';
 
 interface DailyCompassProps {
   activeSubjectId: string;
@@ -96,6 +104,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
     markQuestStarted,
     toggleWorkflowStep,
     markQuestionMastered,
+    claimDailyBounty,
     driveSync,
   } = useLearningStore();
 
@@ -246,6 +255,22 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
     (state.profile.unlockedWorldItems ?? []).includes(w.id)
   ).length;
   const bossWinsCount = (state.profile.bossHistory ?? []).filter((b) => b.passed).length;
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dailyBounty = useMemo(() => getDailyDirectBounty(state, todayStr), [state, todayStr]);
+  const dailyMerchant = useMemo(() => getDailyMerchantState(todayStr), [todayStr]);
+  const dailyDiscovery = useMemo(
+    () => getDailyDiscoverySpot(todayStr, focusRealm),
+    [todayStr, focusRealm]
+  );
+  const discoveryClaimed = (state.profile.claimedDiscoveryDates ?? []).includes(todayStr);
+  const chestCharge =
+    state.profile.dailyActionTracker?.date === todayStr
+      ? state.profile.dailyActionTracker.chestCharge
+      : 0;
+  const chestClaimedToday = (state.profile.claimedChestDates ?? []).includes(todayStr);
+  const chestReady = chestCharge >= CHEST_TARGET_ACTIONS && !chestClaimedToday;
+  const activeVouchersCount = (state.profile.realLifeVouchers ?? []).length;
 
   const recentSessions = (state.profile.geminiSessions ?? []).slice(0, 4);
   const openWeakQuestions = useMemo(() => {
@@ -743,6 +768,98 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
         )}
       </section>
 
+      <SurpriseSpotWidget currentView="compass" onOpenShop={() => onNavigate('shop')} />
+
+      {/* ================================================================= */}
+      {/* 1B. ÜBERRASCHUNGS-KOMPASS & DIREKT-BELOHNUNGEN                    */}
+      {/* ================================================================= */}
+      <section className="glass-panel rounded-3xl border border-amber-300/80 p-4 shadow-md dark:border-amber-400/35">
+        <div className="grid gap-3 md:grid-cols-3">
+          {/* Direct Bounty Strip */}
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2.5 dark:border-emerald-400/35 dark:bg-emerald-500/10">
+            <div className="min-w-0">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                Direkt-Belohnung ({dailyBounty.current}/{dailyBounty.target})
+              </div>
+              <div className="truncate text-xs font-extrabold text-slate-900 dark:text-white">
+                {dailyBounty.title}
+              </div>
+              <div className="truncate text-[11px] font-semibold text-emerald-700 dark:text-emerald-200">
+                {dailyBounty.rewardPreview}
+              </div>
+            </div>
+            {dailyBounty.completed && !dailyBounty.claimed ? (
+              <button
+                type="button"
+                onClick={() => claimDailyBounty()}
+                className="game-btn-gold shrink-0 rounded-xl px-3 py-1.5 text-[11px] font-extrabold"
+              >
+                Auspacken!
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onNavigate('shop')}
+                className="shrink-0 rounded-xl border border-emerald-300 bg-white px-2.5 py-1.5 text-[11px] font-extrabold text-emerald-800 dark:border-emerald-400/40 dark:bg-[#19122d] dark:text-emerald-200"
+              >
+                {dailyBounty.claimed ? 'Verdient ✓' : 'Shop'}
+              </button>
+            )}
+          </div>
+
+          {/* Mystery Chest Strip */}
+          <button
+            type="button"
+            onClick={() => onNavigate('shop')}
+            className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition ${
+              chestReady
+                ? 'border-amber-400 bg-gradient-to-r from-amber-50 to-yellow-50 shadow-sm dark:border-amber-400/60 dark:from-amber-500/20 dark:to-purple-600/20'
+                : 'border-amber-200 bg-amber-50/65 hover:border-amber-400 dark:border-amber-400/30 dark:bg-[#1a132e]'
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                Überraschungs-Truhe
+              </div>
+              <div className="truncate text-xs font-extrabold text-slate-900 dark:text-white">
+                {chestClaimedToday
+                  ? 'Heutige Truhe schon geöffnet ✓'
+                  : chestReady
+                  ? 'Bereit! Wähle 1 von 3 Truhen →'
+                  : `${chestCharge}/${CHEST_TARGET_ACTIONS} Lernaktionen geladen`}
+              </div>
+              <div className="truncate text-[11px] text-slate-600 dark:text-violet-200/80">
+                {dailyMerchant.merchantName} · {activeVouchersCount} Gutschein
+                {activeVouchersCount === 1 ? '' : 'e'} im Rucksack
+              </div>
+            </div>
+            <span className="shrink-0 text-2xl">{chestReady ? '🧰' : '🎁'}</span>
+          </button>
+
+          {/* Daily Secret Hint Strip */}
+          <button
+            type="button"
+            onClick={() => onNavigate(discoveryClaimed ? 'shop' : dailyDiscovery.view)}
+            className="flex items-center justify-between gap-3 rounded-2xl border border-violet-200 bg-violet-50/75 px-3.5 py-2.5 text-left transition hover:border-violet-400 dark:border-violet-500/30 dark:bg-[#1a132e]"
+          >
+            <div className="min-w-0">
+              <div className="text-[10px] font-extrabold uppercase tracking-wider text-violet-700 dark:text-violet-300">
+                Fynns Geheim-Spur heute
+              </div>
+              <div className="truncate text-xs font-extrabold text-slate-900 dark:text-white">
+                {discoveryClaimed
+                  ? 'Tages-Fund schon eingesammelt ✓'
+                  : `Geheim-Spot in: ${dailyDiscovery.viewLabel}`}
+              </div>
+              <div className="truncate text-[11px] text-slate-600 dark:text-violet-200/80">
+                {discoveryClaimed ? 'Morgen wartet ein neuer Ort!' : dailyDiscovery.hintForCompass}
+              </div>
+            </div>
+            <Sparkles className="h-5 w-5 shrink-0 text-amber-500 dark:text-amber-300" />
+          </button>
+        </div>
+      </section>
+
       {/* ================================================================= */}
       {/* 2. GAME WORLD PORTALS (CLEANLY GROUPED)                           */}
       {/* ================================================================= */}
@@ -781,7 +898,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
               </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-3">
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
               {/* Portal: Weltkarte & Themen */}
               <button
                 type="button"
@@ -989,7 +1106,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
             </h2>
           </div>
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             {/* Portal: Trainings-Arena */}
             <div className="portal-card relative flex flex-col justify-between overflow-hidden rounded-3xl border border-violet-200/90 bg-white p-5 dark:border-violet-500/30 dark:bg-[#19122d]">
               <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-violet-600 via-rose-500 to-amber-400" />
@@ -1119,6 +1236,49 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                 <div className="flex items-center justify-between text-xs font-extrabold text-amber-700 dark:text-amber-300">
                   <span>
                     {unlockedWorldCount}/{WORLD_ITEMS.length} Bauwerke errichtet
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
+                </div>
+              </div>
+            </button>
+
+            {/* Portal: Real-Life Shop & Überraschungen */}
+            <button
+              type="button"
+              onClick={() => onNavigate('shop')}
+              className="portal-card group relative flex flex-col justify-between overflow-hidden rounded-3xl border border-emerald-200/90 bg-white p-5 text-left hover:border-emerald-400 dark:border-emerald-500/30 dark:bg-[#19122d] dark:hover:border-amber-400/60"
+            >
+              <div className="absolute inset-x-0 top-0 h-1.5 bg-gradient-to-r from-emerald-500 via-amber-400 to-violet-500" />
+              <div className="pt-1">
+                <div className="flex items-center justify-between">
+                  <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200 dark:bg-emerald-500/20 dark:text-emerald-200 dark:ring-emerald-400/35">
+                    <Gift className="h-5 w-5" />
+                  </div>
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-xs font-extrabold text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-500/15 dark:text-emerald-200">
+                    {activeVouchersCount} Gutschein{activeVouchersCount === 1 ? '' : 'e'}
+                  </span>
+                </div>
+                <h3 className="mt-4 font-display text-lg font-extrabold text-slate-900 group-hover:text-emerald-700 dark:text-white dark:group-hover:text-amber-200">
+                  Real-Life Shop &amp; Überraschungen
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-violet-200/75">
+                  Tausche Münzen in echte Pässe (Gaming, Barista, Feierabend), knacke Schatztruhen &amp; Direkt-Belohnungen.
+                </p>
+              </div>
+              <div className="mt-4 space-y-2">
+                <div className="h-2 w-full overflow-hidden rounded-full bg-emerald-100 dark:bg-violet-950">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-amber-400"
+                    style={{
+                      width: `${Math.max(5, Math.min(100, Math.round((chestCharge / CHEST_TARGET_ACTIONS) * 100)))}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                  <span>
+                    {chestReady
+                      ? 'Schatztruhe bereit!'
+                      : `Truhe ${Math.min(CHEST_TARGET_ACTIONS, chestCharge)}/${CHEST_TARGET_ACTIONS}`}
                   </span>
                   <ArrowRight className="h-3.5 w-3.5 transition group-hover:translate-x-1" />
                 </div>

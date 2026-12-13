@@ -10,6 +10,7 @@ import { GameJuiceOverlay } from './components/GameJuiceOverlay';
 import { MyWorld } from './components/MyWorld';
 import { NavigationRail } from './components/NavigationRail';
 import { PrimitivesForge } from './components/PrimitivesForge';
+import { RealLifeShop } from './components/RealLifeShop';
 import { SettingsModal } from './components/SettingsModal';
 import { SkillTreeHub } from './components/SkillTreeHub';
 import { TeddyCoach } from './components/TeddyCoach';
@@ -137,6 +138,7 @@ const CockpitShell: React.FC = () => {
           setSettingsOpen(true);
         }}
         onOpenWorld={() => setActiveView('world')}
+        onOpenShop={() => setActiveView('shop')}
         onOpenSkills={() => setActiveView('skills')}
       />
 
@@ -184,7 +186,13 @@ const CockpitShell: React.FC = () => {
             />
           )}
 
-          {activeView === 'world' && <MyWorld focusRealm={focusRealm} />}
+          {activeView === 'world' && (
+            <MyWorld focusRealm={focusRealm} onOpenShop={() => setActiveView('shop')} />
+          )}
+
+          {activeView === 'shop' && (
+            <RealLifeShop onNavigate={(view) => handleNavigate(view)} />
+          )}
 
           {activeView === 'tracker' && (
             <div className="theme-adapt">
@@ -201,6 +209,7 @@ const CockpitShell: React.FC = () => {
               <SkillTreeHub
                 focusRealm={focusRealm}
                 onOpenWorld={() => setActiveView('world')}
+                onOpenShop={() => setActiveView('shop')}
                 onOpenTracker={() => setActiveView('tracker')}
               />
             </div>

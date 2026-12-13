@@ -7,6 +7,7 @@ import {
   Compass,
   Crown,
   Gauge,
+  Gift,
   GraduationCap,
   Map,
   Network,
@@ -16,6 +17,7 @@ import {
   Trees,
   Zap,
 } from 'lucide-react';
+import { CHEST_TARGET_ACTIONS, getDailyDirectBounty } from '../data/realLifeShop';
 import { computeActiveRpgBonuses, evaluateAchievements } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
 import { ActiveView, FocusRealm } from '../types/learning';
@@ -64,6 +66,21 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     (a) => a.claimable
   ).length;
   const skillBadgeTotal = rpgBonuses.availableSkillPoints + claimableAchievements;
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dailyBounty = getDailyDirectBounty(state, todayStr);
+  const chestCharge =
+    state.profile.dailyActionTracker?.date === todayStr
+      ? state.profile.dailyActionTracker.chestCharge
+      : 0;
+  const chestReady =
+    chestCharge >= CHEST_TARGET_ACTIONS &&
+    !(state.profile.claimedChestDates ?? []).includes(todayStr);
+  const activeVouchersCount = (state.profile.realLifeVouchers ?? []).length;
+  const surpriseReadyCount =
+    (dailyBounty.completed && !dailyBounty.claimed ? 1 : 0) + (chestReady ? 1 : 0);
+  const shopBadgeTotal = activeVouchersCount + surpriseReadyCount;
+  const rpgPillarBadgeTotal = skillBadgeTotal + surpriseReadyCount;
 
   const subjectList = [
     { id: 'ph-nms', name: 'Deutsch · Linguistik' },
@@ -140,7 +157,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
       label: 'Spielwelt & Skills',
       targetView: 'skills',
       icon: <Crown className="h-4 w-4" />,
-      badge: skillBadgeTotal > 0 ? String(skillBadgeTotal) : undefined,
+      badge: rpgPillarBadgeTotal > 0 ? String(rpgPillarBadgeTotal) : undefined,
       badgeCls: 'bg-amber-400 text-amber-950',
       activeClass:
         'border-violet-500 bg-gradient-to-r from-violet-600 via-purple-600 to-amber-500 text-white shadow-md shadow-violet-600/20',
@@ -191,6 +208,12 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
         badge: skillBadgeTotal > 0 ? String(skillBadgeTotal) : undefined,
       },
       { id: 'world', label: 'Meine Lern-Insel', icon: <Trees className="h-3.5 w-3.5" /> },
+      {
+        id: 'shop',
+        label: 'Real-Life Shop',
+        icon: <Gift className="h-3.5 w-3.5" />,
+        badge: shopBadgeTotal > 0 ? String(shopBadgeTotal) : undefined,
+      },
     ],
   };
 

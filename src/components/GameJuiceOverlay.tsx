@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Coins, Crown, Sparkles, Trophy, X } from 'lucide-react';
+import { Check, Coins, Crown, Sparkles, Timer, Trophy, X } from 'lucide-react';
 import { useLearningStore } from '../store/useLearningStore';
+import { soundFx } from '../utils/sounds';
 
 interface ParticleBurst {
   id: string;
@@ -32,10 +33,38 @@ function createBurstParticles(count = 16) {
 }
 
 export const GameJuiceOverlay: React.FC = () => {
-  const { toasts, dismissToast } = useLearningStore();
+  const { state, toasts, dismissToast, clearActiveRewardTimer } = useLearningStore();
   const seenToastIdsRef = useRef<Set<string>>(new Set());
   const [bursts, setBursts] = useState<ParticleBurst[]>([]);
   const [levelUpBanner, setLevelUpBanner] = useState<number | null>(null);
+  const [remainingSeconds, setRemainingSeconds] = useState<number | null>(null);
+  const [timerFinishedTitle, setTimerFinishedTitle] = useState<string | null>(null);
+
+  const activeTimer = state.profile.activeRewardTimer ?? null;
+
+  useEffect(() => {
+    if (!activeTimer) {
+      setRemainingSeconds(null);
+      return;
+    }
+
+    const updateRemaining = () => {
+      const diffSec = Math.max(
+        0,
+        Math.ceil((new Date(activeTimer.endsAt).getTime() - Date.now()) / 1000)
+      );
+      setRemainingSeconds(diffSec);
+      if (diffSec <= 0) {
+        soundFx.playQuestComplete(state.profile.soundEnabled);
+        setTimerFinishedTitle(activeTimer.title);
+        clearActiveRewardTimer();
+      }
+    };
+
+    updateRemaining();
+    const interval = window.setInterval(updateRemaining, 1000);
+    return () => window.clearInterval(interval);
+  }, [activeTimer, clearActiveRewardTimer, state.profile.soundEnabled]);
 
   useEffect(() => {
     for (const t of toasts) {
@@ -137,6 +166,61 @@ export const GameJuiceOverlay: React.FC = () => {
           </div>
         ))}
       </div>
+
+      {/* Floating Active Real-Life Reward Timer Pill (Bottom-Left) */}
+      {activeTimer && remainingSeconds !== null && remainingSeconds > 0 && (
+        <div className="pointer-events-auto fixed bottom-4 left-4 z-40 flex items-center gap-3 rounded-2xl border border-emerald-300/90 bg-white/95 px-3.5 py-2.5 shadow-xl shadow-emerald-900/15 backdrop-blur-md dark:border-emerald-400/50 dark:bg-[#161c2e]/95 dark:shadow-black/50 sm:bottom-6 sm:left-6">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-base text-white shadow-xs">
+            <span aria-hidden="true">{activeTimer.icon}</span>
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+              <Timer className="h-3 w-3 animate-pulse" />
+              <span>Genuss-Timer läuft</span>
+            </div>
+            <div className="max-w-[170px] truncate text-xs font-extrabold text-slate-900 dark:text-white">
+              {activeTimer.title}
+            </div>
+          </div>
+          <div className="rounded-xl bg-emerald-100 px-2.5 py-1 font-mono-code text-sm font-black text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-200">
+            {String(Math.floor(remainingSeconds / 60)).padStart(2, '0')}:
+            {String(remainingSeconds % 60).padStart(2, '0')}
+          </div>
+          <button
+            type="button"
+            onClick={clearActiveRewardTimer}
+            title="Timer beenden"
+            aria-label="Timer beenden"
+            className="rounded-lg p-1 text-slate-400 transition hover:bg-rose-100 hover:text-rose-700 dark:hover:bg-rose-500/20 dark:hover:text-rose-200"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {timerFinishedTitle && (
+        <div className="pointer-events-auto fixed bottom-4 left-4 z-40 flex max-w-xs items-center gap-3 rounded-2xl border-2 border-amber-300 bg-white/96 px-4 py-3 shadow-2xl backdrop-blur-md dark:border-amber-400/60 dark:bg-[#19122d]/96 sm:bottom-6 sm:left-6">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-emerald-500 text-white">
+            <Check className="h-5 w-5" />
+          </div>
+          <div className="text-xs">
+            <div className="font-extrabold text-amber-800 dark:text-amber-300">
+              Auszeit beendet!
+            </div>
+            <div className="font-medium text-slate-700 dark:text-violet-100">
+              {timerFinishedTitle} — bereit für die nächste Etappe?
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setTimerFinishedTitle(null)}
+            aria-label="Hinweis schliessen"
+            className="rounded-lg p-1 text-slate-400 hover:bg-violet-100 hover:text-slate-700 dark:hover:bg-violet-500/20"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Epic Level-Up Celebration Modal */}
       {levelUpBanner !== null && (

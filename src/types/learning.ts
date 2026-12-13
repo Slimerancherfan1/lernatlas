@@ -11,6 +11,7 @@ export type ActiveView =
   | 'skills'
   | 'deadlines'
   | 'world'
+  | 'shop'
   | 'explorer'
   | 'teddy'
   | 'curveball'
@@ -260,7 +261,9 @@ export interface ActivityEntry {
     | 'world'
     | 'milestone'
     | 'achievement'
-    | 'skill';
+    | 'skill'
+    | 'shop'
+    | 'surprise';
   label: string;
   xpEarned: number;
 }
@@ -333,6 +336,62 @@ export interface GeminiSessionRecord {
   topicIds: string[];
 }
 
+export type RealLifeRewardCategory = 'gaming' | 'treat' | 'lifestyle' | 'epic' | 'surprise';
+
+export type RealLifeRewardLimitPeriod = 'day' | 'week';
+
+export interface RealLifeRewardDef {
+  id: string;
+  title: string;
+  subtitle: string;
+  description: string;
+  category: RealLifeRewardCategory;
+  icon: string;
+  coinCost: number;
+  wisdomCost?: number;
+  durationMinutes?: number;
+  limitPeriod: RealLifeRewardLimitPeriod;
+  limitCount: number;
+  isCustom?: boolean;
+}
+
+export interface RealLifeVoucher {
+  id: string;
+  rewardId: string;
+  title: string;
+  subtitle: string;
+  category: RealLifeRewardCategory;
+  icon: string;
+  durationMinutes?: number;
+  source: 'shop' | 'bounty' | 'chest' | 'mystery_bag' | 'discovery';
+  acquiredAt: string;
+  redeemedAt?: string | null;
+}
+
+export interface DailyActionTracker {
+  date: string;
+  workflowSteps: number;
+  pendenzenDone: number;
+  arenaDone: number;
+  personalDone: number;
+  chestCharge: number;
+}
+
+export interface DailyShopCoupon {
+  date: string;
+  discountPct: number;
+  label: string;
+  used: boolean;
+}
+
+export interface ActiveRewardTimer {
+  voucherId: string;
+  title: string;
+  icon: string;
+  durationMinutes: number;
+  endsAt: string;
+}
+
 export interface UserProfile {
   xp: number;
   coins: number;
@@ -370,6 +429,17 @@ export interface UserProfile {
   bonusSkillPoints?: number;
   spentSkillPoints?: number;
   startedQuestIds?: Record<string, string>;
+  realLifeVouchers?: RealLifeVoucher[];
+  redeemedVoucherHistory?: RealLifeVoucher[];
+  customRealLifeRewards?: RealLifeRewardDef[];
+  realLifePurchaseLog?: Array<{ rewardId: string; timestamp: string }>;
+  dailyActionTracker?: DailyActionTracker;
+  claimedBountyDates?: string[];
+  claimedChestDates?: string[];
+  claimedDiscoveryDates?: string[];
+  dailyShopCoupon?: DailyShopCoupon | null;
+  surpriseEventsCompleted?: number;
+  activeRewardTimer?: ActiveRewardTimer | null;
 }
 
 export interface LearningState {

@@ -3,6 +3,7 @@ import {
   Check,
   Coins,
   Compass,
+  Gift,
   Lock,
   Rocket,
   Sparkles,
@@ -12,9 +13,11 @@ import { computeActiveRpgBonuses, getDiscountedWorldCost } from '../data/rpgSyst
 import { useLearningStore } from '../store/useLearningStore';
 import { FocusRealm } from '../types/learning';
 import { SHOP_GEAR_ITEMS, WORLD_ITEMS, WorldItemDef } from '../utils/workflow';
+import { SurpriseSpotWidget } from './SurpriseSpotWidget';
 
 interface MyWorldProps {
   focusRealm?: FocusRealm;
+  onOpenShop?: () => void;
 }
 
 const ROADMAP_PHASES = [
@@ -25,21 +28,21 @@ const ROADMAP_PHASES = [
     active: true,
   },
   {
-    phase: 'Phase 2 (Aktiv · Starter)',
-    title: 'Gefährten-Upgrades & Prüfungs-Banner',
-    desc: 'Freischaltbare Ausrüstung für Fynn, Ollie & deinen Meilenstein-Helden sowie goldene Sterne für bestandene Prüfungen.',
+    phase: 'Phase 2 (Aktiv)',
+    title: 'Gefährten-Gear, Real-Life Shop & Überraschungswelt',
+    desc: 'Ausrüstung für Fynn & Ollie, balancierter Real-Life Belohnungs-Shop (Gaming, Genuss, Ausgleich), Gutschein-Timer & tägliche Überraschungen.',
     active: true,
   },
   {
-    phase: 'Phase 3 (Ausbau)',
-    title: 'Begehbare 2D-/Isometrie-Welt',
-    desc: 'Mit Fynn & Ollie direkt über die Insel laufen, Gebäude anklicken und Mindmaps oder Curveball-Arenen direkt in der Welt betreten.',
+    phase: 'Phase 3 (Ausbau · Story & Welt)',
+    title: 'Begehbare 2D-Insel & Story-Kampagne',
+    desc: 'Mit Fynn & Ollie über die Insel laufen und fortlaufende Story-Kapitel erleben — verknüpft mit Modulen, Prüfungen & besonderen Überraschungs-Quests.',
     active: false,
   },
   {
-    phase: 'Phase 4 (Zukunft)',
-    title: '3D-Adventure-Welt',
-    desc: 'Echte 3D-Lernwelt (Three.js / React Three Fiber), in der jedes Modul eine begehbare Landschaft mit geheimen Lern-Schätzen ist.',
+    phase: 'Phase 4 (Zukunft · Ökosystem & 3D)',
+    title: 'Cross-System Shop (Lehrersystem) & 3D-Adventure',
+    desc: 'LernAtlas + dein Lehrersystem für den Unterricht verknüpfen Shop-Coins & Belohnungen aufeinander abgestimmt — plus begehbare 3D-Welt.',
     active: false,
   },
 ];
@@ -51,10 +54,11 @@ const PERSONAL_ITEM_IDS = new Set([
   'ollie_lantern',
 ]);
 
-export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
+export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenShop }) => {
   const { state, unlockWorldItem, themeMode } = useLearningStore();
   const isDark = themeMode === 'dark';
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
+  const [islandNote, setIslandNote] = useState<string | null>(null);
   const [shopFilter, setShopFilter] = useState<'all' | 'study' | 'personal'>('all');
 
   const coins = state.profile.coins ?? 0;
@@ -242,8 +246,21 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
               </div>
             </div>
           </div>
+
+          {onOpenShop && (
+            <button
+              type="button"
+              onClick={onOpenShop}
+              className="game-btn-gold flex items-center gap-1.5 rounded-2xl px-4 py-3 text-xs font-extrabold"
+            >
+              <Gift className="h-4 w-4" />
+              <span>Real-Life Shop</span>
+            </button>
+          )}
         </div>
       </div>
+
+      <SurpriseSpotWidget currentView="world" onOpenShop={onOpenShop} />
 
       {/* Stylized Animated 2D Island Canvas (Theme-Aware Daylight vs Starlit Amethyst) */}
       <div className="glass-panel relative overflow-hidden rounded-3xl border border-violet-200/80 p-4 shadow-2xl dark:border-violet-500/30">
@@ -358,7 +375,14 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
 
           {/* 1. Campfire */}
           {has('campfire') ? (
-            <g transform="translate(352, 228)" opacity={hoveredItemId && hoveredItemId !== 'campfire' ? 0.55 : 1}>
+            <g
+              transform="translate(352, 228)"
+              opacity={hoveredItemId && hoveredItemId !== 'campfire' ? 0.55 : 1}
+              className="cursor-pointer"
+              onClick={() =>
+                setIslandNote('Lagerfeuer: Knistert warm — idealer Start für 20 Min. Pre-Study!')
+              }
+            >
               <circle cx="18" cy="28" r="24" fill="#f97316" opacity="0.25" />
               <line x1="8" y1="32" x2="28" y2="25" stroke="#78350f" strokeWidth="5" strokeLinecap="round" />
               <line x1="8" y1="25" x2="28" y2="32" stroke="#92400e" strokeWidth="5" strokeLinecap="round" />
@@ -503,7 +527,15 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
           )}
 
           {/* Fynn standing in camp */}
-          <g transform="translate(422, 224)">
+          <g
+            transform="translate(422, 224)"
+            className="cursor-pointer"
+            onClick={() =>
+              setIslandNote(
+                'Fynn: „Jeder abgehakte Schritt lädt unsere Überraschungs-Truhe — schau ab und zu im Real-Life Shop vorbei!“'
+              )
+            }
+          >
             <ellipse cx="22" cy="40" rx="14" ry="4" fill="#000000" opacity="0.2" />
             <g transform="scale(0.68)">
               <path d="M12 28 L14 8 L28 20 Z" fill="#f97316" />
@@ -526,7 +558,15 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
 
           {/* Ollie standing near sanctuary */}
           {showOllieOnIsland && (
-            <g transform="translate(465, 226)">
+            <g
+              transform="translate(465, 226)"
+              className="cursor-pointer"
+              onClick={() =>
+                setIslandNote(
+                  'Ollie: „Bibelverse & Bücher schenken dir ✨ Weisheits-Funken und heute +10% Studiums-XP!“'
+                )
+              }
+            >
               {has('ollie_lantern') && (
                 <g transform="translate(38, 6)">
                   <circle cx="0" cy="14" r="14" fill="#a855f7" opacity="0.25" />
@@ -549,6 +589,18 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both' }) => {
             </g>
           )}
         </svg>
+        {islandNote && (
+          <div className="mt-3 flex items-center justify-between gap-2 rounded-2xl border border-amber-300 bg-amber-50/90 px-4 py-2 text-xs font-bold text-amber-900 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200">
+            <span>{islandNote}</span>
+            <button
+              type="button"
+              onClick={() => setIslandNote(null)}
+              className="text-[11px] font-extrabold underline"
+            >
+              OK
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Filter Bar */}

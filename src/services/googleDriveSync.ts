@@ -807,6 +807,34 @@ export function prepareStateForDrive(state: LearningState): LearningState {
         state.profile.startedQuestIds && typeof state.profile.startedQuestIds === 'object'
           ? state.profile.startedQuestIds
           : {},
+      realLifeVouchers: Array.isArray(state.profile.realLifeVouchers)
+        ? state.profile.realLifeVouchers
+        : [],
+      redeemedVoucherHistory: Array.isArray(state.profile.redeemedVoucherHistory)
+        ? state.profile.redeemedVoucherHistory
+        : [],
+      customRealLifeRewards: Array.isArray(state.profile.customRealLifeRewards)
+        ? state.profile.customRealLifeRewards
+        : [],
+      realLifePurchaseLog: Array.isArray(state.profile.realLifePurchaseLog)
+        ? state.profile.realLifePurchaseLog
+        : [],
+      dailyActionTracker: state.profile.dailyActionTracker ?? undefined,
+      claimedBountyDates: Array.isArray(state.profile.claimedBountyDates)
+        ? state.profile.claimedBountyDates
+        : [],
+      claimedChestDates: Array.isArray(state.profile.claimedChestDates)
+        ? state.profile.claimedChestDates
+        : [],
+      claimedDiscoveryDates: Array.isArray(state.profile.claimedDiscoveryDates)
+        ? state.profile.claimedDiscoveryDates
+        : [],
+      dailyShopCoupon: state.profile.dailyShopCoupon ?? null,
+      surpriseEventsCompleted:
+        typeof state.profile.surpriseEventsCompleted === 'number'
+          ? state.profile.surpriseEventsCompleted
+          : 0,
+      activeRewardTimer: state.profile.activeRewardTimer ?? null,
     },
   };
 }
@@ -919,6 +947,72 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
         ...(local.profile?.startedQuestIds ?? {}),
         ...(remote.profile?.startedQuestIds ?? {}),
       },
+      realLifeVouchers: Array.from(
+        new Map(
+          [...(local.profile?.realLifeVouchers ?? []), ...(remote.profile?.realLifeVouchers ?? [])].map(
+            (v) => [v.id, v]
+          )
+        ).values()
+      ),
+      redeemedVoucherHistory: Array.from(
+        new Map(
+          [
+            ...(local.profile?.redeemedVoucherHistory ?? []),
+            ...(remote.profile?.redeemedVoucherHistory ?? []),
+          ].map((v) => [v.id, v])
+        ).values()
+      ).slice(0, 60),
+      customRealLifeRewards: Array.from(
+        new Map(
+          [
+            ...(local.profile?.customRealLifeRewards ?? []),
+            ...(remote.profile?.customRealLifeRewards ?? []),
+          ].map((r) => [r.id, r])
+        ).values()
+      ),
+      realLifePurchaseLog: Array.isArray(remote.profile?.realLifePurchaseLog)
+        ? remote.profile.realLifePurchaseLog
+        : local.profile?.realLifePurchaseLog ?? [],
+      dailyActionTracker: (() => {
+        const l = local.profile?.dailyActionTracker;
+        const r = remote.profile?.dailyActionTracker;
+        if (!l) return r;
+        if (!r) return l;
+        if (r.date > l.date) return r;
+        if (l.date > r.date) return l;
+        return {
+          date: r.date,
+          workflowSteps: Math.max(l.workflowSteps, r.workflowSteps),
+          pendenzenDone: Math.max(l.pendenzenDone, r.pendenzenDone),
+          arenaDone: Math.max(l.arenaDone, r.arenaDone),
+          personalDone: Math.max(l.personalDone, r.personalDone),
+          chestCharge: Math.max(l.chestCharge, r.chestCharge),
+        };
+      })(),
+      claimedBountyDates: Array.from(
+        new Set([
+          ...(local.profile?.claimedBountyDates ?? []),
+          ...(remote.profile?.claimedBountyDates ?? []),
+        ])
+      ).slice(-30),
+      claimedChestDates: Array.from(
+        new Set([
+          ...(local.profile?.claimedChestDates ?? []),
+          ...(remote.profile?.claimedChestDates ?? []),
+        ])
+      ).slice(-30),
+      claimedDiscoveryDates: Array.from(
+        new Set([
+          ...(local.profile?.claimedDiscoveryDates ?? []),
+          ...(remote.profile?.claimedDiscoveryDates ?? []),
+        ])
+      ).slice(-30),
+      dailyShopCoupon: remote.profile?.dailyShopCoupon ?? local.profile?.dailyShopCoupon ?? null,
+      surpriseEventsCompleted: Math.max(
+        remote.profile?.surpriseEventsCompleted ?? 0,
+        local.profile?.surpriseEventsCompleted ?? 0
+      ),
+      activeRewardTimer: remote.profile?.activeRewardTimer ?? local.profile?.activeRewardTimer ?? null,
     },
   };
 }

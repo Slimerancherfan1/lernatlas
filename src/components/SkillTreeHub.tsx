@@ -22,6 +22,7 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { getHeroClassShopAffinity } from '../data/realLifeShop';
 import {
   AchievementCategory,
   AchievementRarity,
@@ -40,10 +41,12 @@ import {
   getLevelInfo,
   getXpRequiredForLevelStep,
 } from '../utils/spacedRepetition';
+import { SurpriseSpotWidget } from './SurpriseSpotWidget';
 
 interface SkillTreeHubProps {
   focusRealm?: FocusRealm;
   onOpenWorld: () => void;
+  onOpenShop?: () => void;
   onOpenTracker: () => void;
 }
 
@@ -86,11 +89,16 @@ const RARITY_STYLES: Record<
 export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
   focusRealm = 'both',
   onOpenWorld,
+  onOpenShop,
   onOpenTracker,
 }) => {
   const { state, allTopics, selectHeroClass, unlockSkillNode, claimAchievement, themeMode } =
     useLearningStore();
   const isDark = themeMode === 'dark';
+  const shopAffinity = useMemo(
+    () => getHeroClassShopAffinity(state.profile.heroClass),
+    [state.profile.heroClass]
+  );
 
   const [subTab, setSubTab] = useState<'tree' | 'achievements' | 'effects'>('tree');
   const [branchFilter, setBranchFilter] = useState<'all' | SkillBranchId>('all');
@@ -166,6 +174,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6">
+      <SurpriseSpotWidget currentView="skills" onOpenShop={onOpenShop} />
       {/* Hero Header */}
       <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#19233d] via-[#121a2e] to-[#0b111e] p-5 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -1080,6 +1089,8 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                 { label: 'Boss-Zeitbonus', val: `+${bonuses.bossExtraSeconds} Sek.`, cap: `max. ${RPG_BONUS_CAPS.bossExtraSeconds}s`, color: 'text-rose-200' },
                 { label: '50/50 Boss-Joker', val: `${bonuses.bossFiftyFiftyCharges}× pro Fight`, cap: `max. ${RPG_BONUS_CAPS.bossFiftyFiftyCharges}×`, color: 'text-purple-300' },
                 { label: 'Insel-Shop Rabatt', val: `-${bonuses.worldDiscountPct}%`, cap: `max. ${RPG_BONUS_CAPS.worldDiscountPct}%`, color: 'text-emerald-200' },
+                { label: 'Real-Life Shop Rabatt', val: `-${bonuses.realLifeDiscountPct}%`, cap: `max. ${RPG_BONUS_CAPS.realLifeDiscountPct}%`, color: 'text-amber-300' },
+                { label: 'Überraschungs-Glück', val: `+${bonuses.surpriseLuckPct}%`, cap: `max. ${RPG_BONUS_CAPS.surpriseLuckPct}%`, color: 'text-teal-300' },
               ].map((stat) => (
                 <div
                   key={stat.label}
@@ -1101,27 +1112,42 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-emerald-300">
                   <Trees className="h-4 w-4" />
-                  <span>Insel-Shop &amp; Ausrüstung</span>
+                  <span>Shops, Insel &amp; Real-Life</span>
                 </div>
                 <h3 className="font-display text-lg font-bold text-white">
                   Münzen &amp; Weisheits-Funken einsetzen
                 </h3>
                 <p className="text-xs leading-relaxed text-slate-300">
-                  Baue die 8 Insel-Bauwerke und schalte Ausrüstung für Fynn, Ollie und deinen Helden auf den Meilenstein-Karten frei.
+                  Baue die 8 Insel-Bauwerke aus oder hole dir im Real-Life Shop verdiente Pässe (Gaming, Snacks, Ausgleich).
                 </p>
-                <div className="inline-block rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono-code text-sm font-bold text-emerald-200">
-                  {bonuses.worldDiscountPct}% Bau-Rabatt aktiv
+                <div className="rounded-xl border border-amber-400/35 bg-amber-500/10 px-3 py-2 text-[11px] font-semibold text-amber-200">
+                  <strong>{shopAffinity.perkTitle}:</strong> {shopAffinity.bonusDesc}
+                </div>
+                <div className="inline-block rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 font-mono-code text-xs font-bold text-emerald-200">
+                  -{bonuses.worldDiscountPct}% Insel · -{bonuses.realLifeDiscountPct}% Real-Life
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onOpenWorld}
-                className="mt-5 flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
-              >
-                <Trees className="h-4 w-4" />
-                <span>Zum Insel-Shop (Meine Welt)</span>
-              </button>
+              <div className="mt-5 space-y-2">
+                {onOpenShop && (
+                  <button
+                    type="button"
+                    onClick={onOpenShop}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110"
+                  >
+                    <Gift className="h-4 w-4" />
+                    <span>Zum Real-Life Shop</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onOpenWorld}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2.5 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
+                >
+                  <Trees className="h-4 w-4" />
+                  <span>Zur Lern-Insel (Meine Welt)</span>
+                </button>
+              </div>
             </div>
           </div>
 

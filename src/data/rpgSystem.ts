@@ -7,6 +7,7 @@ import {
 import { getSkinningProgress } from '../utils/examReadiness';
 import { getLevelInfo } from '../utils/spacedRepetition';
 import { getWorkflowProgressCounts, WORLD_ITEMS } from '../utils/workflow';
+import { getHeroClassShopAffinity } from './realLifeShop';
 
 export interface HeroClassDef {
   id: HeroClassId;
@@ -42,6 +43,7 @@ export const HERO_CLASSES: HeroClassDef[] = [
       '+10% Münzen bei Pendenzen & +5% im Workflow',
       '+5% globale XP auf alle Lernaktionen',
       '+10 Sek. Ruhe-Puffer im Boss-Fight',
+      'Shop: -5% auf Ausgleich & Feierabend + +5% Schatz-Glück',
     ],
     bonuses: {
       workflowCoinsPct: 5,
@@ -66,6 +68,7 @@ export const HERO_CLASSES: HeroClassDef[] = [
       '+12% Münzen bei Bosskämpfen & +10% bei Curveballs',
       '+15 Sek. Bonuszeit in jedem Boss-Fight',
       '+5% globale XP auf alle Lernaktionen',
+      'Shop: -5% auf Gaming & Medien + doppelte Truhen-Ladung bei Bossen',
     ],
     bonuses: {
       workflowCoinsPct: 0,
@@ -90,6 +93,7 @@ export const HERO_CLASSES: HeroClassDef[] = [
       '+12% Münzen im 5-Schritte-Workflow & GRINDE-Skinning',
       '+5% Münzen bei Curveballs & Transfer',
       '+5% globale XP auf alle Lernaktionen',
+      'Shop: -5% auf Genuss & Snacks + +6% Schatz-Glück',
     ],
     bonuses: {
       workflowCoinsPct: 12,
@@ -114,6 +118,7 @@ export const HERO_CLASSES: HeroClassDef[] = [
       '+12% Münzen bei Bibelversen, Büchern & Gedächtnis-Reviews',
       '+5% Münzen im Workflow & bei Curveballs',
       '+5% globale XP auf alle Lernaktionen',
+      'Shop: -1 ✨ bei Weisheits-Belohnungen + +10% Schatz-Glück',
     ],
     bonuses: {
       workflowCoinsPct: 5,
@@ -201,6 +206,8 @@ export interface SkillNodeEffects {
   bossExtraSeconds?: number;
   bossFiftyFiftyCharges?: number;
   worldDiscountPct?: number;
+  realLifeDiscountPct?: number;
+  surpriseLuckPct?: number;
   specialTitle?: string;
 }
 
@@ -673,10 +680,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: -13,
       radius: 245,
       name: 'Insel-Rabatt I',
-      description: 'Fynns Baumeister arbeiten günstiger für deine 2D-Lerninsel.',
-      effectLabel: '6% Rabatt im Insel-Shop',
+      description: 'Fynns Baumeister arbeiten günstiger für deine 2D-Lerninsel und deinen Real-Life Shop.',
+      effectLabel: '6% Insel- & 4% Real-Life-Shop Rabatt',
       requiresKeys: ['t1', 'arena-t2b'],
-      effects: { worldDiscountPct: 6 },
+      effects: { worldDiscountPct: 6, realLifeDiscountPct: 4 },
     },
     {
       key: 't2b',
@@ -717,10 +724,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: 16,
       radius: 355,
       name: 'Schatz-Kompass',
-      description: 'Steigert sowohl Achievement- als auch globale Münzgewinne.',
-      effectLabel: '+10% Achievement- & +5% globale Münzen',
+      description: 'Steigert Achievement- & globale Münzgewinne sowie dein Glück in der Überraschungswelt.',
+      effectLabel: '+10% Achievement-, +5% globale Münzen & +7% Schatz-Glück',
       requiresKeys: ['t2b', 'reallife-t3a'],
-      effects: { achievementCoinsPct: 10, globalCoinsPct: 5 },
+      effects: { achievementCoinsPct: 10, globalCoinsPct: 5, surpriseLuckPct: 7 },
     },
     {
       key: 't4a',
@@ -739,10 +746,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       slotOffsetDeg: 9,
       radius: 455,
       name: 'Welten-Erbauer',
-      description: 'Apex-Meisterschaft der Lern-Welt: Dein Königreich des Wissens erstrahlt.',
-      effectLabel: '+8% Insel-Rabatt & Titel «Welten-Architekt»',
+      description: 'Apex-Meisterschaft der Lern-Welt: Dein Königreich und dein Real-Life Shop erstrahlen.',
+      effectLabel: '+8% Insel-, +4% Real-Life-Rabatt & Titel «Welten-Architekt»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { worldDiscountPct: 8, specialTitle: 'Welten-Architekt' },
+      effects: { worldDiscountPct: 8, realLifeDiscountPct: 4, specialTitle: 'Welten-Architekt' },
     },
   ]),
 
@@ -755,10 +762,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 135,
       name: 'Handy-Bannkreis',
       description: 'Im echten Leben: Handy während Lernblöcken in ein anderes Zimmer legen.',
-      effectLabel: '+4% globale XP in der App',
+      effectLabel: '+4% globale XP & 4% Real-Life-Shop Rabatt',
       realLifeHabit: '25 Min. Deep Work ohne Handy in Reichweite',
       requiresKeys: ['core'],
-      effects: { globalXpPct: 4 },
+      effects: { globalXpPct: 4, realLifeDiscountPct: 4 },
     },
     {
       key: 't2a',
@@ -791,10 +798,10 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 355,
       name: 'Bewegungs-Reset',
       description: 'Kurzer Spaziergang oder Bewegung zwischen intensiven Einheiten lädt das Gehirn neu.',
-      effectLabel: '+5% globale Münzen',
+      effectLabel: '+5% globale Münzen & +8% Überraschungs-Glück',
       realLifeHabit: 'Nach jedem 60-Min.-Block 10 Min. an die frische Luft',
       requiresKeys: ['t2a', 'world-t3c'],
-      effects: { globalCoinsPct: 5 },
+      effects: { globalCoinsPct: 5, surpriseLuckPct: 8 },
     },
     {
       key: 't3b',
@@ -839,10 +846,15 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       radius: 455,
       name: 'Meister des Alltags',
       description: 'Apex-Meisterschaft im Reallife: Lernstärke, Ausgleich und innere Ruhe im Einklang.',
-      effectLabel: '+10% Boss-Münzen & Titel «Meister des Gleichgewichts»',
+      effectLabel: '+10% Boss-Münzen, 8% Real-Life-Rabatt, +10% Glück & Titel',
       realLifeHabit: 'Bewusster Feierabend nach erfülltem Tagesziel',
       requiresKeys: ['t3b', 't3c'],
-      effects: { bossCoinsPct: 10, specialTitle: 'Meister des Gleichgewichts' },
+      effects: {
+        bossCoinsPct: 10,
+        realLifeDiscountPct: 8,
+        surpriseLuckPct: 10,
+        specialTitle: 'Meister des Gleichgewichts',
+      },
     },
   ]),
 ];
@@ -852,6 +864,8 @@ export const RPG_BONUS_CAPS = {
   globalCoinsPct: 35,
   categoryCoinsPct: 35,
   worldDiscountPct: 25,
+  realLifeDiscountPct: 20,
+  surpriseLuckPct: 25,
   bossExtraSeconds: 90,
   bossFiftyFiftyCharges: 2,
   harmonyStudyXpPct: 10,
@@ -874,6 +888,8 @@ export interface ActiveRpgBonuses {
   bossExtraSeconds: number;
   bossFiftyFiftyCharges: number;
   worldDiscountPct: number;
+  realLifeDiscountPct: number;
+  surpriseLuckPct: number;
   harmonyBoostActive: boolean;
   harmonyStudyXpPct: number;
   activeTitle: string;
@@ -881,6 +897,7 @@ export interface ActiveRpgBonuses {
 
 export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses {
   const heroClass = HERO_CLASSES.find((c) => c.id === profile.heroClass) ?? null;
+  const shopAffinity = getHeroClassShopAffinity(profile.heroClass);
   const unlockedIds = new Set(profile.unlockedSkillIds ?? []);
 
   let globalXpPct = heroClass?.bonuses.globalXpPct ?? 0;
@@ -894,6 +911,8 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
   let bossExtraSeconds = heroClass?.bonuses.bossExtraSeconds ?? 0;
   let bossFiftyFiftyCharges = 0;
   let worldDiscountPct = 0;
+  let realLifeDiscountPct = 0;
+  let surpriseLuckPct = shopAffinity.luckBonusPct;
   let activeTitle = heroClass ? heroClass.name : 'Abenteurer';
 
   for (const node of SKILL_TREE_NODES) {
@@ -910,6 +929,8 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
     bossExtraSeconds += e.bossExtraSeconds ?? 0;
     bossFiftyFiftyCharges += e.bossFiftyFiftyCharges ?? 0;
     worldDiscountPct += e.worldDiscountPct ?? 0;
+    realLifeDiscountPct += e.realLifeDiscountPct ?? 0;
+    surpriseLuckPct += e.surpriseLuckPct ?? 0;
     if (e.specialTitle) activeTitle = e.specialTitle;
   }
 
@@ -924,6 +945,8 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
   bossExtraSeconds = Math.min(RPG_BONUS_CAPS.bossExtraSeconds, bossExtraSeconds);
   bossFiftyFiftyCharges = Math.min(RPG_BONUS_CAPS.bossFiftyFiftyCharges, bossFiftyFiftyCharges);
   worldDiscountPct = Math.min(RPG_BONUS_CAPS.worldDiscountPct, worldDiscountPct);
+  realLifeDiscountPct = Math.min(RPG_BONUS_CAPS.realLifeDiscountPct, realLifeDiscountPct);
+  surpriseLuckPct = Math.min(RPG_BONUS_CAPS.surpriseLuckPct, surpriseLuckPct);
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const harmonyBoostActive = profile.lastPersonalActivityDate === todayStr;
@@ -953,6 +976,8 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
     bossExtraSeconds,
     bossFiftyFiftyCharges,
     worldDiscountPct,
+    realLifeDiscountPct,
+    surpriseLuckPct,
     harmonyBoostActive,
     harmonyStudyXpPct,
     activeTitle,
@@ -1467,6 +1492,42 @@ export const ACHIEVEMENTS: AchievementDef[] = [
         (s.books ?? []).reduce((sum, b) => sum + b.facts.filter((f) => f.mastered).length, 0) >= 10;
       return (hasExam ? 1 : 0) + (hasBible ? 1 : 0) + (hasBooks ? 1 : 0);
     },
+  },
+  {
+    id: 'ach-rl-redeem-3',
+    category: 'Prüfungen & Welt',
+    rarity: 'bronze',
+    title: 'Verdiente Auszeit',
+    description: 'Löse 3 Real-Life-Belohnungen aus deinem Gutschein-Rucksack ein.',
+    target: 3,
+    rewardCoins: 14,
+    rewardXp: 25,
+    rewardSp: 0,
+    measure: (s) => (s.profile.redeemedVoucherHistory ?? []).length,
+  },
+  {
+    id: 'ach-surprise-5',
+    category: 'Prüfungen & Welt',
+    rarity: 'silver',
+    title: 'Entdecker der Überraschungswelt',
+    description: 'Erlebe 5 Überraschungs-Events (Truhen, Wundertüten, Direkt-Belohnungen oder Geheim-Spots).',
+    target: 5,
+    rewardCoins: 30,
+    rewardXp: 55,
+    rewardSp: 0,
+    measure: (s) => s.profile.surpriseEventsCompleted ?? 0,
+  },
+  {
+    id: 'ach-bounty-3',
+    category: 'Prüfungen & Welt',
+    rarity: 'gold',
+    title: 'Direkt-Belohnungs-Jäger',
+    description: 'Schliesse 3 Tages-Direkt-Belohnungs-Quests erfolgreich ab.',
+    target: 3,
+    rewardCoins: 50,
+    rewardXp: 85,
+    rewardSp: 0,
+    measure: (s) => (s.profile.claimedBountyDates ?? []).length,
   },
 ];
 

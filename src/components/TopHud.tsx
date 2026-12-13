@@ -8,6 +8,7 @@ import {
   Compass,
   ExternalLink,
   Flame,
+  Gift,
   GraduationCap,
   Headphones,
   Loader2,
@@ -19,6 +20,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { CHEST_TARGET_ACTIONS, getDailyDirectBounty } from '../data/realLifeShop';
 import { computeActiveRpgBonuses } from '../data/rpgSystem';
 import { resolveNotebookUrl } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
@@ -34,6 +36,7 @@ interface TopHudProps {
   onOpenSettings: () => void;
   onOpenDriveSync: () => void;
   onOpenWorld: () => void;
+  onOpenShop: () => void;
   onOpenSkills: () => void;
 }
 
@@ -79,12 +82,24 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenSettings,
   onOpenDriveSync,
   onOpenWorld,
+  onOpenShop,
   onOpenSkills,
 }) => {
   const { state, toggleSound, driveSync, themeMode, toggleThemeMode } = useLearningStore();
   const lvl = getLevelInfo(state.profile.xp);
   const rpg = computeActiveRpgBonuses(state.profile);
   const notebookUrl = resolveNotebookUrl(state.profile.geminiLinks, activeSubjectId);
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const dailyBounty = getDailyDirectBounty(state, todayStr);
+  const chestCharge =
+    state.profile.dailyActionTracker?.date === todayStr
+      ? state.profile.dailyActionTracker.chestCharge
+      : 0;
+  const chestReady =
+    chestCharge >= CHEST_TARGET_ACTIONS &&
+    !(state.profile.claimedChestDates ?? []).includes(todayStr);
+  const voucherCount = (state.profile.realLifeVouchers ?? []).length;
+  const hasShopHighlight = chestReady || (dailyBounty.completed && !dailyBounty.claimed);
 
   const lastSyncTimeLabel = driveSync.lastSyncedAt
     ? new Date(driveSync.lastSyncedAt).toLocaleTimeString('de-CH', {
@@ -318,6 +333,22 @@ export const TopHud: React.FC<TopHudProps> = ({
           >
             <Coins className="h-4 w-4 text-amber-500 dark:text-amber-300" />
             <span className="font-mono-code">{state.profile.coins ?? 0}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenShop}
+            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold shadow-xs transition ${
+              hasShopHighlight
+                ? 'border-emerald-400 bg-gradient-to-r from-emerald-50 to-amber-50 text-emerald-800 hover:border-emerald-500 dark:border-emerald-400/60 dark:from-emerald-500/20 dark:to-amber-500/20 dark:text-emerald-200'
+                : 'border-amber-200 bg-white text-amber-800 hover:border-amber-400 dark:border-amber-400/35 dark:bg-[#1b1331] dark:text-amber-200'
+            }`}
+            title="Real-Life Belohnungs-Shop & Überraschungswelt öffnen"
+          >
+            <Gift className="h-4 w-4 text-amber-500 dark:text-amber-300" />
+            <span className="font-mono-code">
+              {voucherCount > 0 ? `${voucherCount}` : hasShopHighlight ? '✨' : 'Shop'}
+            </span>
           </button>
 
           <button

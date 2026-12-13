@@ -85,15 +85,22 @@
    - **Prüfungsreife-Tracker & System-Lernplan (`ExamReadinessTracker.tsx`, `src/utils/examReadiness.ts`):** Ehrliche 0–100%-Prüfungsreife-Ampel pro Fach (**Deutsch ohne Spicker**, **Psychologie & Bildungssoziologie mit Spicker-Tracking**, **NMG**, **Didaktik**) inkl. 6-Säulen-Auswertung, Illusion-of-Competence-Warnung, Sicherheitsgefühl (1–5), Auswendig-Check, Curveball-Quote, 5-Punkte-**GRINDE-Skinning** (`Gruppiert`, `Verknüpft/Interconnected`, `Non-verbal/Visuell`, `Directional`, `Emphasized`), verknüpftem **Bosskampf-Verlauf** (inkl. nicht bestandener Versuche) und 4-Phasen-Lernplan mit dauerhafter **Spaced-Repetition & Pre-Study Basis-Routine**.
    - **Neues Fach Bildungssoziologie (`starterData.ts`):** Direkt mit Starter-Themen und Spicker-Setup integriert.
    - **RPG-Klassen, 49-Knoten Skilltree-Netz & 24 Meilensteine (`SkillTreeHub.tsx`, `src/data/rpgSystem.ts`):** 4 Klassen (*Ritter*, *Kämpfer*, *Architekt*, *Chronist*), interaktives SVG-Skilltree-Netz über 6 Zweige (inkl. **Reallife-Meisterschaft**, Boss-Zeitbonus, 50/50-Boss-Joker, Insel-Shop-Rabatt & Münz-/XP-Multiplikatoren) sowie 24 Meilensteine mit Skillpoints & Münzbelohnungen.
+10. **Neu umgesetzt (13.12.2026): Real-Life Belohnungs-Shop & Interaktive Überraschungswelt (`RealLifeShop.tsx`, `SurpriseSpotWidget.tsx`, `src/data/realLifeShop.ts`):**
+    - **Balancierter Real-Life Shop (ca. 3:1 Lernen zu Freizeit):** 14 alltagsnahe Belohnungen (20/45/90 Min. Gaming-Pässe, Medien-Break, Barista-Pause, Snack, Wunsch-Essen, Power-Nap, Freizeit-Hobby mit ✨-Tausch, Ausschlaf-Joker, Feierabend, kleiner Wunsch-Kauf, halber Lernfrei-Tag, Wundertüte) plus **eigene Real-Life-Belohnungen** mit Live-Lernzeit-Balance-Anzeige und Tages-/Wochen-Limits.
+    - **Gutschein-Rucksack & Live-Genuss-Timer (`GameJuiceOverlay.tsx`):** Gekaufte oder gewonnene Belohnungen landen als Gutscheine im Rucksack und lassen sich mit einem schwebenden Countdown-Timer schuldgefühlsfrei einlösen.
+    - **Interaktive Überraschungswelt:** Tägliche **Direkt-Belohnungen** (z. B. Workflow-Schritte oder Pendenz erledigen → sofort Gaming-Pass), verdiente **3-Truhen-Auswahl** nach 5 echten Lernaktionen, **Fynns Wander-Markt** mit rotierendem Tages-Deal & Rabatt-Coupons sowie tägliche **versteckte Entdeckungs-Spots** quer durch das Cockpit (`SurpriseSpotWidget.tsx`).
+    - **RPG-Verzahnung:** Skilltree-Knoten (*Handy-Bannkreis*, *Bewegungs-Reset*, *Meister des Alltags*, *Insel-Rabatt I*, *Schatz-Kompass*, *Welten-Erbauer*) geben bis zu -20% Real-Life-Shop-Rabatt & +25% Schatz-Glück (max. 35% Gesamtrabatt inkl. Klassen-Perk/Tages-Deal/Coupon); jede Klasse hat einen eigenen Shop-Vorteil; 3 neue Real-Life-/Überraschungs-Achievements.
 
 ---
 
 ## 3. Ausbau-Phasen für die gamifizierte Lern-Welt (Roadmap)
 
-- **Phase 1 (Aktiv):** 2D-Lerninsel & Münz-Ausbau (Lagerfeuer, Fuchsbau, Mindmap-Atelier, PH-Wissensbibliothek, Sternwarte, Leuchtturm) durch verdiente Lern-Münzen.
-- **Phase 2 (Nächster Schritt):** Gefährten-Upgrades (Outfits & Ausrüstung für Fynn & Ollie) sowie Modul-Trophäen für bestandene Prüfungen.
-- **Phase 3 (Ausbau):** Begehbare 2D-/Isometrie-Insel — mit Fynn über die Insel laufen und Gebäude direkt als Lern-Portale betreten.
-- **Phase 4 (Zukunft):** Echtes **3D-Adventure** (z. B. Three.js / React Three Fiber), in dem jedes PH-Modul eine eigene begehbare 3D-Landschaft darstellt.
+- **Phase 1 (Aktiv):** 2D-Lerninsel & Münz-Ausbau (Lagerfeuer, Fuchsbau, Garten der Stille, Mindmap-Atelier, Ollies Lese-Baumhaus, PH-Wissensbibliothek, Sternwarte, Leuchtturm) durch verdiente Lern-Münzen & ✨ Weisheits-Funken.
+- **Phase 2 (Aktiv):** Gefährten-Upgrades & Ausrüstung für Fynn/Ollie/Held, Modul-Trophäen sowie der **Real-Life Belohnungs-Shop & die interaktive Überraschungswelt** (Direkt-Belohnungen, Schatztruhen, Wander-Markt & Geheim-Spots).
+- **Phase 3 (Ausbau · Story & Begehbare Welt):** Begehbare 2D-/Isometrie-Insel (mit Fynn & Ollie direkt über die Insel laufen und Gebäude als Lern-Portale betreten) **verknüpft mit einer fortlaufenden Story-Kampagne** — erzählerische Kapitel-Quests rund um Module, Prüfungen und besondere Überraschungs-Events.
+- **Phase 4 (Zukunft · Ökosystem & 3D):**
+  - **Cross-System Shop- & Coin-Verknüpfung:** Verknüpfung zwischen **LernAtlas** und deinem **Lehrersystem für den Unterricht**, sodass Shop-Coins und Shop-Belohnungen systemübergreifend zusammenspielen und sauber aufeinander abgestimmt sind.
+  - **Echtes 3D-Adventure** (z. B. Three.js / React Three Fiber), in dem jedes PH-Modul eine eigene begehbare 3D-Landschaft darstellt.
 
 ---
 

@@ -19,6 +19,18 @@ import {
   SKILL_TREE_NODES,
 } from '../data/rpgSystem';
 import {
+  CHEST_TARGET_ACTIONS,
+  computeEffectiveRealLifePrice,
+  getDailyDirectBounty,
+  getDailyDiscoverySpot,
+  getDailyMerchantState,
+  getHeroClassShopAffinity,
+  getRealLifePurchaseUsage,
+  REAL_LIFE_REWARD_CATALOG,
+  rollMysteryBagReward,
+  rollMysteryChestReward,
+} from '../data/realLifeShop';
+import {
   buildProgressSnapshotHtml,
   ImportedSessionSummary,
   parseGeminiSyncLogs,
@@ -48,6 +60,7 @@ import {
   upsertStatusDoc,
 } from '../services/googleDriveSync';
 import {
+  ActiveRewardTimer,
   ActivityEntry,
   BibleVerse,
   BookEntry,
@@ -56,6 +69,8 @@ import {
   BossTrophy,
   CurveballQuestion,
   CustomSubject,
+  DailyActionTracker,
+  DailyShopCoupon,
   FocusRealm,
   GeminiLinksConfig,
   GeminiSessionRecord,
@@ -67,6 +82,8 @@ import {
   PendenzStatus,
   PrimitiveCard,
   QuizQuestionRecord,
+  RealLifeRewardDef,
+  RealLifeVoucher,
   StudyWorkflowStepId,
   SubjectExamConfig,
   ThemeMode,
@@ -177,6 +194,30 @@ interface LearningContextValue {
   deleteTopicResource: (topicId: string, resourceId: string) => void;
   addTopicPrimitive: (topicId: string, term: string, definition: string, example: string) => void;
   unlockWorldItem: (itemId: string) => boolean;
+  buyRealLifeReward: (rewardId: string) => {
+    ok: boolean;
+    voucher?: RealLifeVoucher;
+    message: string;
+    bonusCoins?: number;
+    couponGranted?: DailyShopCoupon;
+  };
+  redeemRealLifeVoucher: (voucherId: string, startTimer?: boolean) => boolean;
+  clearActiveRewardTimer: () => void;
+  addCustomRealLifeReward: (reward: Omit<RealLifeRewardDef, 'id' | 'isCustom'>) => void;
+  deleteCustomRealLifeReward: (rewardId: string) => void;
+  claimDailyBounty: () => { ok: boolean; title?: string; message: string };
+  openMysteryChest: (choiceIndex: number) => {
+    ok: boolean;
+    rarity?: 'common' | 'uncommon' | 'rare';
+    title: string;
+    detail: string;
+    voucher?: RealLifeVoucher;
+    coins?: number;
+    xp?: number;
+    wisdomSparks?: number;
+    coupon?: DailyShopCoupon;
+  };
+  claimDailyDiscoverySpot: () => { ok: boolean; title: string; detail: string };
   resolveDriveFileUrl: (fileName: string) => Promise<string | null>;
   addPersonalBranch: (topicId: string, title: string, summary: string, detail: string) => void;
   updatePersonalNotes: (topicId: string, notes: string) => void;
@@ -570,6 +611,29 @@ function applyGeminiSessionsToState(
 
     totalXpEarned += sessionXp;
     totalCoinsEarned += sessionCoins;
+    const prevTracker: DailyActionTracker =
+      working.profile.dailyActionTracker?.date === todayStr
+        ? working.profile.dailyActionTracker
+        : {
+            date: todayStr,
+            workflowSteps: 0,
+            pendenzenDone: 0,
+            arenaDone: 0,
+            personalDone: 0,
+            chestCharge: 0,
+          };
+    const nextTracker: DailyActionTracker = {
+      ...prevTracker,
+      pendenzenDone: prevTracker.pendenzenDone + session.completedPendenzen.length,
+      arenaDone: prevTracker.arenaDone + (touchedTopicIds.size > 0 || session.questions.length > 0 ? 1 : 0),
+      personalDone: prevTracker.personalDone + (hasPersonalActivity ? 1 : 0),
+      chestCharge:
+        prevTracker.chestCharge +
+        (session.questions.length > 0 || session.reviews.length > 0 || session.completedPendenzen.length > 0
+          ? 1
+          : 0),
+    };
+
     working = {
       ...working,
       profile: {
@@ -578,6 +642,7 @@ function applyGeminiSessionsToState(
         lastPersonalActivityDate: hasPersonalActivity
           ? todayStr
           : working.profile.lastPersonalActivityDate,
+        dailyActionTracker: nextTracker,
       },
     };
 
@@ -748,6 +813,24 @@ function migrateStateToV2(parsed: LearningState): LearningState {
         bonusSkillPoints: 0,
         spentSkillPoints: 0,
         startedQuestIds: {},
+        realLifeVouchers: [],
+        redeemedVoucherHistory: [],
+        customRealLifeRewards: [],
+        realLifePurchaseLog: [],
+        dailyActionTracker: {
+          date: todayStr,
+          workflowSteps: 0,
+          pendenzenDone: 0,
+          arenaDone: 0,
+          personalDone: 0,
+          chestCharge: 0,
+        },
+        claimedBountyDates: [],
+        claimedChestDates: [],
+        claimedDiscoveryDates: [],
+        dailyShopCoupon: null,
+        surpriseEventsCompleted: 0,
+        activeRewardTimer: null,
       },
       topicProgress: {},
       bibleVerses: resetVerses.length > 0 ? resetVerses : createInitialLearningState().bibleVerses,
@@ -877,6 +960,46 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   }
   if (!parsed.profile.startedQuestIds || typeof parsed.profile.startedQuestIds !== 'object') {
     parsed.profile.startedQuestIds = {};
+  }
+  if (!Array.isArray(parsed.profile.realLifeVouchers)) {
+    parsed.profile.realLifeVouchers = [];
+  }
+  if (!Array.isArray(parsed.profile.redeemedVoucherHistory)) {
+    parsed.profile.redeemedVoucherHistory = [];
+  }
+  if (!Array.isArray(parsed.profile.customRealLifeRewards)) {
+    parsed.profile.customRealLifeRewards = [];
+  }
+  if (!Array.isArray(parsed.profile.realLifePurchaseLog)) {
+    parsed.profile.realLifePurchaseLog = [];
+  }
+  if (!parsed.profile.dailyActionTracker || parsed.profile.dailyActionTracker.date !== todayStr) {
+    parsed.profile.dailyActionTracker = {
+      date: todayStr,
+      workflowSteps: 0,
+      pendenzenDone: 0,
+      arenaDone: 0,
+      personalDone: 0,
+      chestCharge: 0,
+    };
+  }
+  if (!Array.isArray(parsed.profile.claimedBountyDates)) {
+    parsed.profile.claimedBountyDates = [];
+  }
+  if (!Array.isArray(parsed.profile.claimedChestDates)) {
+    parsed.profile.claimedChestDates = [];
+  }
+  if (!Array.isArray(parsed.profile.claimedDiscoveryDates)) {
+    parsed.profile.claimedDiscoveryDates = [];
+  }
+  if (parsed.profile.dailyShopCoupon === undefined) {
+    parsed.profile.dailyShopCoupon = null;
+  }
+  if (typeof parsed.profile.surpriseEventsCompleted !== 'number') {
+    parsed.profile.surpriseEventsCompleted = 0;
+  }
+  if (parsed.profile.activeRewardTimer === undefined) {
+    parsed.profile.activeRewardTimer = null;
   }
   parsed.profile.level = getLevelInfo(parsed.profile.xp ?? 0).level;
 
@@ -1736,6 +1859,55 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       xpEarned: scaled.xp,
     };
 
+    const prevTracker: DailyActionTracker =
+      prev.profile.dailyActionTracker?.date === todayStr
+        ? prev.profile.dailyActionTracker
+        : {
+            date: todayStr,
+            workflowSteps: 0,
+            pendenzenDone: 0,
+            arenaDone: 0,
+            personalDone: 0,
+            chestCharge: 0,
+          };
+
+    const isGenuineAction = amount > 0 || (explicitCoins ?? 0) > 0;
+    const shopAffinity = getHeroClassShopAffinity(prev.profile.heroClass);
+    let nextTracker: DailyActionTracker = prevTracker;
+    if (isGenuineAction) {
+      if (type === 'workflow' || type === 'mindmap') {
+        nextTracker = {
+          ...prevTracker,
+          workflowSteps: prevTracker.workflowSteps + 1,
+          chestCharge: prevTracker.chestCharge + 1 + shopAffinity.chestBonusOnWorkflow,
+        };
+      } else if (type === 'pendenz') {
+        nextTracker = {
+          ...prevTracker,
+          pendenzenDone: prevTracker.pendenzenDone + 1,
+          chestCharge: prevTracker.chestCharge + 1,
+        };
+      } else if (type === 'boss') {
+        nextTracker = {
+          ...prevTracker,
+          arenaDone: prevTracker.arenaDone + 1,
+          chestCharge: prevTracker.chestCharge + 1 + shopAffinity.chestBonusOnBoss,
+        };
+      } else if (type === 'curveball' || type === 'teddy' || type === 'voice') {
+        nextTracker = {
+          ...prevTracker,
+          arenaDone: prevTracker.arenaDone + 1,
+          chestCharge: prevTracker.chestCharge + 1,
+        };
+      } else if (type === 'bible' || type === 'book') {
+        nextTracker = {
+          ...prevTracker,
+          personalDone: prevTracker.personalDone + 1,
+          chestCharge: prevTracker.chestCharge + 1,
+        };
+      }
+    }
+
     return {
       leveledUp,
       xpEarned: scaled.xp,
@@ -1755,6 +1927,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           streakDays: Math.max(1, prev.profile.streakDays ?? 0),
           lastActiveDate: todayStr,
           dailyQuests: updatedQuests,
+          dailyActionTracker: nextTracker,
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
       },
@@ -2631,6 +2804,513 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return true;
   };
 
+  const buyRealLifeReward = (rewardId: string) => {
+    const current = stateRef.current;
+    const allCatalog = [
+      ...REAL_LIFE_REWARD_CATALOG,
+      ...(current.profile.customRealLifeRewards ?? []),
+    ];
+    const item = allCatalog.find((r) => r.id === rewardId);
+    if (!item) {
+      return { ok: false, message: 'Belohnung nicht gefunden.' };
+    }
+
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+    const usage = getRealLifePurchaseUsage(item, current.profile.realLifePurchaseLog, now);
+    if (!usage.canBuyByLimit) {
+      return {
+        ok: false,
+        message: `Limit erreicht (${usage.used}/${usage.max} pro ${item.limitPeriod === 'day' ? 'Tag' : 'Woche'}).`,
+      };
+    }
+
+    const bonuses = computeActiveRpgBonuses(current.profile);
+    const merchant = getDailyMerchantState(todayStr);
+    const pricing = computeEffectiveRealLifePrice(item, {
+      skillRealLifeDiscountPct: bonuses.realLifeDiscountPct,
+      heroClass: current.profile.heroClass,
+      dailyMerchantDeal: merchant,
+      dailyCoupon: current.profile.dailyShopCoupon,
+      todayStr,
+    });
+
+    if ((current.profile.coins ?? 0) < pricing.finalCoins) {
+      return { ok: false, message: 'Zu wenig Münzen.' };
+    }
+    if ((current.profile.wisdomSparks ?? 0) < pricing.finalWisdom) {
+      return { ok: false, message: 'Zu wenig Weisheits-Funken (✨).' };
+    }
+
+    const nowIso = now.toISOString();
+    const cutoffMs = now.getTime() - 14 * 24 * 60 * 60 * 1000;
+
+    if (item.category === 'surprise') {
+      const roll = rollMysteryBagReward(bonuses.surpriseLuckPct);
+      const createdVoucher: RealLifeVoucher | undefined = roll.voucherTemplate
+        ? {
+            id: `vch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            rewardId: roll.voucherTemplate.rewardId,
+            title: roll.voucherTemplate.title,
+            subtitle: roll.voucherTemplate.subtitle,
+            category: roll.voucherTemplate.category,
+            icon: roll.voucherTemplate.icon,
+            durationMinutes: roll.voucherTemplate.durationMinutes,
+            source: 'mystery_bag',
+            acquiredAt: nowIso,
+            redeemedAt: null,
+          }
+        : undefined;
+      const couponGranted: DailyShopCoupon | undefined = roll.coupon
+        ? {
+            date: todayStr,
+            discountPct: roll.coupon.discountPct,
+            label: roll.coupon.label,
+            used: false,
+          }
+        : undefined;
+
+      let leveledUp: number | undefined;
+      mutateState((prev) => {
+        const prunedLog = (prev.profile.realLifePurchaseLog ?? []).filter((entry) => {
+          const ts = Date.parse(entry.timestamp);
+          return !Number.isNaN(ts) && ts >= cutoffMs;
+        });
+        const oldLvl = getLevelInfo(prev.profile.xp).level;
+        const nextXp = prev.profile.xp + roll.xp;
+        const nextLvlInfo = getLevelInfo(nextXp);
+        if (nextLvlInfo.level > oldLvl) leveledUp = nextLvlInfo.level;
+        const logEntry: ActivityEntry = {
+          id: `act-bag-${Date.now()}`,
+          timestamp: nowIso,
+          type: 'surprise',
+          label: `Wundertüte geöffnet: ${roll.title}`,
+          xpEarned: roll.xp,
+        };
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            xp: nextXp,
+            level: nextLvlInfo.level,
+            coins: Math.max(0, (prev.profile.coins ?? 0) - pricing.finalCoins) + roll.coins,
+            wisdomSparks:
+              Math.max(0, (prev.profile.wisdomSparks ?? 0) - pricing.finalWisdom) +
+              roll.wisdomSparks,
+            realLifeVouchers: createdVoucher
+              ? [createdVoucher, ...(prev.profile.realLifeVouchers ?? [])]
+              : prev.profile.realLifeVouchers ?? [],
+            realLifePurchaseLog: [...prunedLog, { rewardId: item.id, timestamp: nowIso }],
+            dailyShopCoupon: couponGranted ?? prev.profile.dailyShopCoupon ?? null,
+            surpriseEventsCompleted: (prev.profile.surpriseEventsCompleted ?? 0) + 1,
+            activityLog: [logEntry, ...prev.profile.activityLog].slice(0, 40),
+          },
+        };
+      });
+      soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
+      pushToast(roll.xp, roll.title, leveledUp, roll.coins, roll.wisdomSparks);
+      return {
+        ok: true,
+        voucher: createdVoucher,
+        message: roll.detail,
+        bonusCoins: roll.coins,
+        couponGranted,
+      };
+    }
+
+    const voucher: RealLifeVoucher = {
+      id: `vch-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      rewardId: item.id,
+      title: item.title,
+      subtitle: item.subtitle,
+      category: item.category,
+      icon: item.icon,
+      durationMinutes: item.durationMinutes,
+      source: 'shop',
+      acquiredAt: nowIso,
+      redeemedAt: null,
+    };
+
+    mutateState((prev) => {
+      const prunedLog = (prev.profile.realLifePurchaseLog ?? []).filter((entry) => {
+        const ts = Date.parse(entry.timestamp);
+        return !Number.isNaN(ts) && ts >= cutoffMs;
+      });
+      const logEntry: ActivityEntry = {
+        id: `act-shop-${Date.now()}`,
+        timestamp: nowIso,
+        type: 'shop',
+        label: `Real-Life Shop: ${item.title} (-${pricing.finalCoins} M${
+          pricing.finalWisdom > 0 ? `, -${pricing.finalWisdom} ✨` : ''
+        })`,
+        xpEarned: 0,
+      };
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          coins: Math.max(0, (prev.profile.coins ?? 0) - pricing.finalCoins),
+          wisdomSparks: Math.max(0, (prev.profile.wisdomSparks ?? 0) - pricing.finalWisdom),
+          realLifeVouchers: [voucher, ...(prev.profile.realLifeVouchers ?? [])],
+          realLifePurchaseLog: [...prunedLog, { rewardId: item.id, timestamp: nowIso }],
+          dailyShopCoupon:
+            pricing.couponApplied && prev.profile.dailyShopCoupon
+              ? { ...prev.profile.dailyShopCoupon, used: true }
+              : prev.profile.dailyShopCoupon ?? null,
+          activityLog: [logEntry, ...prev.profile.activityLog].slice(0, 40),
+        },
+      };
+    });
+
+    soundFx.playCoin(stateRef.current.profile.soundEnabled);
+    pushToast(0, `Im Rucksack: ${item.title}`, undefined, 0);
+    return {
+      ok: true,
+      voucher,
+      message: `${item.title} liegt in deinem Gutschein-Rucksack bereit!`,
+    };
+  };
+
+  const redeemRealLifeVoucher = (voucherId: string, startTimer = true): boolean => {
+    const current = stateRef.current;
+    const voucher = (current.profile.realLifeVouchers ?? []).find((v) => v.id === voucherId);
+    if (!voucher) return false;
+    const nowIso = new Date().toISOString();
+
+    let nextTimer: ActiveRewardTimer | null | undefined = current.profile.activeRewardTimer;
+    if (startTimer && voucher.durationMinutes && voucher.durationMinutes > 0) {
+      nextTimer = {
+        voucherId: voucher.id,
+        title: voucher.title,
+        icon: voucher.icon,
+        durationMinutes: voucher.durationMinutes,
+        endsAt: new Date(Date.now() + voucher.durationMinutes * 60 * 1000).toISOString(),
+      };
+    }
+
+    mutateState((prev) => {
+      const target = (prev.profile.realLifeVouchers ?? []).find((v) => v.id === voucherId);
+      if (!target) return prev;
+      const redeemed: RealLifeVoucher = { ...target, redeemedAt: nowIso };
+      const logEntry: ActivityEntry = {
+        id: `act-redeem-${Date.now()}`,
+        timestamp: nowIso,
+        type: 'shop',
+        label: `Real-Life eingelöst: ${target.title}`,
+        xpEarned: 0,
+      };
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          realLifeVouchers: (prev.profile.realLifeVouchers ?? []).filter((v) => v.id !== voucherId),
+          redeemedVoucherHistory: [
+            redeemed,
+            ...(prev.profile.redeemedVoucherHistory ?? []),
+          ].slice(0, 60),
+          activeRewardTimer: nextTimer ?? prev.profile.activeRewardTimer ?? null,
+          activityLog: [logEntry, ...prev.profile.activityLog].slice(0, 40),
+        },
+      };
+    });
+
+    soundFx.playQuestComplete(stateRef.current.profile.soundEnabled);
+    pushToast(0, `Geniess es: ${voucher.title}!`, undefined, 0);
+    return true;
+  };
+
+  const clearActiveRewardTimer = () => {
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        activeRewardTimer: null,
+      },
+    }));
+  };
+
+  const addCustomRealLifeReward = (reward: Omit<RealLifeRewardDef, 'id' | 'isCustom'>) => {
+    const created: RealLifeRewardDef = {
+      ...reward,
+      id: `rl-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      isCustom: true,
+    };
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        customRealLifeRewards: [created, ...(prev.profile.customRealLifeRewards ?? [])],
+      },
+    }));
+  };
+
+  const deleteCustomRealLifeReward = (rewardId: string) => {
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        customRealLifeRewards: (prev.profile.customRealLifeRewards ?? []).filter(
+          (r) => r.id !== rewardId
+        ),
+      },
+    }));
+  };
+
+  const claimDailyBounty = () => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const current = stateRef.current;
+    const bounty = getDailyDirectBounty(current, todayStr);
+    if (!bounty.completed) {
+      return {
+        ok: false,
+        message: `Noch ${bounty.target - bounty.current} bis zur Direkt-Belohnung.`,
+      };
+    }
+    if (bounty.claimed) {
+      return { ok: false, message: 'Heutige Direkt-Belohnung bereits abgeholt.' };
+    }
+
+    const nowIso = new Date().toISOString();
+    const voucher: RealLifeVoucher = {
+      id: `vch-bounty-${Date.now()}`,
+      rewardId: bounty.rewardVoucherTemplate.rewardId,
+      title: bounty.rewardVoucherTemplate.title,
+      subtitle: bounty.rewardVoucherTemplate.subtitle,
+      category: bounty.rewardVoucherTemplate.category,
+      icon: bounty.rewardVoucherTemplate.icon,
+      durationMinutes: bounty.rewardVoucherTemplate.durationMinutes,
+      source: 'bounty',
+      acquiredAt: nowIso,
+      redeemedAt: null,
+    };
+
+    let awardedXp = 0;
+    let awardedCoins = 0;
+    let leveled: number | undefined;
+    mutateState((prev) => {
+      if ((prev.profile.claimedBountyDates ?? []).includes(todayStr)) return prev;
+      const res = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            realLifeVouchers: [voucher, ...(prev.profile.realLifeVouchers ?? [])],
+            claimedBountyDates: [...(prev.profile.claimedBountyDates ?? []), todayStr].slice(-30),
+            surpriseEventsCompleted: (prev.profile.surpriseEventsCompleted ?? 0) + 1,
+          },
+        },
+        bounty.bonusXp,
+        `Direkt-Belohnung: ${bounty.rewardVoucherTemplate.title}`,
+        'surprise',
+        undefined,
+        bounty.bonusCoins,
+        bounty.bonusWisdomSparks,
+        false
+      );
+      awardedXp = res.xpEarned;
+      awardedCoins = res.coinsEarned;
+      leveled = res.leveledUp;
+      return res.next;
+    });
+
+    soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
+    pushToast(
+      awardedXp || bounty.bonusXp,
+      `Direkt-Belohnung: ${voucher.title}!`,
+      leveled,
+      awardedCoins || bounty.bonusCoins,
+      bounty.bonusWisdomSparks
+    );
+    return {
+      ok: true,
+      title: voucher.title,
+      message: `${voucher.title} liegt in deinem Gutschein-Rucksack!`,
+    };
+  };
+
+  const openMysteryChest = (choiceIndex: number) => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const current = stateRef.current;
+    const tracker = current.profile.dailyActionTracker;
+    const charge = tracker?.date === todayStr ? tracker.chestCharge : 0;
+    const alreadyClaimed = (current.profile.claimedChestDates ?? []).includes(todayStr);
+
+    if (alreadyClaimed) {
+      return {
+        ok: false,
+        title: 'Truhe bereits geöffnet',
+        detail: 'Morgen wartet eine neue Überraschungs-Truhe auf dich!',
+      };
+    }
+    if (charge < CHEST_TARGET_ACTIONS) {
+      return {
+        ok: false,
+        title: 'Truhe noch nicht aufgeladen',
+        detail: `Noch ${CHEST_TARGET_ACTIONS - charge} echte Lernaktionen bis zur Truhe.`,
+      };
+    }
+
+    const bonuses = computeActiveRpgBonuses(current.profile);
+    const roll = rollMysteryChestReward(bonuses.surpriseLuckPct, choiceIndex, todayStr);
+    const nowIso = new Date().toISOString();
+    const createdVoucher: RealLifeVoucher | undefined = roll.voucherTemplate
+      ? {
+          id: `vch-chest-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          rewardId: roll.voucherTemplate.rewardId,
+          title: roll.voucherTemplate.title,
+          subtitle: roll.voucherTemplate.subtitle,
+          category: roll.voucherTemplate.category,
+          icon: roll.voucherTemplate.icon,
+          durationMinutes: roll.voucherTemplate.durationMinutes,
+          source: 'chest',
+          acquiredAt: nowIso,
+          redeemedAt: null,
+        }
+      : undefined;
+    const couponGranted: DailyShopCoupon | undefined = roll.coupon
+      ? {
+          date: todayStr,
+          discountPct: roll.coupon.discountPct,
+          label: roll.coupon.label,
+          used: false,
+        }
+      : undefined;
+
+    let awardedXp = 0;
+    let awardedCoins = 0;
+    let leveled: number | undefined;
+    mutateState((prev) => {
+      if ((prev.profile.claimedChestDates ?? []).includes(todayStr)) return prev;
+      const res = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            realLifeVouchers: createdVoucher
+              ? [createdVoucher, ...(prev.profile.realLifeVouchers ?? [])]
+              : prev.profile.realLifeVouchers ?? [],
+            claimedChestDates: [...(prev.profile.claimedChestDates ?? []), todayStr].slice(-30),
+            dailyShopCoupon: couponGranted ?? prev.profile.dailyShopCoupon ?? null,
+            surpriseEventsCompleted: (prev.profile.surpriseEventsCompleted ?? 0) + 1,
+          },
+        },
+        roll.xp,
+        `Überraschungs-Truhe: ${roll.title}`,
+        'surprise',
+        undefined,
+        roll.coins,
+        roll.wisdomSparks,
+        false
+      );
+      awardedXp = res.xpEarned;
+      awardedCoins = res.coinsEarned;
+      leveled = res.leveledUp;
+      return res.next;
+    });
+
+    soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
+    pushToast(
+      awardedXp || roll.xp,
+      roll.title,
+      leveled,
+      awardedCoins || roll.coins,
+      roll.wisdomSparks
+    );
+    return {
+      ok: true,
+      rarity: roll.rarity,
+      title: roll.title,
+      detail: roll.detail,
+      voucher: createdVoucher,
+      coins: awardedCoins || roll.coins,
+      xp: awardedXp || roll.xp,
+      wisdomSparks: roll.wisdomSparks,
+      coupon: couponGranted,
+    };
+  };
+
+  const claimDailyDiscoverySpot = () => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const current = stateRef.current;
+    if ((current.profile.claimedDiscoveryDates ?? []).includes(todayStr)) {
+      return {
+        ok: false,
+        title: 'Heute schon entdeckt',
+        detail: 'Morgen glitzert wieder ein neuer Geheim-Spot irgendwo im LernAtlas.',
+      };
+    }
+
+    const spot = getDailyDiscoverySpot(todayStr, current.profile.focusRealm ?? 'both');
+    const nowIso = new Date().toISOString();
+    let voucher: RealLifeVoucher | undefined;
+    let coinsGain = 0;
+    let xpGain = 10;
+    let sparksGain = 0;
+    let detail = '';
+
+    if (spot.rewardKind === 'coins') {
+      coinsGain = 8;
+      xpGain = 12;
+      detail = '+8 Münzen & +12 XP für deine Entdeckungslust!';
+    } else if (spot.rewardKind === 'sparks') {
+      sparksGain = 2;
+      coinsGain = 4;
+      xpGain = 10;
+      detail = '+2 ✨ Weisheits-Funken, +4 Münzen & +10 XP!';
+    } else {
+      coinsGain = 3;
+      xpGain = 10;
+      voucher = {
+        id: `vch-spot-${Date.now()}`,
+        rewardId: 'spot-pause-10',
+        title: '10 Min. Kurz-Pause-Gutschein',
+        subtitle: `Geheim-Fund: ${spot.title}`,
+        category: 'treat',
+        icon: '✨',
+        durationMinutes: 10,
+        source: 'discovery',
+        acquiredAt: nowIso,
+        redeemedAt: null,
+      };
+      detail = '10 Min. Kurz-Pause-Gutschein + 3 Münzen im Rucksack!';
+    }
+
+    mutateState((prev) => {
+      if ((prev.profile.claimedDiscoveryDates ?? []).includes(todayStr)) return prev;
+      const res = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            realLifeVouchers: voucher
+              ? [voucher, ...(prev.profile.realLifeVouchers ?? [])]
+              : prev.profile.realLifeVouchers ?? [],
+            claimedDiscoveryDates: [...(prev.profile.claimedDiscoveryDates ?? []), todayStr].slice(
+              -30
+            ),
+            surpriseEventsCompleted: (prev.profile.surpriseEventsCompleted ?? 0) + 1,
+          },
+        },
+        xpGain,
+        `Geheim-Spot entdeckt: ${spot.title}`,
+        'surprise',
+        undefined,
+        coinsGain,
+        sparksGain,
+        false
+      );
+      return res.next;
+    });
+
+    soundFx.playDiscovery(stateRef.current.profile.soundEnabled);
+    pushToast(xpGain, `Geheim-Spot: ${spot.title}`, undefined, coinsGain, sparksGain);
+    return {
+      ok: true,
+      title: spot.title,
+      detail,
+    };
+  };
+
   const resolveDriveFileUrl = useCallback(
     async (fileName: string): Promise<string | null> => {
       const clean = fileName.trim();
@@ -3388,6 +4068,30 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (!parsed.profile.dailyReviewCounts || typeof parsed.profile.dailyReviewCounts !== 'object') {
         parsed.profile.dailyReviewCounts = {};
       }
+      if (!Array.isArray(parsed.profile.realLifeVouchers)) {
+        parsed.profile.realLifeVouchers = [];
+      }
+      if (!Array.isArray(parsed.profile.redeemedVoucherHistory)) {
+        parsed.profile.redeemedVoucherHistory = [];
+      }
+      if (!Array.isArray(parsed.profile.customRealLifeRewards)) {
+        parsed.profile.customRealLifeRewards = [];
+      }
+      if (!Array.isArray(parsed.profile.realLifePurchaseLog)) {
+        parsed.profile.realLifePurchaseLog = [];
+      }
+      if (!Array.isArray(parsed.profile.claimedBountyDates)) {
+        parsed.profile.claimedBountyDates = [];
+      }
+      if (!Array.isArray(parsed.profile.claimedChestDates)) {
+        parsed.profile.claimedChestDates = [];
+      }
+      if (!Array.isArray(parsed.profile.claimedDiscoveryDates)) {
+        parsed.profile.claimedDiscoveryDates = [];
+      }
+      if (typeof parsed.profile.surpriseEventsCompleted !== 'number') {
+        parsed.profile.surpriseEventsCompleted = 0;
+      }
       mutateState(migrateStateToV2(parsed));
       return true;
     } catch {
@@ -3555,6 +4259,14 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteTopicResource,
         addTopicPrimitive,
         unlockWorldItem,
+        buyRealLifeReward,
+        redeemRealLifeVoucher,
+        clearActiveRewardTimer,
+        addCustomRealLifeReward,
+        deleteCustomRealLifeReward,
+        claimDailyBounty,
+        openMysteryChest,
+        claimDailyDiscoverySpot,
         resolveDriveFileUrl,
         addPersonalBranch,
         updatePersonalNotes,

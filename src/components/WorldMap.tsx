@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { MODULE_BIG_PICTURE } from '../data/linguistikData';
 import { useLearningStore } from '../store/useLearningStore';
+import { SurpriseSpotWidget } from './SurpriseSpotWidget';
 import { TopicRegion } from '../types/learning';
 import { getDecayStatus } from '../utils/spacedRepetition';
 import {
@@ -92,6 +93,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
 
   return (
     <div className="mx-auto max-w-[1440px] space-y-4 p-4 sm:p-6">
+      <SurpriseSpotWidget currentView="map" />
       {/* Top Big-Picture ("Das grosse Ganze") Banner */}
       <div className="glass-panel rounded-3xl border border-violet-200/80 p-5 shadow-lg dark:border-violet-500/30">
         <div className="flex flex-wrap items-center justify-between gap-3">
