@@ -117,7 +117,9 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
     state,
     claimSubjectMilestone,
     updateSubjectExamConfig,
+    themeMode,
   } = useLearningStore();
+  const isDark = themeMode === 'dark';
 
   const bonuses = useMemo(() => computeActiveRpgBonuses(state.profile), [state.profile]);
   const track = useMemo(
@@ -237,21 +239,27 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
       </div>
 
       {/* Interactive SVG Journey Map */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-800/90 bg-[#070d1b] p-2">
+      <div
+        className={`overflow-x-auto rounded-2xl border p-2 ${
+          isDark
+            ? 'border-violet-500/25 bg-[#120b24]'
+            : 'border-violet-200 bg-gradient-to-br from-[#faf7ff] to-[#fffbeb]'
+        }`}
+      >
         <svg
           viewBox="0 0 1120 320"
           className="h-auto w-full min-w-[760px] select-none"
         >
           <defs>
             <linearGradient id={`sky-${report.subjectId}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#0b152a" />
-              <stop offset="65%" stopColor="#0d1a33" />
-              <stop offset="100%" stopColor="#070e1d" />
+              <stop offset="0%" stopColor={isDark ? '#170f2e' : '#ede9fe'} />
+              <stop offset="65%" stopColor={isDark ? '#211540' : '#faf5ff'} />
+              <stop offset="100%" stopColor={isDark ? '#120b24' : '#fef3c7'} />
             </linearGradient>
             <linearGradient id={`trail-${report.subjectId}`} x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor={subjectAccentColor} />
-              <stop offset="65%" stopColor="#fbbf24" />
-              <stop offset="100%" stopColor="#34d399" />
+              <stop offset="0%" stopColor={subjectAccentColor || '#7c3aed'} />
+              <stop offset="60%" stopColor="#f59e0b" />
+              <stop offset="100%" stopColor="#10b981" />
             </linearGradient>
             <radialGradient id={`heroAura-${report.subjectId}`} cx="50%" cy="50%" r="50%">
               <stop offset="0%" stopColor={heroColor} stopOpacity="0.45" />
@@ -269,7 +277,7 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
           {/* Sky */}
           <rect width="1120" height="320" rx="14" fill={`url(#sky-${report.subjectId})`} />
 
-          {/* Twinkling Stars */}
+          {/* Twinkling Stars (Dark) or Sunlit Sparkles (Light) */}
           {[
             [70, 42],
             [185, 28],
@@ -284,8 +292,9 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
               key={`star-${i}`}
               cx={sx}
               cy={sy}
-              r={i % 2 === 0 ? 1.8 : 1.3}
-              fill={i % 3 === 0 ? '#fde68a' : '#bae6fd'}
+              r={i % 2 === 0 ? 2 : 1.5}
+              fill={isDark ? (i % 3 === 0 ? '#fde68a' : '#ddd6fe') : i % 2 === 0 ? '#f59e0b' : '#a78bfa'}
+              opacity={isDark ? 0.9 : 0.45}
               className="animate-twinkle"
               style={{ animationDelay: `${i * 0.4}s` }}
             />
@@ -294,27 +303,27 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
           {/* Distant Mountain Silhouette */}
           <path
             d="M0 245 L110 190 L215 225 L340 165 L470 218 L615 152 L755 214 L890 142 L1015 182 L1120 148 L1120 320 L0 320 Z"
-            fill="#0f1b33"
-            opacity="0.72"
+            fill={isDark ? '#231742' : '#ddd6fe'}
+            opacity={isDark ? '0.75' : '0.65'}
           />
           <path
             d="M0 268 Q280 232 560 262 T1120 250 L1120 320 L0 320 Z"
-            fill="#0a1326"
-            opacity="0.92"
+            fill={isDark ? '#150d2b' : '#e9d5ff'}
+            opacity={isDark ? '0.92' : '0.75'}
           />
 
           {/* Base Unreached Winding Path */}
           <path
             d={FULL_TRAIL_PATH}
             fill="none"
-            stroke="#1e293b"
+            stroke={isDark ? '#2d204f' : '#d8ccf5'}
             strokeWidth="14"
             strokeLinecap="round"
           />
           <path
             d={FULL_TRAIL_PATH}
             fill="none"
-            stroke="#475569"
+            stroke={isDark ? '#6d28d9' : '#a78bfa'}
             strokeWidth="3"
             strokeDasharray="7 8"
             strokeLinecap="round"
@@ -345,18 +354,24 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
                 : m.status === 'failed'
                 ? '#e11d48'
                 : m.status === 'active'
-                ? '#1e293b'
-                : '#0f172a';
+                ? isDark
+                  ? '#2b1e4d'
+                  : '#7c3aed'
+                : isDark
+                ? '#18102d'
+                : '#ffffff';
             const stroke =
               m.claimable
-                ? '#fde047'
+                ? '#f59e0b'
                 : m.status === 'done'
                 ? '#a7f3d0'
                 : m.status === 'failed'
                 ? '#fda4af'
                 : m.status === 'active'
                 ? '#fbbf24'
-                : '#475569';
+                : isDark
+                ? '#6d28d9'
+                : '#c4b5fd';
 
             const titleY = coord.labelPos === 'top' ? coord.y - 36 : coord.y + 42;
             const subY = coord.labelPos === 'top' ? coord.y - 51 : coord.y + 57;
@@ -412,7 +427,13 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
                   textAnchor="middle"
                   fontSize={isExamNode ? '14' : '12'}
                   fontWeight="800"
-                  fill={m.status === 'done' || m.status === 'failed' ? '#07101f' : '#f8fafc'}
+                  fill={
+                    m.status === 'done' || m.status === 'failed' || m.status === 'active'
+                      ? '#ffffff'
+                      : isDark
+                      ? '#f8fafc'
+                      : '#4c1d95'
+                  }
                 >
                   {m.status === 'done'
                     ? isExamNode
@@ -445,15 +466,23 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
                   y={titleY}
                   textAnchor="middle"
                   fontSize="11.5"
-                  fontWeight="700"
+                  fontWeight="800"
                   fill={
                     isSelected
-                      ? '#fde047'
+                      ? isDark
+                        ? '#fde047'
+                        : '#6d28d9'
                       : m.status === 'done'
-                      ? '#a7f3d0'
+                      ? isDark
+                        ? '#a7f3d0'
+                        : '#047857'
                       : m.status === 'active'
-                      ? '#f8fafc'
-                      : '#94a3b8'
+                      ? isDark
+                        ? '#f8fafc'
+                        : '#1e1633'
+                      : isDark
+                      ? '#a78bfa'
+                      : '#5b21b6'
                   }
                 >
                   {m.shortTitle}
@@ -463,8 +492,16 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
                   y={subY}
                   textAnchor="middle"
                   fontSize="9.5"
-                  fontWeight="600"
-                  fill={m.claimable ? '#fbbf24' : '#64748b'}
+                  fontWeight="700"
+                  fill={
+                    m.claimable
+                      ? isDark
+                        ? '#fbbf24'
+                        : '#b45309'
+                      : isDark
+                      ? '#9387b8'
+                      : '#6b5e8f'
+                  }
                 >
                   {m.claimable ? 'Belohnung bereit!' : m.progressText}
                 </text>

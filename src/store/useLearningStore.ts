@@ -69,6 +69,7 @@ import {
   QuizQuestionRecord,
   StudyWorkflowStepId,
   SubjectExamConfig,
+  ThemeMode,
   TopicProgress,
   TopicRegion,
   TopicResourceLink,
@@ -164,6 +165,9 @@ interface LearningContextValue {
   updateSubjectExamConfig: (subjectId: string, patch: Partial<SubjectExamConfig>) => void;
   selectHeroClass: (classId: HeroClassId) => void;
   setFocusRealm: (realm: FocusRealm) => void;
+  themeMode: ThemeMode;
+  setThemeMode: (mode: ThemeMode) => void;
+  toggleThemeMode: () => void;
   unlockSkillNode: (nodeId: string) => boolean;
   claimAchievement: (achievementId: string) => boolean;
   claimSubjectMilestone: (subjectId: string, milestoneId: SubjectMilestoneId) => boolean;
@@ -1006,6 +1010,11 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       skillPoints?: number
     ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      if (leveledUp) {
+        soundFx.playLevelUp(stateRef.current.profile.soundEnabled);
+      } else if (coins && coins > 0) {
+        soundFx.playCoin(stateRef.current.profile.soundEnabled);
+      }
       setToasts((prev) => [
         ...prev.slice(-3),
         { id, amount, coins, wisdomSparks, skillPoints, label, leveledUp },
@@ -2294,6 +2303,41 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     soundFx.playCompanionHop(stateRef.current.profile.soundEnabled);
   };
 
+  const themeMode: ThemeMode =
+    state.profile.themeMode ??
+    (typeof window !== 'undefined' && localStorage.getItem('lernatlas_theme') === 'dark'
+      ? 'dark'
+      : 'light');
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.documentElement.dataset.theme = themeMode;
+    try {
+      localStorage.setItem('lernatlas_theme', themeMode);
+    } catch {
+      // ignore storage errors
+    }
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', themeMode === 'dark' ? '#100b1d' : '#faf8ff');
+    }
+  }, [themeMode]);
+
+  const setThemeMode = (mode: ThemeMode) => {
+    soundFx.playClick(stateRef.current.profile.soundEnabled);
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        themeMode: mode,
+      },
+    }));
+  };
+
+  const toggleThemeMode = () => {
+    setThemeMode(themeMode === 'dark' ? 'light' : 'dark');
+  };
+
   const unlockSkillNode = (nodeId: string): boolean => {
     const node = SKILL_TREE_NODES.find((n) => n.id === nodeId);
     if (!node) return false;
@@ -3266,6 +3310,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateSubjectExamConfig,
         selectHeroClass,
         setFocusRealm,
+        themeMode,
+        setThemeMode,
+        toggleThemeMode,
         unlockSkillNode,
         claimAchievement,
         claimSubjectMilestone,

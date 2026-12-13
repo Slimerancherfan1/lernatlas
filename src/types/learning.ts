@@ -2,6 +2,8 @@ export type WorldId = 'ph-nms' | 'bible' | 'books' | string;
 
 export type FocusRealm = 'study' | 'both' | 'personal';
 
+export type ThemeMode = 'light' | 'dark';
+
 export type ActiveView =
   | 'map'
   | 'compass'
@@ -349,6 +351,7 @@ export interface UserProfile {
   bossHistory?: BossFightAttempt[];
   heroClass?: HeroClassId | null;
   focusRealm?: FocusRealm;
+  themeMode?: ThemeMode;
   unlockedSkillIds?: string[];
   claimedMilestoneIds?: string[];
   claimedAchievementIds?: string[];

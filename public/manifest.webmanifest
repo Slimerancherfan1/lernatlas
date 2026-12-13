@@ -4,8 +4,8 @@
   "description": "Gamified Lerncockpit mit Abenteuerkarte, Bone-Structure Mindmaps, Teddybär-Coach, Curveballs, Boss-Fights, Bibelversen und On-the-Go Audio-Coach.",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#0b111e",
-  "theme_color": "#0d1321",
+  "background_color": "#faf8ff",
+  "theme_color": "#7c3aed",
   "icons": [
     {
       "src": "./icon.svg",

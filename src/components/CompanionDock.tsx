@@ -50,11 +50,11 @@ export const FoxSvg: React.FC<{ className?: string }> = ({ className = 'h-10 w-1
       d="M11 37 C16 34 24 38 32 52 C40 38 48 34 53 37 C49 48 41 55 32 55 C23 55 15 48 11 37 Z"
       fill="#fff7ed"
     />
-    <circle cx="23" cy="33" r="3.2" fill="#0f172a" />
-    <circle cx="41" cy="33" r="3.2" fill="#0f172a" />
+    <circle cx="23" cy="33" r="3.2" fill="#1e1633" />
+    <circle cx="41" cy="33" r="3.2" fill="#1e1633" />
     <circle cx="24" cy="31.8" r="1.1" fill="#ffffff" />
     <circle cx="42" cy="31.8" r="1.1" fill="#ffffff" />
-    <ellipse cx="32" cy="45" rx="3.4" ry="2.4" fill="#1e293b" />
+    <ellipse cx="32" cy="45" rx="3.4" ry="2.4" fill="#1e1633" />
     <circle cx="18" cy="39" r="2" fill="#fdba74" opacity="0.7" />
     <circle cx="46" cy="39" r="2" fill="#fdba74" opacity="0.7" />
   </svg>
@@ -62,14 +62,14 @@ export const FoxSvg: React.FC<{ className?: string }> = ({ className = 'h-10 w-1
 
 export const OwlSvg: React.FC<{ className?: string }> = ({ className = 'h-8 w-8' }) => (
   <svg viewBox="0 0 64 64" fill="none" className={className} aria-hidden="true">
-    <path d="M13 20 L18 10 L25 18 Z" fill="#38bdf8" />
-    <path d="M51 20 L46 10 L39 18 Z" fill="#38bdf8" />
-    <ellipse cx="32" cy="36" rx="21" ry="20" fill="#0284c7" />
-    <ellipse cx="32" cy="43" rx="14" ry="12" fill="#bae6fd" opacity="0.9" />
-    <circle cx="23" cy="30" r="8.5" fill="#e0f2fe" />
-    <circle cx="41" cy="30" r="8.5" fill="#e0f2fe" />
-    <circle cx="23" cy="30" r="4.5" fill="#0f172a" />
-    <circle cx="41" cy="30" r="4.5" fill="#0f172a" />
+    <path d="M13 20 L18 10 L25 18 Z" fill="#8b5cf6" />
+    <path d="M51 20 L46 10 L39 18 Z" fill="#8b5cf6" />
+    <ellipse cx="32" cy="36" rx="21" ry="20" fill="#7c3aed" />
+    <ellipse cx="32" cy="43" rx="14" ry="12" fill="#ede9fe" opacity="0.95" />
+    <circle cx="23" cy="30" r="8.5" fill="#faf5ff" />
+    <circle cx="41" cy="30" r="8.5" fill="#faf5ff" />
+    <circle cx="23" cy="30" r="4.5" fill="#1e1633" />
+    <circle cx="41" cy="30" r="4.5" fill="#1e1633" />
     <circle cx="24.5" cy="28.5" r="1.5" fill="#fde047" />
     <circle cx="42.5" cy="28.5" r="1.5" fill="#fde047" />
     <path d="M29 35 L35 35 L32 41 Z" fill="#fbbf24" />
@@ -272,10 +272,10 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
       {/* Expanded Guide Card (Speech Bubble) */}
       {openCompanion && activeStep && (
         <div
-          className={`animate-view-enter pointer-events-auto w-[min(92vw,420px)] rounded-3xl border p-4 shadow-2xl backdrop-blur-xl ${
+          className={`animate-card-pop pointer-events-auto w-[min(92vw,420px)] rounded-3xl border p-4 shadow-2xl backdrop-blur-xl ${
             openCompanion === 'study'
-              ? 'border-amber-400/60 bg-[#131d33]/96 shadow-amber-950/60'
-              : 'border-sky-400/50 bg-[#0f1c33]/96 shadow-sky-950/60'
+              ? 'border-amber-300 bg-white/96 shadow-violet-900/15 dark:border-amber-400/55 dark:bg-[#1b1331]/96 dark:shadow-black/60'
+              : 'border-violet-300 bg-white/96 shadow-violet-900/15 dark:border-violet-400/55 dark:bg-[#191130]/96 dark:shadow-black/60'
           }`}
         >
           {/* Bubble Header */}
@@ -284,8 +284,8 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
               <div
                 className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border ${
                   openCompanion === 'study'
-                    ? 'border-amber-400/50 bg-amber-500/20'
-                    : 'border-sky-400/40 bg-sky-500/15'
+                    ? 'border-amber-300 bg-amber-50 dark:border-amber-400/50 dark:bg-amber-500/20'
+                    : 'border-violet-300 bg-violet-50 dark:border-violet-400/50 dark:bg-violet-500/20'
                 }`}
               >
                 {openCompanion === 'study' ? (
@@ -295,12 +295,12 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                 )}
               </div>
               <div>
-                <div className="text-xs font-bold text-white">
+                <div className="text-xs font-extrabold text-slate-900 dark:text-white">
                   {openCompanion === 'study'
                     ? 'Fynn · Dein Entscheidungs-Coach'
                     : 'Ollie · Bibel & Bücher-Eule'}
                 </div>
-                <div className="text-[11px] text-slate-400">
+                <div className="text-[11px] font-medium text-slate-500 dark:text-violet-300/80">
                   Vorschlag {(openCompanion === 'study' ? studyIndex : exploreIndex) + 1} von{' '}
                   {openCompanion === 'study' ? studyQueue.length : exploreQueue.length}
                 </div>
@@ -310,7 +310,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
             <button
               onClick={() => setOpenCompanion(null)}
               aria-label="Begleiter schliessen"
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              className="rounded-lg p-1 text-slate-400 transition hover:bg-violet-100 hover:text-violet-800 dark:hover:bg-violet-500/20 dark:hover:text-white"
             >
               <X className="h-4 w-4" />
             </button>
@@ -319,36 +319,41 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
           {/* Badges + Fair Reward */}
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <span
-              className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+              className={`rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold ${
                 openCompanion === 'study'
-                  ? 'border border-amber-400/40 bg-amber-400/20 text-amber-200'
-                  : 'border border-sky-400/40 bg-sky-400/20 text-sky-200'
+                  ? 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-400/20 dark:text-amber-200'
+                  : 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-400/40 dark:bg-violet-400/20 dark:text-violet-200'
               }`}
             >
               {activeStep.badge}
             </span>
             {activeStep.effortLabel && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-slate-800 px-2.5 py-0.5 text-[11px] text-slate-300">
-                <Clock className="h-3 w-3 text-sky-300" />~{activeStep.effortLabel}
+              <span className="inline-flex items-center gap-1 rounded-full bg-violet-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-[#261c45] dark:text-violet-200">
+                <Clock className="h-3 w-3 text-violet-500 dark:text-violet-300" />~
+                {activeStep.effortLabel}
               </span>
             )}
             {activeStep.xpReward && activeStep.coinsReward && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-400/35 bg-emerald-500/15 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-emerald-200">
-                +{activeStep.xpReward} XP · <Coins className="h-3 w-3 text-amber-300" />+
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-0.5 font-mono-code text-[11px] font-extrabold text-emerald-700 dark:border-emerald-400/35 dark:bg-emerald-500/15 dark:text-emerald-200">
+                +{activeStep.xpReward} XP · <Coins className="h-3 w-3 text-amber-500" />+
                 {activeStep.coinsReward}
               </span>
             )}
           </div>
 
-          {/* Title & Fynn Question / Reasoning */}
+          {/* Title & Reasoning */}
           <div className="mt-2.5">
-            <h3 className="text-sm font-bold leading-snug text-white">{activeStep.title}</h3>
-            <p className="mt-0.5 text-[11px] text-slate-400">{activeStep.subtitle}</p>
+            <h3 className="text-sm font-extrabold leading-snug text-slate-900 dark:text-white">
+              {activeStep.title}
+            </h3>
+            <p className="mt-0.5 text-[11px] font-medium text-slate-500 dark:text-violet-300/75">
+              {activeStep.subtitle}
+            </p>
             <p
-              className={`mt-2 rounded-xl px-3 py-2 text-xs leading-relaxed ${
+              className={`mt-2 rounded-xl border px-3 py-2 text-xs leading-relaxed ${
                 openCompanion === 'study'
-                  ? 'bg-amber-500/12 text-amber-100'
-                  : 'bg-sky-500/10 text-sky-100'
+                  ? 'border-amber-200 bg-amber-50/70 text-amber-950 dark:border-amber-400/25 dark:bg-amber-500/12 dark:text-amber-100'
+                  : 'border-violet-200 bg-violet-50/70 text-violet-950 dark:border-violet-400/25 dark:bg-violet-500/12 dark:text-violet-100'
               }`}
             >
               {activeStep.fynnQuestion ?? activeStep.reason}
@@ -356,8 +361,8 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
           </div>
 
           {quickStatus && (
-            <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-3 py-1.5 text-[11px] text-emerald-200">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+            <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-800 dark:border-emerald-400/30 dark:bg-emerald-500/15 dark:text-emerald-200">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-300" />
               <span>{quickStatus}</span>
             </div>
           )}
@@ -369,7 +374,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                 {activePendenz.status === 'todo' && (
                   <button
                     onClick={() => setPendenzStatus(activePendenz.id, 'in_progress')}
-                    className="flex items-center gap-1 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                    className="flex items-center gap-1 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-800 hover:bg-violet-100 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200"
                   >
                     <Play className="h-3.5 w-3.5" />
                     <span>Anfangen</span>
@@ -377,7 +382,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                 )}
                 <button
                   onClick={() => handleCompletePendenzAndNext(activePendenz.id)}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110"
+                  className="game-btn-emerald flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold"
                 >
                   <Check className="h-3.5 w-3.5" />
                   <span>Erledigt! & Weiter</span>
@@ -387,7 +392,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                     onClick={() =>
                       onNavigateDirect(activeStep.secondaryStudyView!, activeStep.secondaryTopicId)
                     }
-                    className="flex items-center gap-1 rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                    className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200"
                   >
                     <BookOpen className="h-3.5 w-3.5" />
                     <span>Stoff</span>
@@ -401,14 +406,14 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
               <>
                 <button
                   onClick={() => onNavigateToStep(activeStep)}
-                  className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-400 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110"
+                  className="game-btn-gold flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold"
                 >
                   <span>Öffnen</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </button>
                 <button
                   onClick={() => handleCompleteWorkflowAndNext(activeStep)}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-400 px-3 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110"
+                  className="game-btn-emerald flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-extrabold"
                 >
                   <Check className="h-3.5 w-3.5" />
                   <span>Abhaken & Weiter</span>
@@ -416,7 +421,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                 <button
                   onClick={() => handleLaunchGeminiForStep(activeStep)}
                   title="Passende Anweisung kopieren & Gemini öffnen"
-                  className="flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                  className="flex items-center gap-1 rounded-xl border border-violet-300 bg-violet-50 px-2.5 py-2 text-xs font-bold text-violet-800 hover:bg-violet-100 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200"
                 >
                   <Sparkles className="h-3.5 w-3.5" />
                   <span>Gemini</span>
@@ -427,10 +432,8 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
               <>
                 <button
                   onClick={() => onNavigateToStep(activeStep)}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold text-slate-950 shadow-md transition hover:brightness-110 ${
-                    openCompanion === 'study'
-                      ? 'bg-gradient-to-r from-amber-400 to-orange-400'
-                      : 'bg-gradient-to-r from-sky-400 to-cyan-300'
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold ${
+                    openCompanion === 'study' ? 'game-btn-gold' : 'game-btn-violet'
                   }`}
                 >
                   <span>Jetzt öffnen</span>
@@ -440,7 +443,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                   <button
                     onClick={() => handleLaunchGeminiForStep(activeStep)}
                     title="Gemini-Abfrage starten"
-                    className="flex items-center gap-1 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                    className="flex items-center gap-1 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-800 hover:bg-violet-100 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200"
                   >
                     <Headphones className="h-3.5 w-3.5" />
                     <span>Gemini</span>
@@ -452,9 +455,9 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
             <button
               onClick={handleHopNext}
               title="Zum nächsten Vorschlag springen"
-              className="flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800/90 px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-amber-400/50 hover:text-white"
+              className="flex items-center gap-1 rounded-xl border border-violet-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition hover:border-violet-400 hover:text-violet-800 dark:border-violet-500/30 dark:bg-[#231942] dark:text-violet-200 dark:hover:text-white"
             >
-              <span>Nächstes</span>
+              <span>Nächster</span>
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
 
@@ -465,7 +468,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                 className={`rounded-xl p-2 transition ${
                   quickListening
                     ? 'animate-pulse bg-rose-500 text-white'
-                    : 'border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
+                    : 'border border-amber-300 bg-amber-50 text-amber-700 hover:bg-amber-100 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200'
                 }`}
               >
                 {quickListening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
@@ -478,7 +481,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                   onOpenVoice(activeStep.kind === 'book' ? 'books' : 'bible')
                 }
                 title="Per Audio-Coach unterwegs üben"
-                className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 p-2 text-emerald-200 hover:bg-emerald-500/25"
+                className="rounded-xl border border-violet-300 bg-violet-50 p-2 text-violet-700 hover:bg-violet-100 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200"
               >
                 <Headphones className="h-4 w-4" />
               </button>
@@ -487,33 +490,33 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
         </div>
       )}
 
-      {/* Compact Bottom-Right Helper Buttons */}
-      <div className="pointer-events-auto flex items-center gap-2">
+      {/* Compact Bottom-Right Companion Buttons */}
+      <div className="pointer-events-auto flex items-center gap-2.5">
         {showFox && (
           <button
             onClick={handlePressFox}
-            className={`group relative flex items-center gap-2.5 rounded-2xl border px-3 py-2 shadow-2xl backdrop-blur-xl transition-all hover:-translate-y-0.5 ${
+            className={`group relative flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 shadow-xl backdrop-blur-xl transition-all hover:-translate-y-1 ${
               openCompanion === 'study'
-                ? 'border-amber-300 bg-gradient-to-r from-amber-500/35 via-orange-500/25 to-amber-500/30 ring-2 ring-amber-400/40'
-                : 'border-amber-400/55 bg-[#121c33]/92 shadow-amber-950/50 hover:border-amber-300'
+                ? 'border-amber-400 bg-gradient-to-r from-amber-50 via-yellow-50 to-white ring-2 ring-amber-400/45 dark:from-amber-500/30 dark:via-violet-900/60 dark:to-[#1d1436]'
+                : 'border-amber-300 bg-white/95 shadow-violet-900/15 hover:border-amber-400 dark:border-amber-400/50 dark:bg-[#1b1331]/95 dark:shadow-black/50'
             }`}
             title="Fynn (Studium-Helfer): Klicken für deinen nächsten Schritt"
           >
-            <div className="animate-float-gentle flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/20 ring-1 ring-amber-400/35">
+            <div className="animate-float-gentle flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-100 to-orange-100 ring-1 ring-amber-300 dark:from-amber-500/25 dark:to-orange-500/20 dark:ring-amber-400/40">
               <FoxSvg className="h-7 w-7 transition group-hover:scale-110" />
             </div>
             <div className="text-left">
-              <div className="flex items-center gap-1 text-xs font-bold text-amber-100">
+              <div className="flex items-center gap-1 text-xs font-extrabold text-slate-900 dark:text-amber-100">
                 <span>Fynn</span>
-                <ArrowRight className="h-3 w-3 text-amber-300 transition group-hover:translate-x-0.5" />
+                <ArrowRight className="h-3 w-3 text-amber-500 transition group-hover:translate-x-0.5 dark:text-amber-300" />
               </div>
-              <div className="hidden max-w-[130px] truncate text-[10px] text-amber-200/80 sm:block">
+              <div className="hidden max-w-[130px] truncate text-[10px] font-semibold text-amber-800/80 dark:text-amber-200/80 sm:block">
                 {studyQueue[0]?.title ?? 'Studien-Helfer'}
               </div>
             </div>
 
             {openPendenzenCount > 0 && (
-              <span className="absolute -top-2 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-orange-500 px-1.5 font-mono-code text-[10px] font-bold text-white shadow-lg">
+              <span className="absolute -top-2 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-1.5 font-mono-code text-[10px] font-extrabold text-white shadow-md">
                 {openPendenzenCount}
               </span>
             )}
@@ -523,22 +526,22 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
         {showOwl && (
           <button
             onClick={handlePressOwl}
-            className={`group relative flex items-center gap-2 rounded-2xl border px-3 py-2 shadow-xl backdrop-blur-xl transition-all hover:-translate-y-0.5 ${
+            className={`group relative flex items-center gap-2 rounded-2xl border px-3.5 py-2 shadow-xl backdrop-blur-xl transition-all hover:-translate-y-1 ${
               openCompanion === 'explore'
-                ? 'border-sky-300 bg-gradient-to-r from-sky-500/30 to-indigo-500/25 ring-2 ring-sky-400/40'
-                : 'border-sky-400/45 bg-[#111b31]/92 hover:border-sky-300'
+                ? 'border-violet-400 bg-gradient-to-r from-violet-50 to-white ring-2 ring-violet-400/45 dark:from-violet-500/30 dark:to-[#1d1436]'
+                : 'border-violet-200 bg-white/95 shadow-violet-900/15 hover:border-violet-400 dark:border-violet-400/45 dark:bg-[#191130]/95 dark:shadow-black/50'
             }`}
             title="Ollie (Bibel & Bücher-Helfer): Klicken für deinen nächsten Vorschlag"
           >
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/20 ring-1 ring-sky-400/30">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-100 to-purple-100 ring-1 ring-violet-300 dark:from-violet-500/25 dark:to-purple-500/20 dark:ring-violet-400/35">
               <OwlSvg className="h-7 w-7 transition group-hover:scale-110" />
             </div>
             <div className="text-left">
-              <div className="flex items-center gap-1 text-xs font-bold text-sky-100">
+              <div className="flex items-center gap-1 text-xs font-extrabold text-slate-900 dark:text-violet-100">
                 <span>Ollie</span>
-                <ArrowRight className="h-3 w-3 text-sky-300 transition group-hover:translate-x-0.5" />
+                <ArrowRight className="h-3 w-3 text-violet-600 transition group-hover:translate-x-0.5 dark:text-violet-300" />
               </div>
-              <div className="hidden max-w-[115px] truncate text-[10px] text-sky-200/80 sm:block">
+              <div className="hidden max-w-[115px] truncate text-[10px] font-semibold text-violet-700/80 dark:text-violet-200/80 sm:block">
                 {focusRealm === 'personal'
                   ? exploreQueue[0]?.title ?? 'Bibel & Buch'
                   : 'Bibel & Buch'}
@@ -546,7 +549,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
             </div>
 
             {dueExploreCount > 0 && (
-              <span className="absolute -top-2 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-sky-400 px-1.5 font-mono-code text-[10px] font-bold text-slate-950 shadow">
+              <span className="absolute -top-2 -right-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-violet-600 px-1.5 font-mono-code text-[10px] font-extrabold text-white shadow-md dark:bg-amber-400 dark:text-amber-950">
                 {dueExploreCount}
               </span>
             )}

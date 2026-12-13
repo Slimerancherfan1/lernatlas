@@ -11,9 +11,11 @@ import {
   GraduationCap,
   Headphones,
   Loader2,
+  Moon,
   Settings,
   Shield,
   Sparkles,
+  Sun,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -48,7 +50,7 @@ const REALM_OPTIONS: {
     shortLabel: 'Studium',
     icon: <GraduationCap className="h-3.5 w-3.5" />,
     activeClass:
-      'bg-gradient-to-r from-amber-500/30 to-orange-500/20 text-amber-100 border-amber-400/60 shadow-[0_0_16px_-4px_rgba(245,158,11,0.55)]',
+      'bg-gradient-to-r from-amber-400 to-yellow-400 text-amber-950 border-amber-300 shadow-sm dark:from-amber-400/25 dark:to-yellow-500/20 dark:text-amber-100 dark:border-amber-400/50',
   },
   {
     id: 'both',
@@ -56,7 +58,7 @@ const REALM_OPTIONS: {
     shortLabel: 'Beides',
     icon: <Compass className="h-3.5 w-3.5" />,
     activeClass:
-      'bg-gradient-to-r from-emerald-500/25 via-amber-500/20 to-sky-500/25 text-white border-emerald-400/55 shadow-[0_0_16px_-4px_rgba(16,185,129,0.45)]',
+      'bg-gradient-to-r from-violet-600 to-purple-600 text-white border-violet-500 shadow-sm shadow-violet-600/25 dark:from-violet-500/40 dark:to-purple-500/35 dark:text-violet-100 dark:border-violet-400/60',
   },
   {
     id: 'personal',
@@ -64,7 +66,7 @@ const REALM_OPTIONS: {
     shortLabel: 'Bibel',
     icon: <BookMarked className="h-3.5 w-3.5" />,
     activeClass:
-      'bg-gradient-to-r from-sky-500/30 to-indigo-500/25 text-sky-100 border-sky-400/60 shadow-[0_0_16px_-4px_rgba(56,189,248,0.55)]',
+      'bg-gradient-to-r from-purple-600 to-indigo-600 text-white border-purple-500 shadow-sm dark:from-purple-500/35 dark:to-indigo-500/30 dark:text-purple-100 dark:border-purple-400/55',
   },
 ];
 
@@ -79,7 +81,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenWorld,
   onOpenSkills,
 }) => {
-  const { state, toggleSound, driveSync } = useLearningStore();
+  const { state, toggleSound, driveSync, themeMode, toggleThemeMode } = useLearningStore();
   const lvl = getLevelInfo(state.profile.xp);
   const rpg = computeActiveRpgBonuses(state.profile);
   const notebookUrl = resolveNotebookUrl(state.profile.geminiLinks, activeSubjectId);
@@ -93,10 +95,25 @@ export const TopHud: React.FC<TopHudProps> = ({
 
   const realmBadge =
     focusRealm === 'study'
-      ? { text: 'Studium', cls: 'border-amber-400/35 bg-amber-500/12 text-amber-200' }
+      ? {
+          text: 'Studium',
+          cls: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200',
+        }
       : focusRealm === 'personal'
-      ? { text: 'Bibel & Bücher', cls: 'border-sky-400/35 bg-sky-500/12 text-sky-200' }
-      : { text: 'Vollmodus', cls: 'border-emerald-400/35 bg-emerald-500/12 text-emerald-200' };
+      ? {
+          text: 'Bibel & Bücher',
+          cls: 'border-purple-300 bg-purple-50 text-purple-800 dark:border-purple-400/40 dark:bg-purple-500/15 dark:text-purple-200',
+        }
+      : {
+          text: 'Vollmodus',
+          cls: 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200',
+        };
+
+  // Circular Level Progress Ring geometry
+  const ringRadius = 19;
+  const ringCircumference = 2 * Math.PI * ringRadius;
+  const ringOffset =
+    ringCircumference - (Math.max(4, Math.min(100, lvl.progressPct)) / 100) * ringCircumference;
 
   const renderDrivePill = () => {
     if (driveSync.status === 'syncing' || driveSync.status === 'connecting') {
@@ -104,9 +121,9 @@ export const TopHud: React.FC<TopHudProps> = ({
         <button
           onClick={onOpenDriveSync}
           title="Google Drive wird synchronisiert..."
-          className="flex items-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/15 px-2.5 py-2 text-xs font-medium text-amber-200 transition hover:bg-amber-500/25"
+          className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200"
         >
-          <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+          <Loader2 className="h-4 w-4 animate-spin text-amber-500" />
           <span className="hidden xl:inline">Sync...</span>
         </button>
       );
@@ -121,9 +138,9 @@ export const TopHud: React.FC<TopHudProps> = ({
               ? `Google Drive Auto-Sync aktiv (zuletzt ${lastSyncTimeLabel})`
               : 'Google Drive Auto-Sync aktiv'
           }
-          className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-2 text-xs font-medium text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-500/25"
+          className="flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 dark:border-emerald-400/40 dark:bg-emerald-500/15 dark:text-emerald-200"
         >
-          <Cloud className="h-4 w-4 text-emerald-300" />
+          <Cloud className="h-4 w-4 text-emerald-600 dark:text-emerald-300" />
           <span className="hidden xl:inline">Drive</span>
         </button>
       );
@@ -137,9 +154,9 @@ export const TopHud: React.FC<TopHudProps> = ({
         <button
           onClick={() => void driveSync.connect('')}
           title="Klicken, um Google Drive Auto-Sync zu verbinden"
-          className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-2.5 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+          className="flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-800 transition hover:bg-amber-100 dark:border-amber-400/50 dark:bg-amber-500/15 dark:text-amber-200"
         >
-          <Cloud className="h-4 w-4 text-amber-300" />
+          <Cloud className="h-4 w-4 text-amber-500" />
           <span className="hidden lg:inline">Drive verbinden</span>
         </button>
       );
@@ -150,9 +167,9 @@ export const TopHud: React.FC<TopHudProps> = ({
         <button
           onClick={onOpenDriveSync}
           title={driveSync.errorMessage ?? 'Google Drive Sync-Hinweis'}
-          className="flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-2.5 py-2 text-xs font-medium text-rose-200 transition hover:bg-rose-500/25"
+          className="flex items-center gap-1.5 rounded-xl border border-rose-300 bg-rose-50 px-2.5 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 dark:border-rose-500/40 dark:bg-rose-500/15 dark:text-rose-200"
         >
-          <CloudOff className="h-4 w-4 text-rose-300" />
+          <CloudOff className="h-4 w-4 text-rose-500" />
           <span className="hidden xl:inline">
             {driveSync.status === 'offline' ? 'Offline' : 'Drive-Hinweis'}
           </span>
@@ -164,18 +181,18 @@ export const TopHud: React.FC<TopHudProps> = ({
       <button
         onClick={onOpenDriveSync}
         title="Google Drive Auto-Sync einrichten"
-        className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/70 px-2.5 py-2 text-xs font-medium text-slate-300 transition hover:border-amber-400/50 hover:text-amber-200"
+        className="flex items-center gap-1.5 rounded-xl border border-violet-200 bg-white px-2.5 py-2 text-xs font-semibold text-slate-600 transition hover:border-violet-400 hover:text-violet-700 dark:border-violet-500/25 dark:bg-[#1e1638] dark:text-violet-200"
       >
-        <Cloud className="h-4 w-4 text-slate-400" />
+        <Cloud className="h-4 w-4 text-violet-400" />
         <span className="hidden xl:inline">Drive-Sync</span>
       </button>
     );
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-slate-800/90 bg-[#0b1220]/92 backdrop-blur-xl">
+    <header className="sticky top-0 z-30 border-b border-violet-200/80 bg-white/88 shadow-sm shadow-violet-900/5 backdrop-blur-xl dark:border-violet-500/20 dark:bg-[#130d24]/92 dark:shadow-black/30">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
-        {/* Brand (click -> Zentrale) + Mode Switcher */}
+        {/* Brand Crest + Mode Switcher */}
         <div className="flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -183,21 +200,54 @@ export const TopHud: React.FC<TopHudProps> = ({
             title="Zur Spiel-Zentrale zurückkehren"
             className="group flex items-center gap-2.5 rounded-xl text-left transition hover:opacity-95"
           >
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-amber-400/40 bg-gradient-to-br from-amber-500/25 via-slate-900 to-slate-950 shadow-inner transition group-hover:scale-105 group-hover:border-amber-300">
-              <Compass className="h-5 w-5 text-amber-300" />
+            {/* Interactive Level Medallion with Circular Progress Ring */}
+            <div className="relative flex h-11 w-11 items-center justify-center">
+              <svg className="h-11 w-11 -rotate-90" viewBox="0 0 44 44" aria-hidden="true">
+                <circle
+                  cx="22"
+                  cy="22"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="3"
+                  className="text-violet-100 dark:text-violet-950"
+                />
+                <circle
+                  cx="22"
+                  cy="22"
+                  r={ringRadius}
+                  fill="none"
+                  stroke="url(#hudRingGrad)"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                  strokeDasharray={ringCircumference}
+                  strokeDashoffset={ringOffset}
+                  className="transition-all duration-500"
+                />
+                <defs>
+                  <linearGradient id="hudRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#7c3aed" />
+                    <stop offset="100%" stopColor="#f59e0b" />
+                  </linearGradient>
+                </defs>
+              </svg>
+              <div className="absolute inset-1.5 flex items-center justify-center rounded-full bg-gradient-to-br from-violet-600 via-purple-600 to-amber-500 text-white shadow-inner transition group-hover:scale-105">
+                <Compass className="h-4 w-4 text-amber-200" />
+              </div>
             </div>
+
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-display text-lg font-bold tracking-wide text-amber-100">
+                <span className="bg-gradient-to-r from-violet-700 via-purple-600 to-amber-500 bg-clip-text font-display text-xl font-extrabold tracking-tight text-transparent dark:from-violet-200 dark:via-amber-200 dark:to-amber-400">
                   LernAtlas
                 </span>
                 <span
-                  className={`hidden rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider sm:inline-block ${realmBadge.cls}`}
+                  className={`hidden rounded-full border px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider sm:inline-block ${realmBadge.cls}`}
                 >
                   {realmBadge.text}
                 </span>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-violet-300/80">
                 Lv.{lvl.level} · {rpg.activeTitle || lvl.rankTitle}
               </p>
             </div>
@@ -207,7 +257,7 @@ export const TopHud: React.FC<TopHudProps> = ({
           <div
             role="group"
             aria-label="Fokus-Modus wechseln"
-            className="flex items-center gap-1 rounded-xl border border-slate-800 bg-slate-950/75 p-1 shadow-inner"
+            className="flex items-center gap-1 rounded-2xl border border-violet-200/80 bg-violet-50/80 p-1 shadow-inner dark:border-violet-500/25 dark:bg-[#1c1434]"
           >
             {REALM_OPTIONS.map((opt) => {
               const active = focusRealm === opt.id;
@@ -217,10 +267,10 @@ export const TopHud: React.FC<TopHudProps> = ({
                   type="button"
                   onClick={() => onSelectRealm(opt.id)}
                   title={`Modus wechseln: ${opt.label}`}
-                  className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold transition-all ${
+                  className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] font-bold transition-all ${
                     active
                       ? opt.activeClass
-                      : 'border-transparent text-slate-400 hover:bg-slate-800/70 hover:text-slate-200'
+                      : 'border-transparent text-slate-600 hover:bg-white/80 hover:text-violet-800 dark:text-violet-300/80 dark:hover:bg-violet-500/15 dark:hover:text-white'
                   }`}
                 >
                   {opt.icon}
@@ -232,51 +282,51 @@ export const TopHud: React.FC<TopHudProps> = ({
           </div>
         </div>
 
-        {/* RPG Status HUD: XP Bar + Streak + Coins + Class/SP */}
-        <div className="order-3 flex w-full items-center gap-2.5 lg:order-2 lg:w-auto">
-          <div className="min-w-[155px] flex-1 lg:w-44">
+        {/* RPG Resource HUD: XP Bar + Streak + Coins + Sparks + Class/SP */}
+        <div className="order-3 flex w-full items-center gap-2 lg:order-2 lg:w-auto">
+          <div className="min-w-[155px] flex-1 rounded-2xl border border-violet-200/70 bg-violet-50/70 px-3 py-1.5 dark:border-violet-500/25 dark:bg-[#1b1331] lg:w-48">
             <div className="mb-1 flex items-center justify-between text-[11px]">
-              <span className="flex items-center gap-1 font-semibold text-amber-200">
-                <Sparkles className="h-3 w-3 text-amber-400" />
+              <span className="flex items-center gap-1 font-extrabold text-violet-700 dark:text-amber-200">
+                <Sparkles className="h-3 w-3 text-amber-500" />
                 {state.profile.xp} XP
               </span>
-              <span className="font-mono-code text-[10px] text-slate-400">
+              <span className="font-mono-code text-[10px] font-semibold text-slate-500 dark:text-violet-300/75">
                 {lvl.currentLevelXp}/{lvl.nextLevelXp}
               </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-800/90 ring-1 ring-slate-700/70">
+            <div className="h-2 w-full overflow-hidden rounded-full bg-violet-200/80 dark:bg-violet-950">
               <div
-                className="animate-shimmer h-full rounded-full bg-gradient-to-r from-amber-500 via-amber-300 to-emerald-400 transition-all duration-500"
-                style={{ width: `${lvl.progressPct}%` }}
+                className="animate-shimmer h-full rounded-full bg-gradient-to-r from-violet-600 via-purple-500 to-amber-400 transition-all duration-500"
+                style={{ width: `${Math.max(4, lvl.progressPct)}%` }}
               />
             </div>
           </div>
 
           <div
-            className="flex items-center gap-1 rounded-xl border border-orange-500/30 bg-orange-500/10 px-2.5 py-1.5 text-xs font-semibold text-orange-300"
+            className="flex items-center gap-1 rounded-xl border border-orange-300/80 bg-gradient-to-b from-amber-50 to-orange-50 px-2.5 py-2 text-xs font-extrabold text-orange-700 shadow-xs dark:border-orange-500/35 dark:from-orange-500/15 dark:to-amber-500/10 dark:text-orange-300"
             title="Lernstreak in Tagen"
           >
-            <Flame className="h-3.5 w-3.5 text-orange-400" />
+            <Flame className="animate-flame h-4 w-4 text-orange-500" />
             <span className="font-mono-code">{state.profile.streakDays}d</span>
           </div>
 
           <button
             type="button"
             onClick={onOpenWorld}
-            className="flex items-center gap-1.5 rounded-xl border border-amber-400/35 bg-amber-500/10 px-2.5 py-1.5 text-xs font-semibold text-amber-200 transition hover:border-amber-300 hover:bg-amber-500/20"
-            title="Meine Lern-Welt öffnen & Münzen einsetzen"
+            className="animate-coin-bounce flex items-center gap-1.5 rounded-xl border border-amber-300 bg-gradient-to-b from-amber-50 to-yellow-50 px-2.5 py-2 text-xs font-extrabold text-amber-800 shadow-xs transition hover:border-amber-400 hover:shadow-md dark:border-amber-400/40 dark:from-amber-500/15 dark:to-yellow-500/10 dark:text-amber-200"
+            title="Meine Lern-Welt öffnen & Gold-Münzen einsetzen"
           >
-            <Coins className="h-3.5 w-3.5 text-amber-300" />
+            <Coins className="h-4 w-4 text-amber-500 dark:text-amber-300" />
             <span className="font-mono-code">{state.profile.coins ?? 0}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenWorld}
-            className={`flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition ${
+            className={`flex items-center gap-1 rounded-xl border px-2.5 py-2 text-xs font-bold transition ${
               rpg.harmonyBoostActive
-                ? 'border-teal-400/60 bg-teal-500/20 text-teal-100 shadow-[0_0_12px_-3px_rgba(45,212,191,0.5)]'
-                : 'border-teal-400/30 bg-teal-500/10 text-teal-200 hover:border-teal-300 hover:bg-teal-500/20'
+                ? 'border-violet-400 bg-gradient-to-r from-violet-100 to-amber-50 text-violet-900 shadow-sm dark:border-violet-400/60 dark:from-violet-500/25 dark:to-amber-500/20 dark:text-amber-100'
+                : 'border-violet-200 bg-white text-violet-700 hover:border-violet-300 dark:border-violet-500/30 dark:bg-[#1b1331] dark:text-violet-200'
             }`}
             title={
               rpg.harmonyBoostActive
@@ -291,25 +341,61 @@ export const TopHud: React.FC<TopHudProps> = ({
           <button
             type="button"
             onClick={onOpenSkills}
-            className="flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/10 px-2.5 py-1.5 text-xs font-semibold text-sky-200 transition hover:border-sky-300 hover:bg-sky-500/20"
+            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition ${
+              rpg.availableSkillPoints > 0
+                ? 'border-amber-400 bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-md shadow-violet-600/20 hover:brightness-110'
+                : 'border-violet-200 bg-violet-50 text-violet-800 hover:border-violet-400 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-200'
+            }`}
             title="Klasse, Skilltree & Achievements öffnen"
           >
-            <Shield className="h-3.5 w-3.5 text-sky-300" />
+            <Shield
+              className={`h-3.5 w-3.5 ${
+                rpg.availableSkillPoints > 0 ? 'text-amber-300' : 'text-violet-600 dark:text-violet-300'
+              }`}
+            />
             <span className="hidden 2xl:inline">
               {rpg.heroClass ? rpg.heroClass.title : 'Klasse'}
             </span>
-            <span className="font-mono-code text-amber-200">{rpg.availableSkillPoints} SP</span>
+            <span
+              className={`font-mono-code ${
+                rpg.availableSkillPoints > 0 ? 'text-amber-200' : 'text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              {rpg.availableSkillPoints} SP
+            </span>
           </button>
         </div>
 
         {/* Right Action Controls */}
         <div className="order-2 flex items-center gap-1.5 lg:order-3">
+          {/* Light / Dark Mode Switch */}
+          <button
+            type="button"
+            onClick={toggleThemeMode}
+            aria-label={themeMode === 'dark' ? 'Zum hellen Modus wechseln' : 'Zum dunklen Modus wechseln'}
+            title={
+              themeMode === 'dark'
+                ? 'Heller Modus (Weiss · Violett · Gold)'
+                : 'Dunkler Modus (Amethyst · Gold)'
+            }
+            className="flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-2.5 py-2 text-xs font-bold text-violet-800 transition hover:border-amber-400 hover:bg-amber-50 dark:border-amber-400/40 dark:bg-[#231942] dark:text-amber-200 dark:hover:bg-violet-900/50"
+          >
+            {themeMode === 'dark' ? (
+              <Sun className="h-4 w-4 text-amber-300" />
+            ) : (
+              <Moon className="h-4 w-4 text-violet-600" />
+            )}
+            <span className="hidden 2xl:inline">
+              {themeMode === 'dark' ? 'Hell' : 'Dunkel'}
+            </span>
+          </button>
+
           <button
             onClick={onOpenVoice}
             title="Gemini-Chat / Live & Notebook mit aktuellem Lernstand öffnen"
-            className="group flex items-center gap-1.5 rounded-xl border border-emerald-400/40 bg-gradient-to-r from-emerald-600/30 to-teal-600/20 px-3 py-2 text-xs font-semibold text-emerald-100 shadow-lg shadow-emerald-950/30 transition hover:border-emerald-300 hover:from-emerald-500/40 hover:to-teal-500/30"
+            className="game-btn-violet group flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold"
           >
-            <Headphones className="h-4 w-4 text-emerald-300 transition group-hover:scale-110" />
+            <Headphones className="h-4 w-4 text-amber-200 transition group-hover:scale-110" />
             <span className="hidden sm:inline">Gemini-Coach</span>
           </button>
 
@@ -318,23 +404,23 @@ export const TopHud: React.FC<TopHudProps> = ({
             target="_blank"
             rel="noopener noreferrer"
             title="Passendes Gemini Notebook im neuen Tab öffnen"
-            className="flex items-center gap-1.5 rounded-xl border border-sky-400/35 bg-sky-500/15 px-2.5 py-2 text-xs font-semibold text-sky-100 transition hover:border-sky-300 hover:bg-sky-500/25"
+            className="flex items-center gap-1.5 rounded-xl border border-violet-200 bg-white px-2.5 py-2 text-xs font-bold text-violet-700 transition hover:border-violet-400 hover:bg-violet-50 dark:border-violet-500/30 dark:bg-[#1d1436] dark:text-violet-200 dark:hover:border-violet-400"
           >
-            <BookOpen className="h-4 w-4 text-sky-300" />
+            <BookOpen className="h-4 w-4 text-violet-600 dark:text-violet-300" />
             <span className="hidden xl:inline">Notebook</span>
-            <ExternalLink className="h-3 w-3 text-sky-300/80" />
+            <ExternalLink className="h-3 w-3 opacity-70" />
           </a>
 
           <button
             onClick={toggleSound}
             aria-label="Sound umschalten"
             title={state.profile.soundEnabled ? 'Sound Effekte: An' : 'Sound Effekte: Aus'}
-            className="rounded-xl border border-slate-700/80 bg-slate-800/70 p-2 text-slate-300 transition hover:border-slate-500 hover:text-white"
+            className="rounded-xl border border-violet-200 bg-white p-2 text-slate-600 transition hover:border-violet-400 hover:text-violet-700 dark:border-violet-500/25 dark:bg-[#1d1436] dark:text-violet-200"
           >
             {state.profile.soundEnabled ? (
-              <Volume2 className="h-4 w-4 text-amber-300" />
+              <Volume2 className="h-4 w-4 text-amber-500 dark:text-amber-300" />
             ) : (
-              <VolumeX className="h-4 w-4 text-slate-500" />
+              <VolumeX className="h-4 w-4 text-slate-400" />
             )}
           </button>
 
@@ -344,7 +430,7 @@ export const TopHud: React.FC<TopHudProps> = ({
             onClick={onOpenSettings}
             aria-label="Setup, Gemini-Links & Fächer"
             title="Setup, Gemini-Links & Fächer"
-            className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-slate-800/70 px-2.5 py-2 text-xs font-medium text-slate-200 transition hover:border-amber-400/50 hover:text-amber-200"
+            className="flex items-center gap-1.5 rounded-xl border border-violet-200 bg-white px-2.5 py-2 text-xs font-bold text-slate-700 transition hover:border-violet-400 hover:text-violet-800 dark:border-violet-500/25 dark:bg-[#1d1436] dark:text-violet-200 dark:hover:border-amber-400/50"
           >
             <Settings className="h-4 w-4" />
             <span className="hidden xl:inline">Setup</span>

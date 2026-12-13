@@ -88,8 +88,9 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
   onOpenWorld,
   onOpenTracker,
 }) => {
-  const { state, allTopics, selectHeroClass, unlockSkillNode, claimAchievement } =
+  const { state, allTopics, selectHeroClass, unlockSkillNode, claimAchievement, themeMode } =
     useLearningStore();
+  const isDark = themeMode === 'dark';
 
   const [subTab, setSubTab] = useState<'tree' | 'achievements' | 'effects'>('tree');
   const [branchFilter, setBranchFilter] = useState<'all' | SkillBranchId>('all');
@@ -542,7 +543,11 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                     })}
                 </div>
               ) : (
-                <div className="overflow-auto rounded-2xl bg-[#070d1a]">
+                <div
+                  className={`overflow-auto rounded-2xl ${
+                    isDark ? 'bg-[#110b22]' : 'bg-gradient-to-br from-[#faf7ff] via-[#f5f0ff] to-[#fffbeb]'
+                  }`}
+                >
                   <svg
                     viewBox="-30 -30 1340 1100"
                     style={{ width: `${Math.round(svgZoom * 100)}%`, minWidth: '640px' }}
@@ -550,9 +555,9 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                   >
                     <defs>
                       <radialGradient id="skillCoreBg" cx="50%" cy="50%" r="55%">
-                        <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.16" />
-                        <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.07" />
-                        <stop offset="100%" stopColor="#070d1a" stopOpacity="0" />
+                        <stop offset="0%" stopColor="#7c3aed" stopOpacity={isDark ? '0.22' : '0.09'} />
+                        <stop offset="55%" stopColor="#f59e0b" stopOpacity={isDark ? '0.09' : '0.08'} />
+                        <stop offset="100%" stopColor={isDark ? '#110b22' : '#faf7ff'} stopOpacity="0" />
                       </radialGradient>
                       <filter id="skillGlow" x="-40%" y="-40%" width="180%" height="180%">
                         <feGaussianBlur stdDeviation="4" result="blur" />
@@ -565,7 +570,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
 
                     <rect x="-30" y="-30" width="1340" height="1100" fill="url(#skillCoreBg)" />
 
-                    {/* Constellation Stars */}
+                    {/* Constellation Stars / Sparkles */}
                     {[
                       [120, 140], [260, 90], [990, 120], [1140, 260],
                       [150, 860], [1080, 880], [520, 70], [790, 960],
@@ -574,8 +579,9 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                         key={`star-${idx}`}
                         cx={sx}
                         cy={sy}
-                        r={1.8}
-                        fill="#bae6fd"
+                        r={isDark ? 1.8 : 2.2}
+                        fill={isDark ? '#ddd6fe' : idx % 2 === 0 ? '#f59e0b' : '#8b5cf6'}
+                        opacity={isDark ? 0.85 : 0.35}
                         className="animate-twinkle"
                         style={{ animationDelay: `${idx * 0.45}s` }}
                       />
@@ -589,9 +595,9 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                         cy={520}
                         r={r}
                         fill="none"
-                        stroke="#1e293b"
+                        stroke={isDark ? '#3b2966' : '#ddd6fe'}
                         strokeDasharray="4 6"
-                        strokeWidth="1"
+                        strokeWidth="1.2"
                       />
                     ))}
 
@@ -641,8 +647,12 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                               bothUnlocked
                                 ? BRANCH_COLOR_MAP[node.branch]
                                 : readyEdge
-                                ? '#7dd3fc'
-                                : '#334155'
+                                ? isDark
+                                  ? '#a78bfa'
+                                  : '#7c3aed'
+                                : isDark
+                                ? '#3b2966'
+                                : '#d8ccf5'
                             }
                             strokeWidth={bothUnlocked ? 2.8 : readyEdge ? 2 : 1.2}
                             strokeDasharray={isCrossBranch || readyEdge ? '5 4' : undefined}
@@ -694,20 +704,52 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                           )}
                           <circle
                             r={r}
-                            fill={unlocked ? color : reachable ? '#1e293b' : '#0f172a'}
-                            stroke={unlocked ? '#ffffff' : reachable ? color : '#475569'}
+                            fill={
+                              unlocked
+                                ? color
+                                : reachable
+                                ? isDark
+                                  ? '#2a1d4d'
+                                  : '#ede9fe'
+                                : isDark
+                                ? '#170f2e'
+                                : '#ffffff'
+                            }
+                            stroke={
+                              unlocked
+                                ? isDark
+                                  ? '#ffffff'
+                                  : '#4c1d95'
+                                : reachable
+                                ? color
+                                : isDark
+                                ? '#5b458f'
+                                : '#c4b5fd'
+                            }
                             strokeWidth={unlocked ? 2.5 : 1.8}
                             filter={unlocked ? 'url(#skillGlow)' : undefined}
                           />
                           {node.realLifeHabit && (
-                            <circle cx={r - 3} cy={-r + 3} r={5} fill="#2dd4bf" stroke="#070d1a" />
+                            <circle
+                              cx={r - 3}
+                              cy={-r + 3}
+                              r={5}
+                              fill="#2dd4bf"
+                              stroke={isDark ? '#110b22' : '#ffffff'}
+                            />
                           )}
                           <text
                             y={4}
                             textAnchor="middle"
                             fontSize={node.tier === 0 ? '12' : '10'}
                             fontWeight="800"
-                            fill={unlocked ? '#0f172a' : '#e2e8f0'}
+                            fill={
+                              unlocked
+                                ? '#1e1633'
+                                : isDark
+                                ? '#ede9fe'
+                                : '#4c1d95'
+                            }
                           >
                             {node.tier === 0 ? '★' : unlocked ? '✓' : `${node.spCost}SP`}
                           </text>
@@ -715,8 +757,20 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                             y={r + 14}
                             textAnchor="middle"
                             fontSize="9.5"
-                            fontWeight={unlocked || isSel ? '700' : '500'}
-                            fill={unlocked ? '#f8fafc' : reachable ? '#bae6fd' : '#94a3b8'}
+                            fontWeight={unlocked || isSel ? '800' : '600'}
+                            fill={
+                              unlocked
+                                ? isDark
+                                  ? '#ffffff'
+                                  : '#1e1633'
+                                : reachable
+                                ? isDark
+                                  ? '#ddd6fe'
+                                  : '#5b21b6'
+                                : isDark
+                                ? '#9387b8'
+                                : '#6b5e8f'
+                            }
                           >
                             {node.name.length > 18 ? `${node.name.slice(0, 17)}…` : node.name}
                           </text>

@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Sparkles, X } from 'lucide-react';
 import { BossFight } from './components/BossFight';
 import { BookLibrary } from './components/BookLibrary';
 import { CompanionDock } from './components/CompanionDock';
@@ -7,6 +6,7 @@ import { CurveballArena } from './components/CurveballArena';
 import { DailyCompass } from './components/DailyCompass';
 import { DeadlinesHub } from './components/DeadlinesHub';
 import { ExamReadinessTracker } from './components/ExamReadinessTracker';
+import { GameJuiceOverlay } from './components/GameJuiceOverlay';
 import { MyWorld } from './components/MyWorld';
 import { NavigationRail } from './components/NavigationRail';
 import { PrimitivesForge } from './components/PrimitivesForge';
@@ -26,7 +26,7 @@ const STUDY_ONLY_VIEWS: ActiveView[] = ['map', 'explorer', 'tracker', 'deadlines
 const PERSONAL_ONLY_VIEWS: ActiveView[] = ['bible', 'books'];
 
 const CockpitShell: React.FC = () => {
-  const { state, allTopics, toasts, dismissToast, setFocusRealm } = useLearningStore();
+  const { state, allTopics, setFocusRealm } = useLearningStore();
   const [activeView, setActiveView] = useState<ActiveView>('compass');
   const [activeSubjectId, setActiveSubjectId] = useState<string>('ph-nms');
   const [selectedTopicId, setSelectedTopicId] = useState<string>('ling-01');
@@ -96,7 +96,9 @@ const CockpitShell: React.FC = () => {
       : 'realm-bg-both';
 
   return (
-    <div className={`min-h-screen text-slate-100 transition-colors duration-500 ${realmBgClass}`}>
+    <div
+      className={`min-h-screen text-[var(--text-primary)] transition-colors duration-500 ${realmBgClass}`}
+    >
       <TopHud
         activeSubjectId={activeSubjectId}
         focusRealm={focusRealm}
@@ -162,85 +164,103 @@ const CockpitShell: React.FC = () => {
           {activeView === 'world' && <MyWorld focusRealm={focusRealm} />}
 
           {activeView === 'tracker' && (
-            <ExamReadinessTracker
-              activeSubjectId={activeSubjectId}
-              onSelectSubject={handleSelectSubject}
-              onNavigate={handleNavigate}
-            />
+            <div className="theme-adapt">
+              <ExamReadinessTracker
+                activeSubjectId={activeSubjectId}
+                onSelectSubject={handleSelectSubject}
+                onNavigate={handleNavigate}
+              />
+            </div>
           )}
 
           {activeView === 'skills' && (
-            <SkillTreeHub
-              focusRealm={focusRealm}
-              onOpenWorld={() => setActiveView('world')}
-              onOpenTracker={() => setActiveView('tracker')}
-            />
+            <div className="theme-adapt">
+              <SkillTreeHub
+                focusRealm={focusRealm}
+                onOpenWorld={() => setActiveView('world')}
+                onOpenTracker={() => setActiveView('tracker')}
+              />
+            </div>
           )}
 
           {activeView === 'deadlines' && (
-            <DeadlinesHub
-              highlightedPendenzId={highlightedPendenzId}
-              onNavigate={handleNavigate}
-              onOpenVoicePendenzen={() => openVoiceWithFocus('pendenzen')}
-            />
+            <div className="theme-adapt">
+              <DeadlinesHub
+                highlightedPendenzId={highlightedPendenzId}
+                onNavigate={handleNavigate}
+                onOpenVoicePendenzen={() => openVoiceWithFocus('pendenzen')}
+              />
+            </div>
           )}
 
           {activeView === 'explorer' && selectedTopic && (
-            <TopicExplorer
-              topic={selectedTopic}
-              onBackToMap={() => setActiveView('map')}
-              onOpenTopic={(id) => setSelectedTopicId(id)}
-              onStartTeddy={(id) => handleNavigate('teddy', id)}
-              onStartCurveball={(id) => handleNavigate('curveball', id)}
-              onStartBoss={(id) => handleNavigate('boss', id)}
-            />
+            <div className="theme-adapt">
+              <TopicExplorer
+                topic={selectedTopic}
+                onBackToMap={() => setActiveView('map')}
+                onOpenTopic={(id) => setSelectedTopicId(id)}
+                onStartTeddy={(id) => handleNavigate('teddy', id)}
+                onStartCurveball={(id) => handleNavigate('curveball', id)}
+                onStartBoss={(id) => handleNavigate('boss', id)}
+              />
+            </div>
           )}
 
           {activeView === 'teddy' && (
-            <TeddyCoach
-              initialTopicId={selectedTopicId}
-              focusRealm={focusRealm}
-              onOpenSettings={() => {
-                setSettingsTab('gemini');
-                setSettingsOpen(true);
-              }}
-            />
+            <div className="theme-adapt">
+              <TeddyCoach
+                initialTopicId={selectedTopicId}
+                focusRealm={focusRealm}
+                onOpenSettings={() => {
+                  setSettingsTab('gemini');
+                  setSettingsOpen(true);
+                }}
+              />
+            </div>
           )}
 
           {activeView === 'curveball' && (
-            <CurveballArena
-              initialTopicId={selectedTopicId}
-              focusRealm={focusRealm}
-              onOpenSettings={() => {
-                setSettingsTab('gemini');
-                setSettingsOpen(true);
-              }}
-            />
+            <div className="theme-adapt">
+              <CurveballArena
+                initialTopicId={selectedTopicId}
+                focusRealm={focusRealm}
+                onOpenSettings={() => {
+                  setSettingsTab('gemini');
+                  setSettingsOpen(true);
+                }}
+              />
+            </div>
           )}
 
           {activeView === 'boss' && (
-            <BossFight
-              initialTopicId={selectedTopicId}
-              activeSubjectId={activeSubjectId}
-              onOpenSettings={() => {
-                setSettingsTab('gemini');
-                setSettingsOpen(true);
-              }}
-            />
+            <div className="theme-adapt">
+              <BossFight
+                initialTopicId={selectedTopicId}
+                activeSubjectId={activeSubjectId}
+                onOpenSettings={() => {
+                  setSettingsTab('gemini');
+                  setSettingsOpen(true);
+                }}
+              />
+            </div>
           )}
 
           {activeView === 'bible' && (
-            <PrimitivesForge
-              initialVerseId={selectedVerseId}
-              onOpenVoiceBible={() => openVoiceWithFocus('bible')}
-            />
+            <div className="theme-adapt">
+              <PrimitivesForge
+                initialVerseId={selectedVerseId}
+                onOpenVoiceBible={() => openVoiceWithFocus('bible')}
+              />
+            </div>
           )}
 
           {activeView === 'books' && (
-            <BookLibrary
-              initialBookId={selectedBookId}
-              onOpenVoiceBooks={() => openVoiceWithFocus('books')}
-            />
+            <div className="theme-adapt">
+              <BookLibrary
+                initialBookId={selectedBookId}
+                onOpenVoiceBooks={() => openVoiceWithFocus('books')}
+              />
+            </div>
           )}
         </div>
       </main>
@@ -253,61 +273,37 @@ const CockpitShell: React.FC = () => {
         onOpenVoice={openVoiceWithFocus}
       />
 
-      {/* XP & Level-Up Toasts (top-right, clear of bottom-right helper dock) */}
-      <div className="fixed top-20 right-4 z-50 flex flex-col gap-2">
-        {toasts.map((t) => (
-          <div
-            key={t.id}
-            className="animate-view-enter flex items-center justify-between gap-3 rounded-2xl border border-amber-400/50 bg-[#141f36]/95 px-4 py-3 shadow-2xl backdrop-blur-md"
-          >
-            <div className="flex items-center gap-2.5">
-              <Sparkles className="h-4 w-4 text-amber-300" />
-              <div className="text-xs">
-                <div className="font-bold text-amber-200">
-                  +{t.amount} XP
-                  {t.coins && t.coins > 0 ? ` · +${t.coins} Münzen` : ''}
-                  {t.wisdomSparks && t.wisdomSparks > 0 ? ` · +${t.wisdomSparks} ✨` : ''}
-                  {t.skillPoints && t.skillPoints > 0 ? ` · +${t.skillPoints} SP` : ''}
-                  {t.leveledUp ? ` · LEVEL ${t.leveledUp}! (+1 SP)` : ''}
-                </div>
-                <div className="text-slate-300">{t.label}</div>
-              </div>
-            </div>
-            <button
-              onClick={() => dismissToast(t.id)}
-              className="text-slate-500 hover:text-white"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        ))}
-      </div>
+      <GameJuiceOverlay />
 
       {voiceOpen && (
-        <VoiceCoachModal
-          initialFocus={voiceFocus}
-          activeSubjectId={activeSubjectId}
-          onClose={() => setVoiceOpen(false)}
-          onOpenSettings={() => {
-            setSettingsTab('gemini');
-            setSettingsOpen(true);
-          }}
-          onOpenDriveSync={() => {
-            setSettingsTab('backup');
-            setSettingsOpen(true);
-          }}
-        />
+        <div className="theme-adapt">
+          <VoiceCoachModal
+            initialFocus={voiceFocus}
+            activeSubjectId={activeSubjectId}
+            onClose={() => setVoiceOpen(false)}
+            onOpenSettings={() => {
+              setSettingsTab('gemini');
+              setSettingsOpen(true);
+            }}
+            onOpenDriveSync={() => {
+              setSettingsTab('backup');
+              setSettingsOpen(true);
+            }}
+          />
+        </div>
       )}
 
       {settingsOpen && (
-        <SettingsModal
-          initialTab={settingsTab}
-          onClose={() => setSettingsOpen(false)}
-          onSubjectCreated={(newId) => {
-            setActiveSubjectId(newId);
-            setActiveView('map');
-          }}
-        />
+        <div className="theme-adapt">
+          <SettingsModal
+            initialTab={settingsTab}
+            onClose={() => setSettingsOpen(false)}
+            onSubjectCreated={(newId) => {
+              setActiveSubjectId(newId);
+              setActiveView('map');
+            }}
+          />
+        </div>
       )}
     </div>
   );

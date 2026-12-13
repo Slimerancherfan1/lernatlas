@@ -28,7 +28,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   onSelectTopic,
   onStartModuleBoss,
 }) => {
-  const { state, allTopics } = useLearningStore();
+  const { state, allTopics, themeMode } = useLearningStore();
+  const isDark = themeMode === 'dark';
   const [showBigPicture, setShowBigPicture] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
@@ -87,17 +88,17 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   return (
     <div className="mx-auto max-w-[1440px] space-y-4 p-4 sm:p-6">
       {/* Top Big-Picture ("Das grosse Ganze") Banner */}
-      <div className="rounded-2xl border border-amber-500/30 bg-[#121a2d]/95 p-4 shadow-lg">
+      <div className="glass-panel rounded-3xl border border-violet-200/80 p-5 shadow-lg dark:border-violet-500/30">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-600 to-amber-500 text-white shadow-sm">
               <Layers className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="font-display text-lg font-bold text-amber-100 sm:text-xl">
+              <h1 className="font-display text-xl font-black text-slate-900 sm:text-2xl dark:text-white">
                 {customSubject ? customSubject.name : MODULE_BIG_PICTURE.title}
               </h1>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs font-medium text-slate-500 dark:text-violet-300/80">
                 {customSubject
                   ? customSubject.subtitle
                   : MODULE_BIG_PICTURE.lecturer}{' '}
@@ -109,15 +110,17 @@ export const WorldMap: React.FC<WorldMapProps> = ({
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setShowBigPicture((v) => !v)}
-              className="flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20"
+              className="flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-3 py-1.5 text-xs font-bold text-violet-800 transition hover:bg-violet-100 dark:border-violet-400/35 dark:bg-violet-500/15 dark:text-violet-200"
             >
               <Eye className="h-3.5 w-3.5" />
-              <span>{showBigPicture ? 'Grosses Ganze ausblenden' : 'Grosses Ganze (Bone Structure)'}</span>
+              <span>
+                {showBigPicture ? 'Grosses Ganze ausblenden' : 'Grosses Ganze (Bone Structure)'}
+              </span>
             </button>
 
             <button
               onClick={onStartModuleBoss}
-              className="flex items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-xs font-semibold text-rose-200 transition hover:bg-rose-500/25"
+              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-rose-500 to-amber-500 px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm transition hover:brightness-105"
             >
               <Swords className="h-3.5 w-3.5" />
               <span>Modul-Boss-Fight</span>
@@ -126,8 +129,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({
         </div>
 
         {showBigPicture && (
-          <div className="mt-4 space-y-3 border-t border-slate-700/60 pt-4">
-            <p className="text-sm leading-relaxed text-slate-200">
+          <div className="mt-4 space-y-3 border-t border-violet-100 pt-4 dark:border-violet-500/20">
+            <p className="text-sm leading-relaxed text-slate-700 dark:text-violet-100/90">
               {customSubject ? customSubject.bigPicture : MODULE_BIG_PICTURE.overview}
             </p>
             {!customSubject && (
@@ -135,13 +138,17 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                 {MODULE_BIG_PICTURE.layers.map((layer) => (
                   <div
                     key={layer.step}
-                    className="rounded-xl border border-slate-700/70 bg-slate-900/70 p-3"
+                    className="rounded-2xl border border-violet-200/80 bg-white/90 p-3 dark:border-violet-500/25 dark:bg-[#140e27]"
                   >
-                    <div className="text-xs font-bold text-amber-300">{layer.step}</div>
-                    <div className="mt-0.5 text-[11px] font-semibold text-emerald-300">
+                    <div className="text-xs font-extrabold text-violet-700 dark:text-amber-300">
+                      {layer.step}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-bold text-amber-700 dark:text-emerald-300">
                       {layer.topics}
                     </div>
-                    <p className="mt-1 text-[11px] leading-snug text-slate-400">{layer.summary}</p>
+                    <p className="mt-1 text-[11px] leading-snug text-slate-600 dark:text-violet-300/75">
+                      {layer.summary}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -151,20 +158,20 @@ export const WorldMap: React.FC<WorldMapProps> = ({
       </div>
 
       {/* Interactive Adventure Map Canvas */}
-      <div className="relative overflow-hidden rounded-2xl border border-amber-500/25 bg-[#090f1c] shadow-2xl">
+      <div className="relative overflow-hidden rounded-3xl border border-violet-200/90 bg-gradient-to-br from-[#fdfcff] via-[#f8f5ff] to-[#fffcf2] shadow-2xl shadow-violet-900/10 dark:border-violet-500/30 dark:bg-[#110b21] dark:bg-none dark:shadow-black/60">
         {/* Map Legend & Zoom Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 bg-[#0e1628]/90 px-4 py-2.5 text-xs">
-          <div className="flex flex-wrap items-center gap-4 text-slate-300">
-            <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-violet-200/70 bg-white/85 px-4 py-2.5 text-xs backdrop-blur-md dark:border-violet-500/20 dark:bg-[#160f2b]/90">
+          <div className="flex flex-wrap items-center gap-4 text-slate-700 dark:text-violet-200">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <span className="h-2.5 w-2.5 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]" />
               Frisch / Gemeistert
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-orange-400 shadow-[0_0_8px_#fb923c]" />
+            <span className="flex items-center gap-1.5 font-semibold">
+              <span className="h-2.5 w-2.5 rounded-full bg-amber-500 shadow-[0_0_8px_#f59e0b]" />
               Repetition fällig
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-full bg-slate-600 ring-1 ring-slate-400/50" />
+            <span className="flex items-center gap-1.5 font-semibold">
+              <span className="h-2.5 w-2.5 rounded-full bg-violet-300 ring-1 ring-violet-400/60 dark:bg-violet-700" />
               Nebel des Krieges (Klicken zum Entdecken!)
             </span>
           </div>
@@ -172,24 +179,24 @@ export const WorldMap: React.FC<WorldMapProps> = ({
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setZoom((z) => Math.max(0.75, Number((z - 0.15).toFixed(2))))}
-              className="rounded-lg border border-slate-700 bg-slate-800/80 p-1.5 text-slate-300 hover:text-white"
+              className="rounded-lg border border-violet-200 bg-white p-1.5 text-slate-600 hover:border-violet-400 hover:text-violet-800 dark:border-violet-500/30 dark:bg-[#1f163b] dark:text-violet-200"
               title="Herauszoomen"
             >
               <ZoomOut className="h-3.5 w-3.5" />
             </button>
-            <span className="w-12 text-center font-mono-code text-[11px] text-slate-400">
+            <span className="w-12 text-center font-mono-code text-[11px] font-bold text-slate-600 dark:text-violet-300">
               {Math.round(zoom * 100)}%
             </span>
             <button
               onClick={() => setZoom((z) => Math.min(1.45, Number((z + 0.15).toFixed(2))))}
-              className="rounded-lg border border-slate-700 bg-slate-800/80 p-1.5 text-slate-300 hover:text-white"
+              className="rounded-lg border border-violet-200 bg-white p-1.5 text-slate-600 hover:border-violet-400 hover:text-violet-800 dark:border-violet-500/30 dark:bg-[#1f163b] dark:text-violet-200"
               title="Hineinzoomen"
             >
               <ZoomIn className="h-3.5 w-3.5" />
             </button>
             <button
               onClick={() => setZoom(1)}
-              className="rounded-lg border border-slate-700 bg-slate-800/80 p-1.5 text-slate-300 hover:text-white"
+              className="rounded-lg border border-violet-200 bg-white p-1.5 text-slate-600 hover:border-violet-400 hover:text-violet-800 dark:border-violet-500/30 dark:bg-[#1f163b] dark:text-violet-200"
               title="Zoom zurücksetzen"
             >
               <RotateCcw className="h-3.5 w-3.5" />
@@ -210,15 +217,15 @@ export const WorldMap: React.FC<WorldMapProps> = ({
               className="relative h-[720px] w-[1120px] origin-top-left"
               style={{ transform: `scale(${zoom})` }}
             >
-              {/* Decorative Topographic Rings & Compass Rose SVG */}
+              {/* Decorative Topographic Rings & Ley-Lines SVG */}
               <svg
                 viewBox="0 0 1120 720"
                 className="pointer-events-none absolute inset-0 h-full w-full"
               >
                 <defs>
                   <radialGradient id="atlasGlow" cx="50%" cy="50%" r="50%">
-                    <stop offset="0%" stopColor="#e6b35a" stopOpacity="0.12" />
-                    <stop offset="100%" stopColor="#090f1c" stopOpacity="0" />
+                    <stop offset="0%" stopColor={isDark ? '#a855f7' : '#f59e0b'} stopOpacity={isDark ? '0.16' : '0.12'} />
+                    <stop offset="100%" stopColor={isDark ? '#110b21' : '#faf8ff'} stopOpacity="0" />
                   </radialGradient>
                 </defs>
                 <circle cx="560" cy="360" r="330" fill="url(#atlasGlow)" />
@@ -228,10 +235,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                   rx="480"
                   ry="290"
                   fill="none"
-                  stroke="#334155"
-                  strokeWidth="1"
+                  stroke={isDark ? '#6d28d9' : '#c4b5fd'}
+                  strokeWidth="1.2"
                   strokeDasharray="6 8"
-                  opacity="0.45"
+                  opacity="0.5"
                 />
                 <ellipse
                   cx="560"
@@ -239,8 +246,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                   rx="320"
                   ry="195"
                   fill="none"
-                  stroke="#334155"
-                  strokeWidth="1"
+                  stroke={isDark ? '#7c3aed' : '#a78bfa'}
+                  strokeWidth="1.2"
                   strokeDasharray="4 6"
                   opacity="0.45"
                 />
@@ -250,10 +257,10 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                   rx="165"
                   ry="105"
                   fill="none"
-                  stroke="#e6b35a"
-                  strokeWidth="1"
+                  stroke="#f59e0b"
+                  strokeWidth="1.4"
                   strokeDasharray="3 5"
-                  opacity="0.3"
+                  opacity="0.45"
                 />
 
                 {/* Ley-Line Connections between Topics */}
@@ -274,22 +281,24 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                       y2={to.coords.y}
                       stroke={
                         isHighlighted
-                          ? '#f5c76b'
+                          ? '#f59e0b'
                           : bothDiscovered
-                          ? '#34d399'
-                          : '#475569'
+                          ? '#7c3aed'
+                          : isDark
+                          ? '#4c1d95'
+                          : '#cbd5e1'
                       }
-                      strokeWidth={isHighlighted ? 3 : bothDiscovered ? 2.2 : 1.5}
+                      strokeWidth={isHighlighted ? 3.5 : bothDiscovered ? 2.4 : 1.6}
                       strokeDasharray={bothDiscovered ? undefined : '6 6'}
-                      opacity={isHighlighted ? 0.95 : bothDiscovered ? 0.55 : 0.35}
+                      opacity={isHighlighted ? 0.95 : bothDiscovered ? 0.65 : 0.55}
                     />
                   );
                 })}
               </svg>
 
               {/* Watermark Compass */}
-              <div className="pointer-events-none absolute right-6 bottom-6 flex items-center gap-2 rounded-full border border-amber-500/20 bg-slate-900/60 px-3 py-1.5 text-[11px] text-amber-200/70">
-                <Compass className="h-4 w-4 animate-spin" style={{ animationDuration: '28s' }} />
+              <div className="pointer-events-none absolute right-6 bottom-6 flex items-center gap-2 rounded-full border border-violet-300/60 bg-white/85 px-3 py-1.5 text-[11px] font-bold text-violet-700 shadow-sm dark:border-amber-500/30 dark:bg-[#19122d]/80 dark:text-amber-200/80">
+                <Compass className="h-4 w-4 animate-spin text-amber-500" style={{ animationDuration: '28s' }} />
                 <span className="font-display tracking-widest">ATLAS LINGUISTICA</span>
               </div>
 
@@ -318,43 +327,43 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                   >
                     {/* Overdue Pulse Halo */}
                     {isOverdue && (
-                      <span className="animate-pulse-ring pointer-events-none absolute -inset-2 rounded-2xl border-2 border-orange-400/70" />
+                      <span className="animate-pulse-ring pointer-events-none absolute -inset-2 rounded-2xl border-2 border-amber-400/80" />
                     )}
 
                     <div
-                      className={`relative w-52 rounded-2xl border p-3 backdrop-blur-md transition-all duration-200 group-hover:-translate-y-1 group-hover:scale-[1.03] ${
+                      className={`relative w-52 rounded-2xl border p-3.5 backdrop-blur-md transition-all duration-200 group-hover:-translate-y-1.5 group-hover:scale-[1.03] ${
                         isUnexplored
-                          ? 'border-slate-700/80 bg-slate-900/75 opacity-80 hover:border-amber-400/60 hover:opacity-100'
+                          ? 'border-violet-200/80 bg-white/85 shadow-md shadow-violet-900/5 hover:border-violet-400 dark:border-violet-500/25 dark:bg-[#1a1230]/85 dark:opacity-85 dark:hover:border-amber-400/60 dark:hover:opacity-100'
                           : isMastered
-                          ? 'border-emerald-400/60 bg-gradient-to-br from-emerald-950/80 to-slate-900/95 shadow-lg shadow-emerald-950/50'
+                          ? 'border-emerald-400 bg-gradient-to-br from-emerald-50 to-white shadow-lg shadow-emerald-600/15 dark:border-emerald-400/60 dark:from-emerald-950/75 dark:to-[#19122d]'
                           : isOverdue
-                          ? 'border-orange-400/70 bg-gradient-to-br from-orange-950/70 to-slate-900/95 shadow-lg shadow-orange-950/40'
-                          : 'border-amber-400/50 bg-gradient-to-br from-[#19233b]/95 to-slate-900/95 shadow-lg shadow-amber-950/30'
+                          ? 'border-amber-400 bg-gradient-to-br from-amber-50 to-white shadow-lg shadow-amber-500/20 dark:border-amber-400/70 dark:from-amber-950/60 dark:to-[#19122d]'
+                          : 'border-violet-300 bg-white shadow-lg shadow-violet-600/15 dark:border-violet-400/50 dark:from-[#231842]/95 dark:to-[#18102d]'
                       }`}
                     >
                       {/* Top Row: Number Badge + Status */}
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-mono-code text-[11px] font-bold ${
+                          className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-mono-code text-[11px] font-extrabold ${
                             isUnexplored
-                              ? 'bg-slate-800 text-slate-400'
+                              ? 'bg-violet-100 text-violet-700 dark:bg-violet-900/60 dark:text-violet-300'
                               : isMastered
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'bg-amber-500/20 text-amber-200'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-200'
                           }`}
                         >
                           Thema {topic.number}
                         </span>
 
                         <div className="flex items-center gap-1">
-                          {hasStars && <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />}
+                          {hasStars && <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />}
                           {isUnexplored ? (
-                            <span className="flex items-center gap-1 text-[10px] font-medium text-slate-400">
+                            <span className="flex items-center gap-1 text-[10px] font-bold text-slate-400 dark:text-violet-300/70">
                               <Lock className="h-3 w-3" />
                               Nebel
                             </span>
                           ) : (
-                            <span className="font-mono-code text-[11px] font-bold text-emerald-300">
+                            <span className="font-mono-code text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300">
                               {mastery}%
                             </span>
                           )}
@@ -362,29 +371,29 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                       </div>
 
                       {/* Region Title */}
-                      <div className="mt-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300/80">
+                      <div className="mt-1.5 text-[11px] font-extrabold uppercase tracking-wider text-violet-600 dark:text-amber-300/85">
                         {topic.regionName}
                       </div>
-                      <div className="mt-0.5 text-sm font-bold leading-snug text-white">
+                      <div className="mt-0.5 text-sm font-extrabold leading-snug text-slate-900 dark:text-white">
                         {topic.title}
                       </div>
 
                       {/* Mastery Bar or Workflow Dots */}
                       {isUnexplored ? (
-                        <div className="mt-2 flex items-center gap-1 text-[11px] text-amber-200/80 opacity-0 transition group-hover:opacity-100">
-                          <Sparkles className="h-3 w-3" />
+                        <div className="mt-2 flex items-center gap-1 text-[11px] font-bold text-violet-700 opacity-0 transition group-hover:opacity-100 dark:text-amber-200">
+                          <Sparkles className="h-3 w-3 text-amber-500" />
                           <span>Öffnen · 5-Schritte-Plan</span>
                         </div>
                       ) : (
                         <div className="mt-2.5 space-y-1.5">
-                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-violet-100 dark:bg-violet-950">
                             <div
                               className={`h-full rounded-full transition-all ${
                                 isOverdue
-                                  ? 'bg-orange-400'
+                                  ? 'bg-amber-500'
                                   : isMastered
-                                  ? 'bg-emerald-400'
-                                  : 'bg-amber-400'
+                                  ? 'bg-emerald-500'
+                                  : 'bg-gradient-to-r from-violet-600 to-amber-400'
                               }`}
                               style={{ width: `${Math.max(8, mastery)}%` }}
                             />
@@ -397,13 +406,13 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                                   title={s.title}
                                   className={`h-1.5 w-4 rounded-full ${
                                     prog?.workflowSteps?.[s.id]
-                                      ? 'bg-emerald-400'
-                                      : 'bg-slate-700'
+                                      ? 'bg-emerald-500'
+                                      : 'bg-violet-200 dark:bg-violet-800'
                                   }`}
                                 />
                               ))}
                             </div>
-                            <span className="font-mono-code text-[9px] text-slate-400">
+                            <span className="font-mono-code text-[9px] font-bold text-slate-500 dark:text-violet-300">
                               {wfDone}/5
                             </span>
                           </div>

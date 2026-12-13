@@ -3,7 +3,9 @@ let audioCtx: AudioContext | null = null;
 
 function getCtx(): AudioContext | null {
   if (typeof window === 'undefined') return null;
-  const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
   if (!Ctx) return null;
   if (!audioCtx) audioCtx = new Ctx();
   if (audioCtx.state === 'suspended') {
@@ -12,7 +14,13 @@ function getCtx(): AudioContext | null {
   return audioCtx;
 }
 
-function playTone(freq: number, duration: number, type: OscillatorType = 'sine', delay = 0, gainVal = 0.08) {
+function playTone(
+  freq: number,
+  duration: number,
+  type: OscillatorType = 'sine',
+  delay = 0,
+  gainVal = 0.08
+) {
   const ctx = getCtx();
   if (!ctx) return;
   const start = ctx.currentTime + delay;
@@ -21,7 +29,7 @@ function playTone(freq: number, duration: number, type: OscillatorType = 'sine',
   osc.type = type;
   osc.frequency.setValueAtTime(freq, start);
   gain.gain.setValueAtTime(0.001, start);
-  gain.gain.exponentialRampToValueAtTime(gainVal, start + 0.02);
+  gain.gain.exponentialRampToValueAtTime(gainVal, start + 0.015);
   gain.gain.exponentialRampToValueAtTime(0.001, start + duration);
   osc.connect(gain);
   gain.connect(ctx.destination);
@@ -30,6 +38,27 @@ function playTone(freq: number, duration: number, type: OscillatorType = 'sine',
 }
 
 export const soundFx = {
+  playClick(enabled: boolean) {
+    if (!enabled) return;
+    playTone(540, 0.055, 'sine', 0, 0.035);
+  },
+  playCoin(enabled: boolean) {
+    if (!enabled) return;
+    playTone(987.77, 0.09, 'triangle', 0, 0.06);
+    playTone(1318.51, 0.18, 'triangle', 0.065, 0.07);
+  },
+  playQuestComplete(enabled: boolean) {
+    if (!enabled) return;
+    playTone(523.25, 0.14, 'triangle', 0, 0.065);
+    playTone(659.25, 0.14, 'triangle', 0.05, 0.065);
+    playTone(783.99, 0.24, 'triangle', 0.1, 0.075);
+    playTone(1046.5, 0.3, 'sine', 0.16, 0.06);
+  },
+  playLevelUp(enabled: boolean) {
+    if (!enabled) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((n, idx) => playTone(n, 0.28, 'triangle', idx * 0.075, 0.08));
+  },
   playDiscovery(enabled: boolean) {
     if (!enabled) return;
     playTone(440, 0.14, 'triangle', 0, 0.07);
