@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowRight,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -24,6 +25,7 @@ import {
   computePendenzPriority,
   formatDueCountdown,
   formatEffort,
+  formatWorkedAt,
   parseSpokenPendenzLocal,
   toLocalDateKey,
 } from '../utils/companionGuide';
@@ -62,8 +64,20 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
     setPendenzStatus,
     togglePendenzSubtask,
     addPendenzSubtask,
+    setPendenzActiveSubtask,
     deletePendenz,
   } = useLearningStore();
+
+  const resolveTargetTopic = (item: PendenzItem) => {
+    const linked = item.linkedTopicIds?.[0]
+      ? allTopics.find((t) => t.id === item.linkedTopicIds?.[0])
+      : undefined;
+    if (linked) return linked;
+    if (item.subjectId) {
+      return allTopics.find((t) => t.subjectId === item.subjectId);
+    }
+    return undefined;
+  };
 
   const [filter, setFilter] = useState<FilterMode>('open');
   const [quickInput, setQuickInput] = useState('');
@@ -696,14 +710,18 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
             {openExamsChrono.map((exam) => {
               const due = formatDueCountdown(exam.dueDate, exam.dueTime);
               const prio = computePendenzPriority(exam);
+              const examTopic = resolveTargetTopic(exam);
               return (
                 <div
                   key={exam.id}
-                  onClick={() => setFilter('exams')}
+                  onClick={() => {
+                    if (examTopic) onNavigate('explorer', examTopic.id);
+                    else setFilter('exams');
+                  }}
                   className={`cursor-pointer rounded-xl border p-3.5 transition ${
                     due.isOverdue || prio.daysUntilDue <= 3
-                      ? 'border-rose-400/50 bg-rose-500/10'
-                      : 'border-slate-700/80 bg-slate-900/70 hover:border-rose-400/40'
+                      ? 'border-rose-400/50 bg-rose-500/10 hover:border-amber-400/60'
+                      : 'border-slate-700/80 bg-slate-900/70 hover:border-amber-400/50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider">
@@ -712,7 +730,10 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
                       {due.text}
                     </span>
                   </div>
-                  <div className="mt-1.5 text-sm font-bold text-white">{exam.title}</div>
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-sm font-bold text-white">
+                    <span>{exam.title}</span>
+                    {examTopic && <ArrowRight className="h-3.5 w-3.5 shrink-0 text-amber-300" />}
+                  </div>
                   <div className="mt-2 flex items-center justify-between text-xs text-slate-400">
                     <span>
                       {exam.dueDate}
@@ -781,9 +802,10 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
               const reward = computePendenzReward(item);
               const isHighlighted = highlightedPendenzId === item.id;
               const isDone = item.status === 'done';
-              const linkedTopic = item.linkedTopicIds?.[0]
-                ? allTopics.find((t) => t.id === item.linkedTopicIds?.[0])
-                : undefined;
+              const targetTopic = resolveTargetTopic(item);
+              const subs = item.subtasks ?? [];
+              const doneSubsCount = subs.filter((s) => s.done).length;
+              const workedLabel = formatWorkedAt(item.lastWorkedAt ?? item.startedAt);
 
               return (
                 <div
@@ -840,18 +862,38 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
 
                         {item.status === 'in_progress' && (
                           <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-bold text-emerald-200">
-                            In Arbeit
+                            ● In Arbeit{workedLabel ? ` · ${workedLabel}` : ''}
                           </span>
                         )}
                       </div>
 
-                      <h3
-                        className={`text-base font-bold ${
-                          isDone ? 'line-through text-slate-400' : 'text-white'
-                        }`}
-                      >
-                        {item.title}
-                      </h3>
+                      {targetTopic ? (
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('explorer', targetTopic.id)}
+                          className="group flex items-center gap-2 text-left"
+                          title={`Direkt zur Übersicht: ${targetTopic.title}`}
+                        >
+                          <h3
+                            className={`text-base font-bold transition ${
+                              isDone
+                                ? 'line-through text-slate-400'
+                                : 'text-white group-hover:text-amber-300'
+                            }`}
+                          >
+                            {item.title}
+                          </h3>
+                          <ArrowRight className="h-4 w-4 shrink-0 text-amber-300/80 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+                        </button>
+                      ) : (
+                        <h3
+                          className={`text-base font-bold ${
+                            isDone ? 'line-through text-slate-400' : 'text-white'
+                          }`}
+                        >
+                          {item.title}
+                        </h3>
+                      )}
 
                       {!isDone && (
                         <p className="text-xs text-amber-200/90">{prio.reason}</p>
@@ -862,25 +904,73 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
                       )}
 
                       {/* Subtasks */}
-                      {((item.subtasks && item.subtasks.length > 0) || !isDone) && (
+                      {(subs.length > 0 || !isDone) && (
                         <div className="space-y-1.5 pt-1">
-                          {(item.subtasks ?? []).map((sub) => (
-                            <button
-                              key={sub.id}
-                              type="button"
-                              onClick={() => togglePendenzSubtask(item.id, sub.id)}
-                              className="flex items-center gap-2 text-left text-xs text-slate-300 hover:text-white"
-                            >
-                              {sub.done ? (
-                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                              ) : (
-                                <Square className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                              )}
-                              <span className={sub.done ? 'line-through text-slate-500' : ''}>
-                                {sub.label}
+                          {subs.length > 0 && (
+                            <div className="flex items-center gap-2 pb-1">
+                              <div className="h-1.5 w-32 overflow-hidden rounded-full bg-slate-800">
+                                <div
+                                  className="h-full rounded-full bg-emerald-400 transition-all"
+                                  style={{
+                                    width: `${Math.round((doneSubsCount / subs.length) * 100)}%`,
+                                  }}
+                                />
+                              </div>
+                              <span className="font-mono-code text-[11px] font-bold text-emerald-300">
+                                {doneSubsCount}/{subs.length} Unterschritte
                               </span>
-                            </button>
-                          ))}
+                            </div>
+                          )}
+
+                          {subs.map((sub) => {
+                            const isActiveSub = !sub.done && item.activeSubtaskId === sub.id;
+                            const subWorked = formatWorkedAt(sub.workedAt);
+                            return (
+                              <div
+                                key={sub.id}
+                                className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 transition ${
+                                  isActiveSub
+                                    ? 'border border-amber-400/50 bg-amber-500/10'
+                                    : 'hover:bg-slate-900/60'
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => togglePendenzSubtask(item.id, sub.id)}
+                                  className="flex min-w-0 flex-1 items-center gap-2 text-left text-xs text-slate-300 hover:text-white"
+                                >
+                                  {sub.done ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                  ) : (
+                                    <Square className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                                  )}
+                                  <span className={sub.done ? 'line-through text-slate-500' : ''}>
+                                    {sub.label}
+                                  </span>
+                                </button>
+                                {!isDone && !sub.done && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPendenzActiveSubtask(item.id, isActiveSub ? null : sub.id)
+                                    }
+                                    className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                                      isActiveSub
+                                        ? 'bg-amber-400 text-slate-950'
+                                        : 'border border-slate-700 bg-slate-900 text-slate-400 hover:border-amber-400/50 hover:text-amber-200'
+                                    }`}
+                                  >
+                                    {isActiveSub ? '● In Arbeit' : 'Daran arbeiten'}
+                                  </button>
+                                )}
+                                {sub.done && subWorked && (
+                                  <span className="shrink-0 text-[10px] text-emerald-400/80">
+                                    {subWorked}
+                                  </span>
+                                )}
+                              </div>
+                            );
+                          })}
 
                           {!isDone && (
                             <div className="flex items-center gap-1.5 pt-1">
@@ -945,12 +1035,12 @@ export const DeadlinesHub: React.FC<DeadlinesHubProps> = ({
                       </div>
 
                       <div className="flex items-center gap-1.5">
-                        {linkedTopic && (
+                        {targetTopic && (
                           <button
-                            onClick={() => onNavigate('explorer', linkedTopic.id)}
+                            onClick={() => onNavigate('explorer', targetTopic.id)}
                             className="rounded-lg border border-amber-400/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:bg-amber-500/20"
                           >
-                            Stoff: Thema {linkedTopic.number} →
+                            Übersicht: Thema {targetTopic.number} →
                           </button>
                         )}
                         <button

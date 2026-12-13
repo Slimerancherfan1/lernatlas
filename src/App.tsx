@@ -26,7 +26,7 @@ const STUDY_ONLY_VIEWS: ActiveView[] = ['map', 'explorer', 'tracker', 'deadlines
 const PERSONAL_ONLY_VIEWS: ActiveView[] = ['bible', 'books'];
 
 const CockpitShell: React.FC = () => {
-  const { state, allTopics, setFocusRealm } = useLearningStore();
+  const { state, allTopics, setFocusRealm, markQuestStarted } = useLearningStore();
   const [activeView, setActiveView] = useState<ActiveView>('compass');
   const [activeSubjectId, setActiveSubjectId] = useState<string>('ph-nms');
   const [selectedTopicId, setSelectedTopicId] = useState<string>('ling-01');
@@ -46,7 +46,13 @@ const CockpitShell: React.FC = () => {
     allTopics[0];
 
   const handleNavigate = (view: ActiveView, topicId?: string) => {
-    if (topicId) setSelectedTopicId(topicId);
+    if (topicId) {
+      setSelectedTopicId(topicId);
+      const matchedTopic = allTopics.find((t) => t.id === topicId);
+      if (matchedTopic) {
+        setActiveSubjectId(matchedTopic.subjectId);
+      }
+    }
     setActiveView(view);
   };
 
@@ -70,14 +76,29 @@ const CockpitShell: React.FC = () => {
     setVoiceOpen(true);
   };
 
-  const handleNavigateToGuideStep = (step: GuideStep) => {
+  const handleNavigateToGuideStep = (step: GuideStep, markStarted = false) => {
+    if (markStarted) {
+      markQuestStarted(step);
+    }
     if (step.pendenzId) {
       setHighlightedPendenzId(step.pendenzId);
+      const pend = (state.pendenzen ?? []).find((p) => p.id === step.pendenzId);
+      const targetTid = pend?.linkedTopicIds?.[0];
+      if (targetTid) {
+        setSelectedTopicId(targetTid);
+      }
+      if (pend?.subjectId) {
+        setActiveSubjectId(pend.subjectId);
+      }
     } else {
       setHighlightedPendenzId(null);
     }
     if (step.topicId) {
       setSelectedTopicId(step.topicId);
+      const matchedTopic = allTopics.find((t) => t.id === step.topicId);
+      if (matchedTopic) {
+        setActiveSubjectId(matchedTopic.subjectId);
+      }
     }
     if (step.verseId) {
       setSelectedVerseId(step.verseId);
@@ -154,7 +175,9 @@ const CockpitShell: React.FC = () => {
               onSelectRealm={handleSelectRealm}
               onSelectSubject={handleSelectSubject}
               onNavigate={handleNavigate}
-              onNavigateToStep={handleNavigateToGuideStep}
+              onNavigateToStep={(step, markStarted) =>
+                handleNavigateToGuideStep(step, markStarted)
+              }
               onOpenVoice={() =>
                 openVoiceWithFocus(focusRealm === 'personal' ? 'bible' : 'auto')
               }
@@ -268,7 +291,9 @@ const CockpitShell: React.FC = () => {
       <CompanionDock
         activeSubjectId={activeSubjectId}
         focusRealm={focusRealm}
-        onNavigateToStep={handleNavigateToGuideStep}
+        onNavigateToStep={(step, markStarted) =>
+          handleNavigateToGuideStep(step, markStarted)
+        }
         onNavigateDirect={handleNavigate}
         onOpenVoice={openVoiceWithFocus}
       />

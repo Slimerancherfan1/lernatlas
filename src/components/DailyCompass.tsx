@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  Ban,
   BookMarked,
   BookOpen,
   CalendarClock,
@@ -19,9 +20,11 @@ import {
   Map as MapIcon,
   MessageSquareText,
   Network,
+  Play,
   RefreshCw,
   Shield,
   Sparkles,
+  Square,
   Star,
   Swords,
   Trees,
@@ -42,6 +45,7 @@ import {
   computePendenzPriority,
   formatDueCountdown,
   formatEffort,
+  formatWorkedAt,
   GuideStep,
 } from '../utils/companionGuide';
 import { computeSubjectReadiness } from '../utils/examReadiness';
@@ -53,6 +57,9 @@ import {
 } from '../utils/spacedRepetition';
 import {
   computePendenzReward,
+  getActiveWorkflowSteps,
+  getWorkflowProgressCounts,
+  isWorkflowStepSkipped,
   STUDY_WORKFLOW_STEPS,
   WORLD_ITEMS,
 } from '../utils/workflow';
@@ -64,7 +71,7 @@ interface DailyCompassProps {
   onSelectRealm: (realm: FocusRealm) => void;
   onSelectSubject: (subjectId: string) => void;
   onNavigate: (view: ActiveView, topicId?: string) => void;
-  onNavigateToStep: (step: GuideStep) => void;
+  onNavigateToStep: (step: GuideStep, markStarted?: boolean) => void;
   onOpenVoice: () => void;
 }
 
@@ -83,6 +90,10 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
     state,
     allTopics,
     setPendenzStatus,
+    togglePendenzSubtask,
+    addPendenzSubtask,
+    setPendenzActiveSubtask,
+    markQuestStarted,
     toggleWorkflowStep,
     markQuestionMastered,
     driveSync,
@@ -96,6 +107,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
   const [checkingInbox, setCheckingInbox] = useState(false);
   const [inboxNotice, setInboxNotice] = useState<string | null>(null);
   const [geminiCopied, setGeminiCopied] = useState(false);
+  const [heroSubtaskInput, setHeroSubtaskInput] = useState('');
 
   useEffect(() => {
     if (focusRealm === 'study') setHeroGuide('study');
@@ -113,6 +125,47 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
 
   const activeQueue = heroGuide === 'explore' ? exploreQueue : studyQueue;
   const activeStep = activeQueue[stepOffset % Math.max(1, activeQueue.length)];
+  const activePendenz = useMemo(
+    () =>
+      activeStep?.kind === 'pendenz' && activeStep.pendenzId
+        ? (state.pendenzen ?? []).find((p) => p.id === activeStep.pendenzId)
+        : undefined,
+    [activeStep, state.pendenzen]
+  );
+  const activeTopic = useMemo(() => {
+    if (!activeStep) return undefined;
+    if (activeStep.topicId) {
+      return allTopics.find((t) => t.id === activeStep.topicId);
+    }
+    if (activePendenz?.linkedTopicIds?.[0]) {
+      return allTopics.find((t) => t.id === activePendenz.linkedTopicIds?.[0]);
+    }
+    if (activePendenz?.subjectId) {
+      return allTopics.find((t) => t.subjectId === activePendenz.subjectId);
+    }
+    return undefined;
+  }, [activeStep, activePendenz, allTopics]);
+
+  const isActiveStarted = Boolean(
+    activePendenz
+      ? activePendenz.status === 'in_progress' ||
+          Boolean(state.profile.startedQuestIds?.[activeStep?.id ?? '']) ||
+          (activePendenz.subtasks ?? []).some((s) => s.done)
+      : activeStep &&
+          (Boolean(state.profile.startedQuestIds?.[activeStep.id]) ||
+            (activeStep.topicId &&
+              getWorkflowProgressCounts(state.topicProgress[activeStep.topicId]).done > 0))
+  );
+  const activeWorkedAtLabel = formatWorkedAt(
+    activePendenz
+      ? activePendenz.lastWorkedAt ?? activePendenz.startedAt
+      : activeStep?.topicId
+      ? state.topicProgress[activeStep.topicId]?.lastWorkedAt ??
+        state.profile.startedQuestIds?.[activeStep.id]
+      : activeStep
+      ? state.profile.startedQuestIds?.[activeStep.id]
+      : null
+  );
   const upcomingQueue = useMemo(() => {
     if (activeQueue.length <= 1) return [];
     const idx = stepOffset % activeQueue.length;
@@ -371,16 +424,26 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
 
               <div className="space-y-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-extrabold ${
-                      heroGuide === 'explore'
-                        ? 'border-violet-300 bg-violet-100 text-violet-800 dark:border-violet-400/45 dark:bg-violet-500/20 dark:text-violet-200'
-                        : 'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-400/45 dark:bg-amber-500/20 dark:text-amber-200'
-                    }`}
-                  >
-                    <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-300" />
-                    <span>Aktive Haupt-Quest</span>
-                  </span>
+                  {isActiveStarted ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/70 bg-emerald-100 px-3 py-0.5 text-xs font-extrabold text-emerald-900 shadow-xs dark:border-emerald-400/55 dark:bg-emerald-500/20 dark:text-emerald-200">
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+                      <span>
+                        In Arbeit · Gestartet
+                        {activeWorkedAtLabel ? ` (${activeWorkedAtLabel})` : ''}
+                      </span>
+                    </span>
+                  ) : (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-extrabold ${
+                        heroGuide === 'explore'
+                          ? 'border-violet-300 bg-violet-100 text-violet-800 dark:border-violet-400/45 dark:bg-violet-500/20 dark:text-violet-200'
+                          : 'border-amber-300 bg-amber-100 text-amber-900 dark:border-amber-400/45 dark:bg-amber-500/20 dark:text-amber-200'
+                      }`}
+                    >
+                      <Sparkles className="h-3.5 w-3.5 text-amber-500 dark:text-amber-300" />
+                      <span>Aktive Haupt-Quest</span>
+                    </span>
+                  )}
 
                   <span className="rounded-full border border-violet-200 bg-white px-2.5 py-0.5 text-[11px] font-bold text-violet-700 dark:border-violet-500/30 dark:bg-[#231942] dark:text-violet-200">
                     {activeStep.badge}
@@ -417,20 +480,198 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                 >
                   {activeStep.fynnQuestion ?? activeStep.reason}
                 </p>
+
+                {/* Unterschritte dieser Quest */}
+                {activePendenz && (
+                  <div className="max-w-2xl space-y-2 rounded-2xl border border-violet-200/80 bg-white/85 p-3.5 shadow-xs dark:border-violet-500/30 dark:bg-[#140e27]/85">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-violet-700 dark:text-amber-300">
+                        Unterschritte dieser Quest
+                      </span>
+                      {(activePendenz.subtasks ?? []).length > 0 && (
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 w-24 overflow-hidden rounded-full bg-violet-100 dark:bg-violet-950">
+                            <div
+                              className="h-full rounded-full bg-emerald-500 transition-all"
+                              style={{
+                                width: `${Math.round(
+                                  ((activePendenz.subtasks ?? []).filter((s) => s.done).length /
+                                    Math.max(1, (activePendenz.subtasks ?? []).length)) *
+                                    100
+                                )}%`,
+                              }}
+                            />
+                          </div>
+                          <span className="font-mono-code text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                            {(activePendenz.subtasks ?? []).filter((s) => s.done).length}/
+                            {(activePendenz.subtasks ?? []).length}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {(activePendenz.subtasks ?? []).length > 0 && (
+                      <div className="space-y-1.5">
+                        {(activePendenz.subtasks ?? []).map((sub) => {
+                          const isActiveSub =
+                            !sub.done && activePendenz.activeSubtaskId === sub.id;
+                          const subWorked = formatWorkedAt(sub.workedAt);
+                          return (
+                            <div
+                              key={sub.id}
+                              className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs transition ${
+                                sub.done
+                                  ? 'border-emerald-200 bg-emerald-50/70 text-slate-400 dark:border-emerald-500/25 dark:bg-emerald-500/10'
+                                  : isActiveSub
+                                  ? 'border-amber-400 bg-amber-50/90 text-slate-900 dark:border-amber-400/60 dark:bg-amber-500/15 dark:text-white'
+                                  : 'border-violet-100 bg-violet-50/40 text-slate-800 dark:border-violet-500/20 dark:bg-[#1c1435] dark:text-violet-100'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => togglePendenzSubtask(activePendenz.id, sub.id)}
+                                className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                              >
+                                {sub.done ? (
+                                  <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Square className="h-4 w-4 shrink-0 text-violet-400 dark:text-violet-500" />
+                                )}
+                                <span
+                                  className={`truncate ${
+                                    sub.done ? 'line-through text-slate-400' : 'font-semibold'
+                                  }`}
+                                >
+                                  {sub.label}
+                                </span>
+                              </button>
+
+                              {!sub.done && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPendenzActiveSubtask(
+                                      activePendenz.id,
+                                      isActiveSub ? null : sub.id
+                                    )
+                                  }
+                                  className={`shrink-0 rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                                    isActiveSub
+                                      ? 'bg-amber-400 text-amber-950 shadow-xs'
+                                      : 'border border-violet-200 bg-white text-slate-600 hover:border-amber-400 hover:text-amber-800 dark:border-violet-500/30 dark:bg-[#231942] dark:text-violet-200'
+                                  }`}
+                                >
+                                  {isActiveSub ? '● Daran arbeite ich' : 'Daran arbeiten'}
+                                </button>
+                              )}
+
+                              {sub.done && subWorked && (
+                                <span className="shrink-0 text-[10px] font-semibold text-emerald-600 dark:text-emerald-300">
+                                  ✓ {subWorked}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="flex items-center gap-1.5 pt-0.5">
+                      <input
+                        value={heroSubtaskInput}
+                        onChange={(e) => setHeroSubtaskInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && heroSubtaskInput.trim()) {
+                            e.preventDefault();
+                            addPendenzSubtask(activePendenz.id, heroSubtaskInput);
+                            setHeroSubtaskInput('');
+                          }
+                        }}
+                        placeholder="+ Unterschritt hinzufügen..."
+                        className="flex-1 rounded-xl border border-violet-200 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none dark:border-violet-500/30 dark:bg-[#19122d] dark:text-white dark:placeholder:text-violet-300/50"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!heroSubtaskInput.trim()) return;
+                          addPendenzSubtask(activePendenz.id, heroSubtaskInput);
+                          setHeroSubtaskInput('');
+                        }}
+                        className="rounded-xl border border-violet-200 bg-violet-50 px-2.5 py-1.5 text-[11px] font-bold text-violet-700 hover:bg-violet-100 dark:border-violet-500/30 dark:bg-[#231942] dark:text-violet-200"
+                      >
+                        + Schritt
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {!activePendenz && activeStep.kind === 'workflow_step' && activeTopic && (
+                  <div className="max-w-2xl space-y-1.5 rounded-2xl border border-violet-200/80 bg-white/85 p-3 shadow-xs dark:border-violet-500/30 dark:bg-[#140e27]/85">
+                    <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wider text-violet-700 dark:text-amber-300">
+                      <span>Unterschritte in «{activeTopic.title}»</span>
+                      <span className="font-mono-code text-emerald-700 dark:text-emerald-300">
+                        {getWorkflowProgressCounts(state.topicProgress[activeTopic.id]).done}/
+                        {getWorkflowProgressCounts(state.topicProgress[activeTopic.id]).total}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {getActiveWorkflowSteps(state.topicProgress[activeTopic.id]).map((st) => {
+                        const prog = state.topicProgress[activeTopic.id];
+                        const isDone = Boolean(prog?.workflowSteps?.[st.id]);
+                        const isCurrent = activeStep.workflowStep === st.id;
+                        return (
+                          <button
+                            key={st.id}
+                            type="button"
+                            onClick={() => toggleWorkflowStep(activeTopic.id, st.id)}
+                            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                              isDone
+                                ? 'border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-200'
+                                : isCurrent
+                                ? 'border-amber-400 bg-amber-100 text-amber-900 dark:border-amber-400/60 dark:bg-amber-500/20 dark:text-amber-200'
+                                : 'border-violet-200 bg-white text-slate-600 hover:border-violet-400 dark:border-violet-500/25 dark:bg-[#1f163b] dark:text-violet-300'
+                            }`}
+                          >
+                            {isDone ? <Check className="h-3 w-3" /> : <Play className="h-2.5 w-2.5" />}
+                            <span>{st.shortLabel}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
 
             {/* Tactile 3D CTA Stack */}
             <div className="flex flex-wrap items-center gap-2.5 lg:min-w-[245px] lg:flex-col lg:items-stretch">
               <button
-                onClick={() => onNavigateToStep(activeStep)}
+                onClick={() => onNavigateToStep(activeStep, true)}
                 className={`animate-shimmer flex items-center justify-center gap-2 rounded-2xl px-5 py-3.5 text-sm font-extrabold ${
-                  heroGuide === 'explore' ? 'game-btn-violet' : 'game-btn-gold'
+                  isActiveStarted
+                    ? 'game-btn-emerald'
+                    : heroGuide === 'explore'
+                    ? 'game-btn-violet'
+                    : 'game-btn-gold'
                 }`}
               >
-                <span>Quest starten</span>
+                <span>{isActiveStarted ? 'Weiterarbeiten' : 'Quest starten'}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
+
+              {activePendenz && activeTopic && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    markQuestStarted(activeStep);
+                    onNavigate('explorer', activeTopic.id);
+                  }}
+                  className="flex items-center justify-center gap-1.5 rounded-2xl border border-violet-200 bg-white px-4 py-2 text-xs font-extrabold text-violet-800 shadow-xs transition hover:border-violet-400 hover:bg-violet-50 dark:border-violet-500/35 dark:bg-[#22183d] dark:text-amber-200"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>Direkt zur Themen-Übersicht</span>
+                </button>
+              )}
 
               {(activeStep.kind === 'pendenz' || activeStep.kind === 'workflow_step') && (
                 <button
@@ -916,18 +1157,18 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                 Tages-Quests ({questsCompletedCount}/{state.profile.dailyQuests.length})
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setDetailTab('path')}
-              className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                detailTab === 'path'
-                  ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-violet-800 dark:text-violet-300 dark:hover:text-white'
-              }`}
-            >
-              <Layers className="h-3.5 w-3.5" />
-              <span>{focusRealm === 'personal' ? 'Bibel & Bücher' : '5-Schritte-Ablauf'}</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setDetailTab('path')}
+                className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                  detailTab === 'path'
+                    ? 'bg-gradient-to-r from-violet-600 to-purple-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-violet-800 dark:text-violet-300 dark:hover:text-white'
+                }`}
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>{focusRealm === 'personal' ? 'Bibel & Bücher' : 'Lernablauf'}</span>
+              </button>
             <button
               type="button"
               onClick={() => setDetailTab('radar')}
@@ -1037,6 +1278,14 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                   prioritizedPendenzen.slice(0, 4).map(({ item, prio }) => {
                     const due = formatDueCountdown(item.dueDate, item.dueTime);
                     const reward = computePendenzReward(item);
+                    const targetTopic = item.linkedTopicIds?.[0]
+                      ? allTopics.find((t) => t.id === item.linkedTopicIds?.[0])
+                      : item.subjectId
+                      ? allTopics.find((t) => t.subjectId === item.subjectId)
+                      : undefined;
+                    const subs = item.subtasks ?? [];
+                    const doneSubs = subs.filter((s) => s.done).length;
+                    const workedTxt = formatWorkedAt(item.lastWorkedAt ?? item.startedAt);
                     return (
                       <div
                         key={item.id}
@@ -1056,6 +1305,11 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                               )}
                               {item.kindLabel}
                             </span>
+                            {item.status === 'in_progress' && (
+                              <span className="rounded-md bg-emerald-100 px-1.5 py-0.2 text-[10px] font-extrabold text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-200">
+                                ● In Arbeit{workedTxt ? ` (${workedTxt})` : ''}
+                              </span>
+                            )}
                             <span className="text-slate-300 dark:text-violet-700">·</span>
                             <span
                               className={
@@ -1070,13 +1324,26 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                             <span className="text-slate-500 dark:text-violet-300/75">
                               ~{formatEffort(item.estimatedMinutes)}
                             </span>
+                            {subs.length > 0 && (
+                              <span className="rounded-md bg-violet-100 px-1.5 py-0.2 font-mono-code text-[10px] font-bold text-violet-800 dark:bg-violet-500/20 dark:text-violet-200">
+                                {doneSubs}/{subs.length} Schritte
+                              </span>
+                            )}
                             <span className="rounded-md bg-emerald-100 px-1.5 py-0.2 font-mono-code text-[10px] font-bold text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300">
                               +{reward.xp} XP / +{reward.coins} M
                             </span>
                           </div>
-                          <div className="mt-1 truncate text-sm font-bold text-slate-900 dark:text-white">
-                            {item.title}
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (targetTopic) onNavigate('explorer', targetTopic.id);
+                              else onNavigate('deadlines');
+                            }}
+                            className="mt-1 flex items-center gap-1 truncate text-left text-sm font-bold text-slate-900 hover:text-violet-700 dark:text-white dark:hover:text-amber-200"
+                          >
+                            <span className="truncate">{item.title}</span>
+                            <ArrowRight className="h-3.5 w-3.5 shrink-0 opacity-70" />
+                          </button>
                           <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-violet-300/75">
                             {prio.reason}
                           </div>
@@ -1143,7 +1410,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
           </div>
         )}
 
-        {/* TAB 2: 5-Schritte-Ablauf */}
+        {/* TAB 2: Lernablauf */}
         {detailTab === 'path' && focusRealm !== 'personal' && (
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1162,7 +1429,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
               {subjectTopics.map((topic) => {
                 const prog = state.topicProgress[topic.id];
                 const wf = prog?.workflowSteps ?? {};
-                const doneCount = STUDY_WORKFLOW_STEPS.filter((s) => wf[s.id]).length;
+                const wfCounts = getWorkflowProgressCounts(prog);
                 return (
                   <div
                     key={topic.id}
@@ -1175,26 +1442,44 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
                       >
                         {topic.number}. {topic.title}
                       </button>
-                      <span className="shrink-0 font-mono-code text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
-                        {doneCount}/5
-                      </span>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {wfCounts.skipped > 0 && (
+                          <span className="text-[10px] font-semibold text-slate-400">
+                            {wfCounts.skipped} abgewählt
+                          </span>
+                        )}
+                        <span className="font-mono-code text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                          {wfCounts.done}/{wfCounts.total}
+                        </span>
+                      </div>
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {STUDY_WORKFLOW_STEPS.map((step) => {
                         const isDone = Boolean(wf[step.id]);
+                        const isSkipped = isWorkflowStepSkipped(prog, step.id);
                         return (
                           <button
                             key={step.id}
                             type="button"
                             onClick={() => toggleWorkflowStep(topic.id, step.id)}
-                            title={`${step.title} (+${step.xp} XP, +${step.coins} M)`}
+                            title={
+                              isSkipped
+                                ? `${step.title} (abgewählt — Klick zum Reaktivieren)`
+                                : `${step.title} (+${step.xp} XP, +${step.coins} M)`
+                            }
                             className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                              isDone
+                              isSkipped
+                                ? 'border border-slate-200 bg-slate-100 text-slate-400 line-through opacity-70 dark:border-slate-700 dark:bg-slate-900/60 dark:text-slate-500'
+                                : isDone
                                 ? 'border border-emerald-300 bg-emerald-100 text-emerald-800 dark:border-emerald-400/40 dark:bg-emerald-500/20 dark:text-emerald-200'
                                 : 'border border-violet-200 bg-violet-50 text-slate-600 hover:border-violet-400 hover:text-violet-900 dark:border-violet-500/25 dark:bg-[#1f163b] dark:text-violet-300 dark:hover:text-white'
                             }`}
                           >
-                            {isDone && <Check className="h-3 w-3" />}
+                            {isSkipped ? (
+                              <Ban className="h-3 w-3" />
+                            ) : (
+                              isDone && <Check className="h-3 w-3" />
+                            )}
                             <span>{step.shortLabel}</span>
                           </button>
                         );

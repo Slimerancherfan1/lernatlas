@@ -11,6 +11,7 @@ import {
   computePendenzReward,
   getCompletedWorkflowCount,
   getNextWorkflowStep,
+  getWorkflowProgressCounts,
 } from './workflow';
 
 export interface GuideStep {
@@ -85,6 +86,30 @@ export function formatDueCountdown(
   return { text: `In ${days} Tagen`, days, isOverdue: false };
 }
 
+export function formatWorkedAt(iso?: string | null, nowMs = Date.now()): string | null {
+  if (!iso) return null;
+  const ts = new Date(iso).getTime();
+  if (Number.isNaN(ts)) return null;
+  const diffMin = Math.max(0, Math.floor((nowMs - ts) / 60000));
+  if (diffMin < 2) return 'gerade eben';
+  if (diffMin < 60) return `vor ${diffMin} Min.`;
+  const d = new Date(ts);
+  const now = new Date(nowMs);
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  const timeStr = d.toLocaleTimeString('de-CH', { hour: '2-digit', minute: '2-digit' });
+  if (sameDay) return `heute, ${timeStr}`;
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+  const isYesterday =
+    d.getFullYear() === yesterday.getFullYear() &&
+    d.getMonth() === yesterday.getMonth() &&
+    d.getDate() === yesterday.getDate();
+  if (isYesterday) return `gestern, ${timeStr}`;
+  return `${String(d.getDate()).padStart(2, '0')}.${String(d.getMonth() + 1).padStart(2, '0')}.`;
+}
+
 export function computePendenzPriority(
   item: PendenzItem,
   nowMs = Date.now()
@@ -149,6 +174,17 @@ export function buildStudyQueue(
     const due = formatDueCountdown(p.dueDate, p.dueTime, nowMs);
     const linkedTopicId = p.linkedTopicIds?.[0];
     const reward = computePendenzReward(p);
+    const totalSubs = (p.subtasks ?? []).length;
+    const doneSubs = (p.subtasks ?? []).filter((s) => s.done).length;
+    const activeSub = (p.subtasks ?? []).find((s) => s.id === p.activeSubtaskId && !s.done);
+    const fynnQuestion =
+      p.status === 'in_progress'
+        ? totalSubs > 0
+          ? activeSub
+            ? `Du bist bereits an "${p.title}" (${doneSubs}/${totalSubs} Unterschritte erledigt). Aktueller Fokus: "${activeSub.label}".`
+            : `Du bist bereits an "${p.title}" (${doneSubs}/${totalSubs} Unterschritte erledigt). Mach einfach beim nächsten Punkt weiter!`
+          : `Du arbeitest bereits an "${p.title}". Zieh es direkt weiter durch oder hake es ab!`
+        : `Hast du "${p.title}" schon erledigt oder möchtest du jetzt damit starten?`;
     steps.push({
       id: `pendenz-${p.id}`,
       companion: 'study',
@@ -163,7 +199,7 @@ export function buildStudyQueue(
           : due.text,
       effortLabel: formatEffort(p.estimatedMinutes || 30),
       reason: prio.reason,
-      fynnQuestion: `Hast du "${p.title}" schon erledigt oder möchtest du jetzt damit starten?`,
+      fynnQuestion,
       xpReward: reward.xp,
       coinsReward: reward.coins,
       score: prio.score,
@@ -240,20 +276,21 @@ export function buildStudyQueue(
     });
   }
 
-  // 3. In-progress topics -> exact next step in 5-step workflow
+  // 3. In-progress topics -> exact next active step in workflow
   for (const t of inProgressTopics.slice(0, 4)) {
     const prog = state.topicProgress[t.id];
     const nextWf = getNextWorkflowStep(prog);
     if (!nextWf) continue;
-    const doneCount = getCompletedWorkflowCount(prog);
+    const wfCounts = getWorkflowProgressCounts(prog);
+    const doneCount = wfCounts.done;
     const { bonus, examTitle } = examBoostForTopic(t);
     steps.push({
       id: `wf-${t.id}-${nextWf.id}`,
       companion: 'study',
       kind: 'workflow_step',
       title: `${nextWf.title}: ${t.title}`,
-      subtitle: `Thema ${t.number} · Ablauf ${doneCount}/5 abgeschlossen`,
-      badge: `Schritt ${nextWf.order}/5 · ${nextWf.shortLabel}`,
+      subtitle: `Thema ${t.number} · Ablauf ${doneCount}/${wfCounts.total} abgeschlossen`,
+      badge: `Schritt ${doneCount + 1}/${wfCounts.total} · ${nextWf.shortLabel}`,
       effortLabel: nextWf.effortLabel,
       reason: examTitle
         ? `${nextWf.description} (unterstützt "${examTitle}").`
@@ -270,10 +307,12 @@ export function buildStudyQueue(
     });
   }
 
-  // 4. Next unstarted topics -> Pre-Study step
+  // 4. Next unstarted topics -> first active step
   for (const t of unstartedTopics.slice(0, 3)) {
-    const nextWf = getNextWorkflowStep(state.topicProgress[t.id]);
+    const prog = state.topicProgress[t.id];
+    const nextWf = getNextWorkflowStep(prog);
     if (!nextWf) continue;
+    const wfCounts = getWorkflowProgressCounts(prog);
     const { bonus, examTitle } = examBoostForTopic(t);
     const isActiveSubj = t.subjectId === preferredSubject;
     steps.push({
@@ -282,16 +321,16 @@ export function buildStudyQueue(
       kind: 'workflow_step',
       title: `${nextWf.title}: ${t.title}`,
       subtitle: `Thema ${t.number} · ${t.regionName}`,
-      badge: 'Schritt 1/5 · Pre-Study',
+      badge: `Schritt 1/${wfCounts.total} · ${nextWf.shortLabel}`,
       effortLabel: nextWf.effortLabel,
       reason: examTitle
-        ? `Verknüpft mit "${examTitle}" — starte mit Pre-Study & verlinkten PDFs.`
+        ? `Verknüpft mit "${examTitle}" — starte mit ${nextWf.shortLabel} & verlinkten PDFs.`
         : 'Starte entspannt von aussen nach innen: PDFs/Unterlagen sichten & danach mindmappen.',
       fynnQuestion: `${nextWf.fynnQuestion} (Thema ${t.number}: ${t.title})`,
       xpReward: nextWf.xp,
       coinsReward: nextWf.coins,
       score: 58 + (isActiveSubj ? 10 : 0) + bonus,
-      targetView: 'explorer',
+      targetView: nextWf.id === 'curveballs_flashcards' ? 'curveball' : 'explorer',
       topicId: t.id,
       workflowStep: nextWf.id,
       secondaryStudyView: 'explorer',

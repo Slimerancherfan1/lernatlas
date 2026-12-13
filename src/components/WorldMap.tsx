@@ -15,7 +15,12 @@ import { MODULE_BIG_PICTURE } from '../data/linguistikData';
 import { useLearningStore } from '../store/useLearningStore';
 import { TopicRegion } from '../types/learning';
 import { getDecayStatus } from '../utils/spacedRepetition';
-import { getCompletedWorkflowCount, STUDY_WORKFLOW_STEPS } from '../utils/workflow';
+import {
+  getCompletedWorkflowCount,
+  getWorkflowProgressCounts,
+  isWorkflowStepSkipped,
+  STUDY_WORKFLOW_STEPS,
+} from '../utils/workflow';
 
 interface WorldMapProps {
   subjectId: string;
@@ -306,7 +311,8 @@ export const WorldMap: React.FC<WorldMapProps> = ({
               {subjectTopics.map((topic) => {
                 const prog = state.topicProgress[topic.id];
                 const decay = getDecayStatus(prog);
-                const wfDone = getCompletedWorkflowCount(prog);
+                const wfCounts = getWorkflowProgressCounts(prog);
+                const wfDone = wfCounts.done;
                 const isUnexplored = decay === 'unexplored' && wfDone === 0;
                 const isOverdue = decay === 'overdue';
                 const isMastered = prog?.status === 'mastered';
@@ -400,20 +406,25 @@ export const WorldMap: React.FC<WorldMapProps> = ({
                           </div>
                           <div className="flex items-center justify-between gap-1">
                             <div className="flex items-center gap-1">
-                              {STUDY_WORKFLOW_STEPS.map((s) => (
-                                <span
-                                  key={s.id}
-                                  title={s.title}
-                                  className={`h-1.5 w-4 rounded-full ${
-                                    prog?.workflowSteps?.[s.id]
-                                      ? 'bg-emerald-500'
-                                      : 'bg-violet-200 dark:bg-violet-800'
-                                  }`}
-                                />
-                              ))}
+                              {STUDY_WORKFLOW_STEPS.map((s) => {
+                                const skipped = isWorkflowStepSkipped(prog, s.id);
+                                return (
+                                  <span
+                                    key={s.id}
+                                    title={`${s.title}${skipped ? ' (abgewählt)' : ''}`}
+                                    className={`h-1.5 w-4 rounded-full ${
+                                      skipped
+                                        ? 'bg-slate-300/40 dark:bg-slate-700/60'
+                                        : prog?.workflowSteps?.[s.id]
+                                        ? 'bg-emerald-500'
+                                        : 'bg-violet-200 dark:bg-violet-800'
+                                    }`}
+                                  />
+                                );
+                              })}
                             </div>
                             <span className="font-mono-code text-[9px] font-bold text-slate-500 dark:text-violet-300">
-                              {wfDone}/5
+                              {wfCounts.done}/{wfCounts.total}
                             </span>
                           </div>
                         </div>

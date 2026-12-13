@@ -158,6 +158,7 @@ interface LearningContextValue {
   toggleLernziel: (topicId: string, index: number) => void;
   togglePrimitiveMastered: (topicId: string, primitiveId: string) => void;
   toggleWorkflowStep: (topicId: string, stepId: StudyWorkflowStepId) => void;
+  toggleWorkflowStepSkipped: (topicId: string, stepId: StudyWorkflowStepId) => void;
   toggleSkinningCriterion: (topicId: string, criterionId: MindmapSkinningCriterionId) => void;
   setTopicConfidence: (topicId: string, confidence: 1 | 2 | 3 | 4 | 5) => void;
   toggleTopicMemorized: (topicId: string) => void;
@@ -208,6 +209,8 @@ interface LearningContextValue {
   setPendenzStatus: (id: string, status: PendenzStatus) => void;
   togglePendenzSubtask: (pendenzId: string, subtaskId: string) => void;
   addPendenzSubtask: (pendenzId: string, label: string) => void;
+  setPendenzActiveSubtask: (pendenzId: string, subtaskId: string | null) => void;
+  markQuestStarted: (step: { id: string; kind: string; pendenzId?: string; topicId?: string }) => void;
   deletePendenz: (id: string) => void;
   exportBackupJson: () => string;
   importBackupJson: (jsonStr: string) => boolean;
@@ -744,6 +747,7 @@ function migrateStateToV2(parsed: LearningState): LearningState {
         dailyReviewCounts: {},
         bonusSkillPoints: 0,
         spentSkillPoints: 0,
+        startedQuestIds: {},
       },
       topicProgress: {},
       bibleVerses: resetVerses.length > 0 ? resetVerses : createInitialLearningState().bibleVerses,
@@ -870,6 +874,9 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   }
   if (typeof parsed.profile.spentSkillPoints !== 'number') {
     parsed.profile.spentSkillPoints = 0;
+  }
+  if (!parsed.profile.startedQuestIds || typeof parsed.profile.startedQuestIds !== 'object') {
+    parsed.profile.startedQuestIds = {};
   }
   parsed.profile.level = getLevelInfo(parsed.profile.xp ?? 0).level;
 
@@ -1894,19 +1901,24 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleWorkflowStep = (topicId: string, stepId: StudyWorkflowStepId) => {
     const def = getWorkflowStepDef(stepId);
+    const nowIso = new Date().toISOString();
     mutateState((prev) => {
       const existing = ensureProgress(prev, topicId);
       const prevSteps = existing.workflowSteps ?? {};
+      const prevSkipped = existing.skippedWorkflowSteps ?? {};
       const nextChecked = !prevSteps[stepId];
       const nextSteps: Partial<Record<StudyWorkflowStepId, boolean>> = {
         ...prevSteps,
         [stepId]: nextChecked,
       };
-      const doneCount = STUDY_WORKFLOW_STEPS.reduce(
-        (sum, s) => sum + (nextSteps[s.id] ? 1 : 0),
-        0
-      );
-      const stepMastery = Math.min(65, doneCount * 13);
+      const nextSkipped: Partial<Record<StudyWorkflowStepId, boolean>> = { ...prevSkipped };
+      if (nextChecked) {
+        delete nextSkipped[stepId];
+      }
+      const activeSteps = STUDY_WORKFLOW_STEPS.filter((s) => !nextSkipped[s.id]);
+      const doneCount = activeSteps.reduce((sum, s) => sum + (nextSteps[s.id] ? 1 : 0), 0);
+      const stepMastery =
+        activeSteps.length > 0 ? Math.min(65, Math.round((doneCount / activeSteps.length) * 65)) : 0;
       const reviewMastery = existing.repetitions > 0 ? existing.mastery : 0;
       const nextMastery = Math.max(stepMastery, reviewMastery);
       const nextStatus =
@@ -1919,6 +1931,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const updatedTopic: TopicProgress = {
         ...existing,
         workflowSteps: nextSteps,
+        skippedWorkflowSteps: nextSkipped,
+        lastWorkedAt: nowIso,
         mastery: nextMastery,
         status: nextStatus,
         nextReviewAt:
@@ -1950,6 +1964,79 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         pushToast(xpEarned, `${def.title} abgeschlossen`, leveledUp, coinsEarned);
       }
       return next;
+    });
+  };
+
+  const toggleWorkflowStepSkipped = (topicId: string, stepId: StudyWorkflowStepId) => {
+    const def = getWorkflowStepDef(stepId);
+    const nowIso = new Date().toISOString();
+    mutateState((prev) => {
+      const existing = ensureProgress(prev, topicId);
+      const prevSteps = existing.workflowSteps ?? {};
+      const prevSkipped = existing.skippedWorkflowSteps ?? {};
+      const nextSkippedVal = !prevSkipped[stepId];
+      const nextSkipped: Partial<Record<StudyWorkflowStepId, boolean>> = {
+        ...prevSkipped,
+        [stepId]: nextSkippedVal,
+      };
+      if (!nextSkippedVal) {
+        delete nextSkipped[stepId];
+      }
+      const nextSteps: Partial<Record<StudyWorkflowStepId, boolean>> = { ...prevSteps };
+
+      // Convenience: skipping mindmap also marks skin_mindmap as not needed if not already done
+      if (stepId === 'mindmap' && nextSkippedVal && !prevSteps.skin_mindmap) {
+        nextSkipped.skin_mindmap = true;
+      }
+
+      let workingState: LearningState = prev;
+      if (nextSkippedVal && nextSteps[stepId]) {
+        nextSteps[stepId] = false;
+        const topic = [...LINGUISTIK_TOPICS, ...(prev.profile.customTopics ?? [])].find(
+          (t) => t.id === topicId
+        );
+        const res = adjustClaimedReward(
+          prev,
+          `step:${topicId}:${stepId}`,
+          false,
+          def.xp,
+          def.coins,
+          `${def.shortLabel}: ${topic?.title ?? topicId}`,
+          'workflow',
+          'quest-workflow'
+        );
+        workingState = res.next;
+      }
+
+      const activeSteps = STUDY_WORKFLOW_STEPS.filter((s) => !nextSkipped[s.id]);
+      const doneCount = activeSteps.reduce((sum, s) => sum + (nextSteps[s.id] ? 1 : 0), 0);
+      const stepMastery =
+        activeSteps.length > 0 ? Math.min(65, Math.round((doneCount / activeSteps.length) * 65)) : 0;
+      const reviewMastery = existing.repetitions > 0 ? existing.mastery : 0;
+      const nextMastery = Math.max(stepMastery, reviewMastery);
+      const nextStatus =
+        doneCount === 0 && existing.repetitions === 0
+          ? 'unexplored'
+          : nextMastery >= 80
+          ? 'mastered'
+          : 'exploring';
+
+      const updatedTopic: TopicProgress = {
+        ...existing,
+        workflowSteps: nextSteps,
+        skippedWorkflowSteps: nextSkipped,
+        lastWorkedAt: nowIso,
+        mastery: nextMastery,
+        status: nextStatus,
+      };
+
+      return {
+        ...workingState,
+        topicProgress: {
+          ...workingState.topicProgress,
+          [topicId]: updatedTopic,
+        },
+      };
     });
   };
 
@@ -2116,31 +2203,52 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const toggleSkinningCriterion = (topicId: string, criterionId: MindmapSkinningCriterionId) => {
     const skinDef = getWorkflowStepDef('skin_mindmap');
+    const nowIso = new Date().toISOString();
     mutateState((prev) => {
       const existing = ensureProgress(prev, topicId);
       const prevChecklist = existing.skinningChecklist ?? {};
-      const nextVal = !prevChecklist[criterionId];
+      const seededChecklist =
+        Object.keys(prevChecklist).length === 0 && existing.workflowSteps?.skin_mindmap
+          ? MINDMAP_SKINNING_CRITERIA.reduce(
+              (acc, c) => ({ ...acc, [c.id]: true }),
+              {} as Partial<Record<MindmapSkinningCriterionId, boolean>>
+            )
+          : prevChecklist;
+      const nextVal = !seededChecklist[criterionId];
       const nextChecklist = {
-        ...prevChecklist,
+        ...seededChecklist,
         [criterionId]: nextVal,
       };
       const doneCount = MINDMAP_SKINNING_CRITERIA.reduce(
         (sum, c) => sum + (nextChecklist[c.id] ? 1 : 0),
         0
       );
-      const allFiveDone = doneCount >= MINDMAP_SKINNING_CRITERIA.length;
+      const totalCriteria = MINDMAP_SKINNING_CRITERIA.length;
+      const allDone = doneCount >= totalCriteria;
       const prevSteps = existing.workflowSteps ?? {};
-      const shouldAutoCompleteSkinStep = allFiveDone && !prevSteps.skin_mindmap;
+      const prevSkipped = existing.skippedWorkflowSteps ?? {};
+      const nextSkipped = { ...prevSkipped };
+      if (nextVal && nextSkipped.skin_mindmap) {
+        delete nextSkipped.skin_mindmap;
+      }
+      const shouldAutoCompleteSkinStep = allDone && !prevSteps.skin_mindmap;
       const nextSteps = shouldAutoCompleteSkinStep
         ? { ...prevSteps, skin_mindmap: true }
+        : !allDone && prevSteps.skin_mindmap
+        ? { ...prevSteps, skin_mindmap: false }
         : prevSteps;
 
-      const wfCount = STUDY_WORKFLOW_STEPS.reduce((sum, s) => sum + (nextSteps[s.id] ? 1 : 0), 0);
-      const nextMastery = Math.max(Math.min(65, wfCount * 13), existing.mastery);
+      const activeSteps = STUDY_WORKFLOW_STEPS.filter((s) => !nextSkipped[s.id]);
+      const wfCount = activeSteps.reduce((sum, s) => sum + (nextSteps[s.id] ? 1 : 0), 0);
+      const stepMastery =
+        activeSteps.length > 0 ? Math.min(65, Math.round((wfCount / activeSteps.length) * 65)) : 0;
+      const nextMastery = Math.max(stepMastery, existing.mastery);
       const updatedTopic: TopicProgress = {
         ...existing,
         skinningChecklist: nextChecklist,
         workflowSteps: nextSteps,
+        skippedWorkflowSteps: nextSkipped,
+        lastWorkedAt: nowIso,
         mastery: nextMastery,
         status:
           existing.status === 'unexplored' && doneCount > 0
@@ -2163,13 +2271,18 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           true,
           skinDef.xp,
           skinDef.coins,
-          `GRINDE-Skinning 5/5: ${topic?.title ?? topicId}`,
+          `GRINDE-Skinning ${totalCriteria}/${totalCriteria}: ${topic?.title ?? topicId}`,
           'workflow',
           'quest-workflow'
         );
         if (granted) {
           soundFx.playCorrect(prev.profile.soundEnabled);
-          pushToast(xpEarned, 'Mindmap komplett geskinnt (5/5 GRINDE)!', leveledUp, coinsEarned);
+          pushToast(
+            xpEarned,
+            `Mindmap komplett geskinnt (${totalCriteria}/${totalCriteria} GRINDE)!`,
+            leveledUp,
+            coinsEarned
+          );
         }
         return next;
       }
@@ -3011,19 +3124,40 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const setPendenzStatus = (id: string, status: PendenzStatus) => {
+    const nowIso = new Date().toISOString();
     mutateState((prev) => {
       const current = (prev.pendenzen ?? []).find((p) => p.id === id);
       if (!current) return prev;
       const nowDone = status === 'done';
-      const updatedList = (prev.pendenzen ?? []).map((p) =>
-        p.id !== id
-          ? p
-          : {
-              ...p,
-              status,
-              completedAt: nowDone ? new Date().toISOString() : null,
-            }
-      );
+      const firstOpenSub = (current.subtasks ?? []).find((s) => !s.done)?.id ?? null;
+      const updatedList = (prev.pendenzen ?? []).map((p) => {
+        if (p.id !== id) return p;
+        if (status === 'in_progress') {
+          return {
+            ...p,
+            status,
+            startedAt: p.startedAt ?? nowIso,
+            lastWorkedAt: nowIso,
+            activeSubtaskId: p.activeSubtaskId ?? firstOpenSub,
+            completedAt: null,
+          };
+        }
+        if (status === 'done') {
+          return {
+            ...p,
+            status,
+            lastWorkedAt: nowIso,
+            activeSubtaskId: null,
+            completedAt: nowIso,
+          };
+        }
+        return {
+          ...p,
+          status,
+          activeSubtaskId: null,
+          completedAt: null,
+        };
+      });
 
       const reward = computePendenzReward(current);
       const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
@@ -3050,24 +3184,45 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const togglePendenzSubtask = (pendenzId: string, subtaskId: string) => {
+    const nowIso = new Date().toISOString();
     mutateState((prev) => ({
       ...prev,
-      pendenzen: (prev.pendenzen ?? []).map((p) =>
-        p.id !== pendenzId
-          ? p
-          : {
-              ...p,
-              subtasks: (p.subtasks ?? []).map((s) =>
-                s.id === subtaskId ? { ...s, done: !s.done } : s
-              ),
-            }
-      ),
+      pendenzen: (prev.pendenzen ?? []).map((p) => {
+        if (p.id !== pendenzId) return p;
+        const nextSubs = (p.subtasks ?? []).map((s) =>
+          s.id !== subtaskId
+            ? s
+            : {
+                ...s,
+                done: !s.done,
+                workedAt: nowIso,
+                completedAt: !s.done ? nowIso : null,
+              }
+        );
+        const toggledSub = nextSubs.find((s) => s.id === subtaskId);
+        let nextActiveSub = p.activeSubtaskId ?? null;
+        if (toggledSub?.done && nextActiveSub === subtaskId) {
+          nextActiveSub = nextSubs.find((s) => !s.done)?.id ?? null;
+        } else if (!toggledSub?.done) {
+          nextActiveSub = subtaskId;
+        }
+        const nextStatus: PendenzStatus = p.status === 'todo' ? 'in_progress' : p.status;
+        return {
+          ...p,
+          status: nextStatus,
+          startedAt: p.startedAt ?? nowIso,
+          lastWorkedAt: nowIso,
+          activeSubtaskId: nextActiveSub,
+          subtasks: nextSubs,
+        };
+      }),
     }));
   };
 
   const addPendenzSubtask = (pendenzId: string, label: string) => {
     const clean = label.trim();
     if (!clean) return;
+    const nowIso = new Date().toISOString();
     mutateState((prev) => ({
       ...prev,
       pendenzen: (prev.pendenzen ?? []).map((p) =>
@@ -3075,13 +3230,91 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ? p
           : {
               ...p,
+              lastWorkedAt: nowIso,
               subtasks: [
                 ...(p.subtasks ?? []),
-                { id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, label: clean, done: false },
+                {
+                  id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                  label: clean,
+                  done: false,
+                },
               ],
             }
       ),
     }));
+  };
+
+  const setPendenzActiveSubtask = (pendenzId: string, subtaskId: string | null) => {
+    const nowIso = new Date().toISOString();
+    mutateState((prev) => ({
+      ...prev,
+      pendenzen: (prev.pendenzen ?? []).map((p) => {
+        if (p.id !== pendenzId) return p;
+        const nextStatus: PendenzStatus = p.status === 'todo' ? 'in_progress' : p.status;
+        return {
+          ...p,
+          status: nextStatus,
+          startedAt: p.startedAt ?? nowIso,
+          lastWorkedAt: nowIso,
+          activeSubtaskId: subtaskId,
+          subtasks: (p.subtasks ?? []).map((s) =>
+            s.id === subtaskId ? { ...s, workedAt: nowIso } : s
+          ),
+        };
+      }),
+    }));
+  };
+
+  const markQuestStarted = (step: {
+    id: string;
+    kind: string;
+    pendenzId?: string;
+    topicId?: string;
+  }) => {
+    const nowIso = new Date().toISOString();
+    mutateState((prev) => {
+      let nextPendenzen = prev.pendenzen ?? [];
+      if (step.pendenzId) {
+        nextPendenzen = nextPendenzen.map((p) => {
+          if (p.id !== step.pendenzId) return p;
+          if (p.status === 'done') return p;
+          const firstOpenSub = (p.subtasks ?? []).find((s) => !s.done)?.id ?? null;
+          return {
+            ...p,
+            status: 'in_progress' as const,
+            startedAt: p.startedAt ?? nowIso,
+            lastWorkedAt: nowIso,
+            activeSubtaskId: p.activeSubtaskId ?? firstOpenSub,
+          };
+        });
+      }
+
+      let nextTopicProgress = prev.topicProgress;
+      if (step.topicId) {
+        const existing = ensureProgress(prev, step.topicId);
+        nextTopicProgress = {
+          ...prev.topicProgress,
+          [step.topicId]: {
+            ...existing,
+            status: existing.status === 'unexplored' ? 'exploring' : existing.status,
+            lastWorkedAt: nowIso,
+          },
+        };
+      }
+
+      return {
+        ...prev,
+        pendenzen: nextPendenzen,
+        topicProgress: nextTopicProgress,
+        profile: {
+          ...prev.profile,
+          startedQuestIds: {
+            ...(prev.profile.startedQuestIds ?? {}),
+            [step.id]: nowIso,
+          },
+        },
+      };
+    });
   };
 
   const deletePendenz = (id: string) => {
@@ -3303,6 +3536,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleLernziel,
         togglePrimitiveMastered,
         toggleWorkflowStep,
+        toggleWorkflowStepSkipped,
         toggleSkinningCriterion,
         setTopicConfidence,
         toggleTopicMemorized,
@@ -3345,6 +3579,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setPendenzStatus,
         togglePendenzSubtask,
         addPendenzSubtask,
+        setPendenzActiveSubtask,
+        markQuestStarted,
         deletePendenz,
         exportBackupJson,
         importBackupJson,

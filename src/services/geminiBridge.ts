@@ -25,8 +25,9 @@ import {
 } from '../utils/examReadiness';
 import { formatRelativeDue, getDecayStatus } from '../utils/spacedRepetition';
 import {
-  getCompletedWorkflowCount,
+  getWorkflowProgressCounts,
   getWorkflowStepDef,
+  isWorkflowStepSkipped,
   STUDY_WORKFLOW_STEPS,
 } from '../utils/workflow';
 
@@ -281,16 +282,23 @@ export function buildProgressSnapshotMarkdown(
           ? 'Noch nicht begonnen'
           : `${decay.toUpperCase()} (${formatRelativeDue(p?.nextReviewAt ?? null)})`;
 
-      const wfDone = getCompletedWorkflowCount(p);
+      const wfCounts = getWorkflowProgressCounts(p);
       const skin = getSkinningProgress(p);
       const confTxt = p?.confidence ? `Sicherheit ${p.confidence}/5` : 'Sicherheit offen';
       const memTxt = p?.memorized ? 'Auswendig ✓' : 'Auswendig offen';
-      const wfSummary = `${wfDone}/5 Schritte (${STUDY_WORKFLOW_STEPS.map(
-        (s) => `${p?.workflowSteps?.[s.id] ? '✓' : '⬜'} ${s.shortLabel}`
+      const wfSummary = `${wfCounts.done}/${wfCounts.total} Schritte (${STUDY_WORKFLOW_STEPS.map(
+        (s) =>
+          `${
+            isWorkflowStepSkipped(p, s.id)
+              ? '⏭️'
+              : p?.workflowSteps?.[s.id]
+              ? '✓'
+              : '⬜'
+          } ${s.shortLabel}`
       ).join(', ')})`;
 
       lines.push(
-        `- **[${t.id}] Thema ${t.number}: ${t.title}** — Status: ${status} | Mastery: ${mastery}% | GRINDE: ${skin.done}/5 | ${confTxt} | ${memTxt} | Ablauf: ${wfSummary} | Spaced Repetition: ${dueLabel}`
+        `- **[${t.id}] Thema ${t.number}: ${t.title}** — Status: ${status} | Mastery: ${mastery}% | GRINDE: ${skin.done}/${skin.total} | ${confTxt} | ${memTxt} | Ablauf: ${wfSummary} | Spaced Repetition: ${dueLabel}`
       );
       if (p) {
         const exploredBranches = t.boneStructure
@@ -449,9 +457,16 @@ export function buildProgressSnapshotHtml(
               extras.push(`Eigene Äste: ${p.personalBranches.map((b) => b.title).join(', ')}`);
             }
           }
-          const wfDone = getCompletedWorkflowCount(p);
-          const wfText = `${wfDone}/5 (${STUDY_WORKFLOW_STEPS.map(
-            (s) => `${p?.workflowSteps?.[s.id] ? '✓' : '⬜'} ${s.shortLabel}`
+          const wfCounts = getWorkflowProgressCounts(p);
+          const wfText = `${wfCounts.done}/${wfCounts.total} (${STUDY_WORKFLOW_STEPS.map(
+            (s) =>
+              `${
+                isWorkflowStepSkipped(p, s.id)
+                  ? '⏭️'
+                  : p?.workflowSteps?.[s.id]
+                  ? '✓'
+                  : '⬜'
+              } ${s.shortLabel}`
           ).join(', ')})`;
           extras.unshift(`Ablauf: ${wfText}`);
           return `<tr>
@@ -584,10 +599,10 @@ export function buildCoachSessionPrompt(
   for (const t of allTopics) {
     const p = state.topicProgress[t.id];
     const decay = getDecayStatus(p);
-    const wfDone = getCompletedWorkflowCount(p);
-    const label = `[${t.id}] Thema ${t.number}: ${t.title} (${p?.mastery ?? 0}%, Ablauf ${wfDone}/5)`;
+    const wfCounts = getWorkflowProgressCounts(p);
+    const label = `[${t.id}] Thema ${t.number}: ${t.title} (${p?.mastery ?? 0}%, Ablauf ${wfCounts.done}/${wfCounts.total})`;
     if (decay === 'overdue') overdue.push(label);
-    else if (p && (p.status !== 'unexplored' || wfDone > 0)) exploring.push(label);
+    else if (p && (p.status !== 'unexplored' || wfCounts.done > 0)) exploring.push(label);
 
     if (p && p.starredBranchIds.length > 0) {
       const names = t.boneStructure
@@ -836,9 +851,16 @@ export function buildTopicStudyPrompt(
 ): string {
   const p = state.topicProgress[topic.id];
   const mastery = p?.mastery ?? 0;
-  const wfDone = getCompletedWorkflowCount(p);
+  const wfCounts = getWorkflowProgressCounts(p);
   const wfSummary = STUDY_WORKFLOW_STEPS.map(
-    (s) => `${p?.workflowSteps?.[s.id] ? '✓' : '⬜'} ${s.title}`
+    (s) =>
+      `${
+        isWorkflowStepSkipped(p, s.id)
+          ? '⏭️'
+          : p?.workflowSteps?.[s.id]
+          ? '✓'
+          : '⬜'
+      } ${s.title}`
   ).join(' | ');
   const starred = topic.boneStructure
     .filter((b) => p?.starredBranchIds.includes(b.id))
@@ -848,7 +870,7 @@ export function buildTopicStudyPrompt(
   );
 
   const base = [
-    `Thema ${topic.number}: "${topic.title}" (LernAtlas-ID: ${topic.id}, Stand: ${mastery}% Mastery, Ablauf: ${wfDone}/5).`,
+    `Thema ${topic.number}: "${topic.title}" (LernAtlas-ID: ${topic.id}, Stand: ${mastery}% Mastery, Ablauf: ${wfCounts.done}/${wfCounts.total}).`,
     `Mein 5-Schritte-Stand: ${wfSummary}`,
     `Grosses Ganze: ${topic.bigPicture}`,
     starred.length ? `Meine Stern-Fokus-Äste: ${starred.join(', ')}` : '',
@@ -886,12 +908,13 @@ export function buildMindmapSkinningPrompt(
     grindeLines,
     '',
     'Ich lade dir gleich ein Foto / einen Screenshot oder Stichpunkte meiner Mindmap hoch (oder beschreibe sie dir).',
-    'Prüfe meine Mindmap gezielt auf alle 5 GRINDE-Kriterien:',
-    '1. **Gruppiert:** Sind verwandte Äste sauber geclustert (von aussen nach innen)?',
-    '2. **Interconnected (Verknüpft):** Wo fehlen Pfeile/Querverbindungen zwischen Zusammenhängen?',
-    '3. **Non-verbal:** Wo kann ich Textwände durch visuelle Symbole, Skizzen oder kurze Schlüsselwörter ersetzen?',
-    '4. **Directional:** Sieht man sofort, wo man startet und welchem Lesepfad man folgt?',
-    '5. **Emphasized:** Ist das Prüfungsrelevanteste stark hervorgehoben (Unterstreichung, Farbe, Gewichtung)?',
+    `Prüfe meine Mindmap gezielt auf alle ${MINDMAP_SKINNING_CRITERIA.length} GRINDE-Kriterien:`,
+    '1. **Grouped:** Sind verwandte Äste sauber geclustert (von aussen nach innen)?',
+    '2. **Reflective:** Spiegelt die Mindmap mein eigenes Verständnis wider statt 1:1 von Folien abgeschrieben zu sein?',
+    '3. **Interconnected:** Wo fehlen Pfeile/Querverbindungen zwischen Zusammenhängen?',
+    '4. **Non-verbal:** Wo kann ich Textwände durch visuelle Symbole, Skizzen oder kurze Schlüsselwörter ersetzen?',
+    '5. **Directional:** Sieht man sofort, wo man startet und welchem Lesepfad man folgt?',
+    '6. **Emphasized:** Ist das Prüfungsrelevanteste stark hervorgehoben (Unterstreichung, Farbe, Gewichtung)?',
   ]
     .filter(Boolean)
     .join('\n');

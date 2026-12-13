@@ -74,15 +74,46 @@ export function getWorkflowStepDef(stepId: StudyWorkflowStepId): StudyWorkflowSt
   return STUDY_WORKFLOW_STEPS.find((s) => s.id === stepId) ?? STUDY_WORKFLOW_STEPS[0];
 }
 
+export function isWorkflowStepSkipped(
+  progress: TopicProgress | undefined,
+  stepId: StudyWorkflowStepId
+): boolean {
+  return Boolean(progress?.skippedWorkflowSteps?.[stepId]);
+}
+
+export function getActiveWorkflowSteps(progress?: TopicProgress): StudyWorkflowStepDef[] {
+  const skipped = progress?.skippedWorkflowSteps;
+  if (!skipped) return STUDY_WORKFLOW_STEPS;
+  return STUDY_WORKFLOW_STEPS.filter((step) => !skipped[step.id]);
+}
+
+export function getWorkflowProgressCounts(progress?: TopicProgress): {
+  done: number;
+  total: number;
+  skipped: number;
+  isAllDone: boolean;
+} {
+  const steps = progress?.workflowSteps ?? {};
+  const active = getActiveWorkflowSteps(progress);
+  const done = active.reduce((count, step) => count + (steps[step.id] ? 1 : 0), 0);
+  const total = active.length;
+  const skipped = STUDY_WORKFLOW_STEPS.length - total;
+  return {
+    done,
+    total,
+    skipped,
+    isAllDone: total === 0 || done >= total,
+  };
+}
+
 export function getCompletedWorkflowCount(progress?: TopicProgress): number {
-  const steps = progress?.workflowSteps;
-  if (!steps) return 0;
-  return STUDY_WORKFLOW_STEPS.reduce((count, step) => count + (steps[step.id] ? 1 : 0), 0);
+  return getWorkflowProgressCounts(progress).done;
 }
 
 export function getNextWorkflowStep(progress?: TopicProgress): StudyWorkflowStepDef | null {
   const steps = progress?.workflowSteps ?? {};
-  return STUDY_WORKFLOW_STEPS.find((step) => !steps[step.id]) ?? null;
+  const active = getActiveWorkflowSteps(progress);
+  return active.find((step) => !steps[step.id]) ?? null;
 }
 
 export function computePendenzReward(

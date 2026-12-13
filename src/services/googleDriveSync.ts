@@ -803,6 +803,10 @@ export function prepareStateForDrive(state: LearningState): LearningState {
         typeof state.profile.bonusSkillPoints === 'number' ? state.profile.bonusSkillPoints : 0,
       spentSkillPoints:
         typeof state.profile.spentSkillPoints === 'number' ? state.profile.spentSkillPoints : 0,
+      startedQuestIds:
+        state.profile.startedQuestIds && typeof state.profile.startedQuestIds === 'object'
+          ? state.profile.startedQuestIds
+          : {},
     },
   };
 }
@@ -911,6 +915,10 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
         remote.profile?.spentSkillPoints ?? 0,
         local.profile?.spentSkillPoints ?? 0
       ),
+      startedQuestIds: {
+        ...(local.profile?.startedQuestIds ?? {}),
+        ...(remote.profile?.startedQuestIds ?? {}),
+      },
     },
   };
 }

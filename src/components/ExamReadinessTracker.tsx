@@ -120,7 +120,7 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
 
   const filteredTopics = activeReport.topicBreakdowns.filter((b) => {
     if (topicFilter === 'open') return b.stage !== 'ready';
-    if (topicFilter === 'skinning') return !b.isMindmapPerfect;
+    if (topicFilter === 'skinning') return !b.skinningSkipped && !b.isMindmapPerfect;
     if (topicFilter === 'sr_due') return b.srStatus === 'overdue' || b.srStatus === 'due_soon';
     if (topicFilter === 'illusion') return b.illusionWarning;
     return true;
@@ -152,7 +152,7 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
               Meilensteine &amp; Prüfungsreife
             </h1>
             <p className="text-xs text-slate-300">
-              Pre-Study · Mindmap · 5/5 GRINDE-Skinning · Spaced Repetition · Curveballs · Auswendig · Spicker · Bosskämpfe
+              Pre-Study · Mindmap · 6/6 GRINDE-Skinning · Spaced Repetition · Curveballs · Auswendig · Spicker · Bosskämpfe
             </p>
           </div>
         </div>
@@ -625,10 +625,16 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
                         <span className="font-mono-code text-xs font-bold text-emerald-300">
                           {b.score}% Reife
                         </span>
-                        {b.isMindmapPerfect && (
-                          <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
-                            Mindmap 5/5 perfekt ✓
+                        {b.skinningSkipped ? (
+                          <span className="rounded-full border border-slate-600 bg-slate-800/80 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+                            Mindmap abgewählt
                           </span>
+                        ) : (
+                          b.isMindmapPerfect && (
+                            <span className="rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-200">
+                              Mindmap {b.skinningTotal}/{b.skinningTotal} perfekt ✓
+                            </span>
+                          )
                         )}
                         {b.illusionWarning && (
                           <span
@@ -683,19 +689,22 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
-                            ['pre_study', 'Pre-Study'],
-                            ['mindmap', 'Mindmap'],
-                            ['seminar_details', 'Seminar'],
+                            ['pre_study', 'Pre-Study', b.preStudySkipped],
+                            ['mindmap', 'Mindmap', b.mindmapSkipped],
+                            ['seminar_details', 'Seminar', b.seminarSkipped],
                           ] as const
-                        ).map(([stepId, lbl]) => {
+                        ).map(([stepId, lbl, skipped]) => {
                           const done = Boolean(prog?.workflowSteps?.[stepId]);
                           return (
                             <button
                               key={stepId}
                               type="button"
                               onClick={() => toggleWorkflowStep(b.topic.id, stepId)}
+                              title={skipped ? `${lbl} (abgewählt — Klick zum Aktivieren)` : lbl}
                               className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
-                                done
+                                skipped
+                                  ? 'border-slate-800 bg-slate-950/60 text-slate-500 line-through opacity-65 hover:text-slate-300'
+                                  : done
                                   ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
                                   : 'border-slate-700 bg-slate-900 text-slate-400 hover:text-white'
                               }`}
@@ -711,28 +720,36 @@ export const ExamReadinessTracker: React.FC<ExamReadinessTrackerProps> = ({
                     {/* 2. GRINDE Skinning */}
                     <div className="space-y-1">
                       <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        GRINDE-Skinning ({b.skinningDone}/5)
+                        {b.skinningSkipped
+                          ? 'GRINDE-Skinning (abgewählt)'
+                          : `GRINDE-Skinning (${b.skinningDone}/${b.skinningTotal})`}
                       </div>
-                      <div className="flex flex-wrap gap-1">
-                        {MINDMAP_SKINNING_CRITERIA.map((crit) => {
-                          const checked = Boolean(checklist[crit.id] || b.isMindmapPerfect);
-                          return (
-                            <button
-                              key={crit.id}
-                              type="button"
-                              title={`${crit.letter} · ${crit.title}: ${crit.description}`}
-                              onClick={() => toggleSkinningCriterion(b.topic.id, crit.id)}
-                              className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-                                checked
-                                  ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
-                                  : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-amber-400/50 hover:text-amber-200'
-                              }`}
-                            >
-                              {crit.letter} · {crit.shortTitle}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      {b.skinningSkipped ? (
+                        <div className="rounded-lg border border-dashed border-slate-800 bg-slate-950/40 px-2.5 py-1.5 text-[11px] text-slate-500">
+                          Mindmap &amp; GRINDE-Check für dieses Thema abgewählt
+                        </div>
+                      ) : (
+                        <div className="flex flex-wrap gap-1">
+                          {MINDMAP_SKINNING_CRITERIA.map((crit) => {
+                            const checked = Boolean(checklist[crit.id] || b.isMindmapPerfect);
+                            return (
+                              <button
+                                key={crit.id}
+                                type="button"
+                                title={`${crit.letter} · ${crit.title}: ${crit.description}`}
+                                onClick={() => toggleSkinningCriterion(b.topic.id, crit.id)}
+                                className={`rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                                  checked
+                                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-200'
+                                    : 'border-slate-700 bg-slate-900 text-slate-400 hover:border-amber-400/50 hover:text-amber-200'
+                                }`}
+                              >
+                                {crit.letter} · {crit.shortTitle}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
 
                     {/* 3. Curveballs, Auswendig & SR */}

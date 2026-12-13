@@ -34,7 +34,7 @@ import { isSpeechRecognitionSupported, startGermanDictation } from '../utils/spe
 interface CompanionDockProps {
   activeSubjectId: string;
   focusRealm: FocusRealm;
-  onNavigateToStep: (step: GuideStep) => void;
+  onNavigateToStep: (step: GuideStep, markStarted?: boolean) => void;
   onNavigateDirect: (view: ActiveView, topicId?: string) => void;
   onOpenVoice: (focus: BridgeFocusMode) => void;
 }
@@ -371,13 +371,21 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
             {openCompanion === 'study' && activeStep.kind === 'pendenz' && activePendenz ? (
               <>
-                {activePendenz.status === 'todo' && (
+                {activePendenz.status === 'todo' ? (
                   <button
                     onClick={() => setPendenzStatus(activePendenz.id, 'in_progress')}
                     className="flex items-center gap-1 rounded-xl border border-violet-300 bg-violet-50 px-3 py-2 text-xs font-bold text-violet-800 hover:bg-violet-100 dark:border-violet-400/40 dark:bg-violet-500/15 dark:text-violet-200"
                   >
                     <Play className="h-3.5 w-3.5" />
                     <span>Anfangen</span>
+                  </button>
+                ) : (
+                  <button
+                    onClick={() => onNavigateToStep(activeStep, true)}
+                    className="flex items-center gap-1 rounded-xl border border-emerald-400/50 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:bg-emerald-500/15 dark:text-emerald-200"
+                  >
+                    <span>In Arbeit · Öffnen</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
                   </button>
                 )}
                 <button
@@ -389,9 +397,10 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
                 </button>
                 {activeStep.secondaryStudyView && activeStep.secondaryTopicId && (
                   <button
-                    onClick={() =>
-                      onNavigateDirect(activeStep.secondaryStudyView!, activeStep.secondaryTopicId)
-                    }
+                    onClick={() => {
+                      onNavigateToStep(activeStep, true);
+                      onNavigateDirect(activeStep.secondaryStudyView!, activeStep.secondaryTopicId);
+                    }}
                     className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200"
                   >
                     <BookOpen className="h-3.5 w-3.5" />
@@ -405,7 +414,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
               activeStep.workflowStep ? (
               <>
                 <button
-                  onClick={() => onNavigateToStep(activeStep)}
+                  onClick={() => onNavigateToStep(activeStep, true)}
                   className="game-btn-gold flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold"
                 >
                   <span>Öffnen</span>
@@ -431,7 +440,7 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
             ) : (
               <>
                 <button
-                  onClick={() => onNavigateToStep(activeStep)}
+                  onClick={() => onNavigateToStep(activeStep, true)}
                   className={`flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold ${
                     openCompanion === 'study' ? 'game-btn-gold' : 'game-btn-violet'
                   }`}

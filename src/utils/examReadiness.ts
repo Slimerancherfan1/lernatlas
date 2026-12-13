@@ -12,6 +12,7 @@ import {
 } from '../types/learning';
 import { formatDueCountdown } from './companionGuide';
 import { getDecayStatus } from './spacedRepetition';
+import { isWorkflowStepSkipped } from './workflow';
 
 export interface SkinningCriterionDef {
   id: MindmapSkinningCriterionId;
@@ -25,36 +26,45 @@ export const MINDMAP_SKINNING_CRITERIA: SkinningCriterionDef[] = [
   {
     id: 'grouped',
     letter: 'G',
-    title: 'Gruppiert',
-    shortTitle: 'Gruppiert',
+    title: 'Grouped',
+    shortTitle: 'Grouped',
     description: 'Verwandte Konzepte sind klar geclustert & hierarchisch geordnet.',
+  },
+  {
+    id: 'reflective',
+    letter: 'R',
+    title: 'Reflective',
+    shortTitle: 'Reflective',
+    description:
+      'Spiegelt dein eigenes Verständnis & mentales Modell wider (nicht 1:1 von Folien abgeschrieben).',
   },
   {
     id: 'interconnected',
     letter: 'I',
-    title: 'Verknüpft',
-    shortTitle: 'Verknüpft',
+    title: 'Interconnected',
+    shortTitle: 'Interconnected',
     description: 'Querverbindungen & Pfeile zeigen Zusammenhänge zwischen Ästen.',
   },
   {
     id: 'non_verbal',
     letter: 'N',
-    title: 'Non-verbal / Visuell',
-    shortTitle: 'Visuell',
-    description: 'Viele visuelle Elemente, Symbole & Skizzen statt Textwände.',
+    title: 'Non-verbal',
+    shortTitle: 'Non-verbal',
+    description: 'Visuelle Elemente, Symbole & Skizzen statt Textwände.',
   },
   {
     id: 'directional',
     letter: 'D',
     title: 'Directional',
-    shortTitle: 'Pfad klar',
-    description: 'Klarer Startpunkt & eindeutiger Weg (man weiss sofort, wo man startet und wohin es geht).',
+    shortTitle: 'Directional',
+    description:
+      'Klarer Startpunkt & eindeutiger Lesepfad (man weiss sofort, wo man startet und wohin es geht).',
   },
   {
     id: 'emphasized',
     letter: 'E',
     title: 'Emphasized',
-    shortTitle: 'Betont',
+    shortTitle: 'Emphasized',
     description: 'Wichtigstes ist unterstrichen, farblich hervorgehoben & klar gewichtet.',
   },
 ];
@@ -76,16 +86,17 @@ export function getSkinningProgress(progress?: TopicProgress): {
   total: number;
   isPerfect: boolean;
 } {
+  const total = MINDMAP_SKINNING_CRITERIA.length;
   const checklist = progress?.skinningChecklist;
   const checklistCount = checklist
     ? MINDMAP_SKINNING_CRITERIA.reduce((sum, c) => sum + (checklist[c.id] ? 1 : 0), 0)
     : 0;
   const done =
-    checklistCount > 0 ? checklistCount : progress?.workflowSteps?.skin_mindmap ? 5 : 0;
+    checklistCount > 0 ? checklistCount : progress?.workflowSteps?.skin_mindmap ? total : 0;
   return {
     done,
-    total: MINDMAP_SKINNING_CRITERIA.length,
-    isPerfect: done >= MINDMAP_SKINNING_CRITERIA.length,
+    total,
+    isPerfect: done >= total,
   };
 }
 
@@ -112,7 +123,13 @@ export interface TopicReadinessBreakdown {
   preStudyDone: boolean;
   mindmapDone: boolean;
   seminarDone: boolean;
+  preStudySkipped: boolean;
+  mindmapSkipped: boolean;
+  seminarSkipped: boolean;
+  skinningSkipped: boolean;
+  curveballsSkipped: boolean;
   skinningDone: number;
+  skinningTotal: number;
   isMindmapPerfect: boolean;
   srStatus: 'none' | 'overdue' | 'due_soon' | 'fresh';
   repetitions: number;
@@ -139,6 +156,12 @@ export function computeTopicReadiness(
   state: LearningState
 ): TopicReadinessBreakdown {
   const wf = progress?.workflowSteps ?? {};
+  const preStudySkipped = isWorkflowStepSkipped(progress, 'pre_study');
+  const mindmapSkipped = isWorkflowStepSkipped(progress, 'mindmap');
+  const seminarSkipped = isWorkflowStepSkipped(progress, 'seminar_details');
+  const skinningSkipped = isWorkflowStepSkipped(progress, 'skin_mindmap') || mindmapSkipped;
+  const curveballsSkipped = isWorkflowStepSkipped(progress, 'curveballs_flashcards');
+
   const preStudyDone = Boolean(wf.pre_study);
   const mindmapDone = Boolean(wf.mindmap);
   const seminarDone = Boolean(wf.seminar_details);
@@ -186,10 +209,15 @@ export function computeTopicReadiness(
     topic.primitives.length + (progress?.personalPrimitives?.length ?? 0);
   const flashcardsDone = (progress?.masteredPrimitives ?? []).length;
 
-  // Weighted realistic score (0..100)
+  // Weighted realistic score (0..100), normalized across non-skipped steps
   const foundationPts =
-    (preStudyDone ? 8 : 0) + (mindmapDone ? 10 : 0) + (seminarDone ? 4 : 0); // max 22
-  const skinningPts = (skinning.done / 5) * 18; // max 18
+    (!preStudySkipped && preStudyDone ? 8 : 0) +
+    (!mindmapSkipped && mindmapDone ? 10 : 0) +
+    (!seminarSkipped && seminarDone ? 4 : 0);
+  const foundationMax =
+    (preStudySkipped ? 0 : 8) + (mindmapSkipped ? 0 : 10) + (seminarSkipped ? 0 : 4);
+  const skinningMax = skinningSkipped ? 0 : 18;
+  const skinningPts = skinningSkipped ? 0 : (skinning.done / skinning.total) * 18;
 
   let srPts = 0;
   if (srStatus === 'fresh') srPts = repetitions >= 2 ? 15 : 11;
@@ -218,9 +246,11 @@ export function computeTopicReadiness(
 
   const confPts = confidence > 0 ? (confidence / 5) * 8 : 0; // max 8
 
+  const rawPts = foundationPts + skinningPts + srPts + recallPts + bossPts + confPts;
+  const maxPossible = foundationMax + skinningMax + 15 + 25 + 12 + 8;
   const score = Math.min(
     100,
-    Math.round(foundationPts + skinningPts + srPts + recallPts + bossPts + confPts)
+    Math.round(maxPossible > 0 ? (rawPts / maxPossible) * 100 : 0)
   );
 
   const hasActiveProof =
@@ -229,12 +259,17 @@ export function computeTopicReadiness(
     (confidence >= 4 && !hasActiveProof) ||
     (lastBossRatio !== null && lastBossRatio < 0.6);
 
+  const foundationComplete =
+    (preStudySkipped || preStudyDone) && (mindmapSkipped || mindmapDone);
+  const anyFoundationStarted =
+    preStudyDone || mindmapDone || seminarDone || (!skinningSkipped && skinning.done > 0);
+
   let stage: TopicReadinessBreakdown['stage'] = 'not_started';
-  if (!preStudyDone && !mindmapDone && skinning.done === 0 && repetitions === 0) {
+  if (!anyFoundationStarted && repetitions === 0 && curveballAttempted === 0 && !memorized) {
     stage = 'not_started';
-  } else if (!preStudyDone || !mindmapDone) {
+  } else if (!foundationComplete) {
     stage = 'foundation';
-  } else if (!skinning.isPerfect) {
+  } else if (!skinningSkipped && !skinning.isPerfect) {
     stage = 'skinning';
   } else if (score >= 78 && !illusionWarning && srStatus !== 'overdue') {
     stage = 'ready';
@@ -244,19 +279,22 @@ export function computeTopicReadiness(
 
   let nextStepLabel = 'Pre-Study starten';
   let nextStepView: ActiveView = 'explorer';
-  if (!preStudyDone) {
+  if (!preStudySkipped && !preStudyDone) {
     nextStepLabel = 'Pre-Study machen';
     nextStepView = 'explorer';
-  } else if (!mindmapDone) {
+  } else if (!mindmapSkipped && !mindmapDone) {
     nextStepLabel = 'Mindmap erstellen';
     nextStepView = 'explorer';
-  } else if (!skinning.isPerfect) {
-    nextStepLabel = `GRINDE-Skinning (${skinning.done}/5)`;
+  } else if (!skinningSkipped && !skinning.isPerfect) {
+    nextStepLabel = `GRINDE-Skinning (${skinning.done}/${skinning.total})`;
     nextStepView = 'explorer';
   } else if (srStatus === 'overdue' || srStatus === 'none') {
     nextStepLabel = 'Spaced Repetition auffrischen';
     nextStepView = 'curveball';
-  } else if (curveballAttempted === 0 || (curveballRate !== null && curveballRate < 0.7)) {
+  } else if (
+    !curveballsSkipped &&
+    (curveballAttempted === 0 || (curveballRate !== null && curveballRate < 0.7))
+  ) {
     nextStepLabel = 'Curveballs knacken';
     nextStepView = 'curveball';
   } else if (bossAttempts === 0 || (lastBossRatio !== null && lastBossRatio < 0.7)) {
@@ -277,8 +315,14 @@ export function computeTopicReadiness(
     preStudyDone,
     mindmapDone,
     seminarDone,
+    preStudySkipped,
+    mindmapSkipped,
+    seminarSkipped,
+    skinningSkipped,
+    curveballsSkipped,
     skinningDone: skinning.done,
-    isMindmapPerfect: skinning.isPerfect,
+    skinningTotal: skinning.total,
+    isMindmapPerfect: skinningSkipped ? false : skinning.isPerfect,
     srStatus,
     repetitions,
     curveballPassed,
@@ -393,18 +437,39 @@ export function computeSubjectReadiness(
       : null;
   const lastAttempt = bossRuns[0] ?? null;
 
-  // Pillar 1: Foundation (Pre-Study + Mindmap + Seminar) -> 20%
-  const foundationSum = breakdowns.reduce(
-    (s, b) =>
-      s + (b.preStudyDone ? 0.4 : 0) + (b.mindmapDone ? 0.45 : 0) + (b.seminarDone ? 0.15 : 0),
+  // Pillar 1: Foundation (Pre-Study + Mindmap + Seminar) -> 20% (over non-skipped steps)
+  let foundationApplicableCount = 0;
+  const foundationSum = breakdowns.reduce((s, b) => {
+    const wPre = b.preStudySkipped ? 0 : 0.4;
+    const wMind = b.mindmapSkipped ? 0 : 0.45;
+    const wSem = b.seminarSkipped ? 0 : 0.15;
+    const wTotal = wPre + wMind + wSem;
+    if (wTotal <= 0) return s;
+    foundationApplicableCount += 1;
+    const earned =
+      (b.preStudyDone && !b.preStudySkipped ? wPre : 0) +
+      (b.mindmapDone && !b.mindmapSkipped ? wMind : 0) +
+      (b.seminarDone && !b.seminarSkipped ? wSem : 0);
+    return s + earned / wTotal;
+  }, 0);
+  const allFoundationSkipped = breakdowns.length > 0 && foundationApplicableCount === 0;
+  const foundationPct =
+    foundationApplicableCount > 0
+      ? Math.round((foundationSum / foundationApplicableCount) * 100)
+      : 100;
+
+  // Pillar 2: GRINDE Skinning -> 15% (over topics where skinning is not skipped)
+  const skinningApplicable = breakdowns.filter((b) => !b.skinningSkipped);
+  const allSkinningSkipped = breakdowns.length > 0 && skinningApplicable.length === 0;
+  const skinningSum = skinningApplicable.reduce(
+    (s, b) => s + b.skinningDone / Math.max(1, b.skinningTotal),
     0
   );
-  const foundationPct = Math.round((foundationSum / count) * 100);
-
-  // Pillar 2: GRINDE Skinning -> 15%
-  const skinningSum = breakdowns.reduce((s, b) => s + b.skinningDone / 5, 0);
-  const skinningPct = Math.round((skinningSum / count) * 100);
-  const perfectMindmaps = breakdowns.filter((b) => b.isMindmapPerfect).length;
+  const skinningPct =
+    skinningApplicable.length > 0
+      ? Math.round((skinningSum / skinningApplicable.length) * 100)
+      : 100;
+  const perfectMindmaps = skinningApplicable.filter((b) => b.isMindmapPerfect).length;
 
   // Pillar 3: Spaced Repetition & Freshness -> 15%
   const srSum = breakdowns.reduce((s, b) => {
@@ -457,35 +522,47 @@ export function computeSubjectReadiness(
     (avgConf * 0.45 + spickerPart * 0.35 + extraPart * 0.2) * 100
   );
 
+  const activeScoreTerms: Array<{ pct: number; weight: number }> = [
+    ...(!allFoundationSkipped ? [{ pct: foundationPct, weight: 0.2 }] : []),
+    ...(!allSkinningSkipped ? [{ pct: skinningPct, weight: 0.15 }] : []),
+    { pct: srPct, weight: 0.15 },
+    { pct: recallPct, weight: 0.22 },
+    { pct: bossPct, weight: 0.18 },
+    { pct: safetyPct, weight: 0.1 },
+  ];
+  const totalWeight = activeScoreTerms.reduce((sum, item) => sum + item.weight, 0);
   const overallScore = Math.min(
     100,
     Math.round(
-      foundationPct * 0.2 +
-        skinningPct * 0.15 +
-        srPct * 0.15 +
-        recallPct * 0.22 +
-        bossPct * 0.18 +
-        safetyPct * 0.1
+      totalWeight > 0
+        ? activeScoreTerms.reduce((sum, item) => sum + item.pct * item.weight, 0) / totalWeight
+        : 0
     )
   );
 
-  // Honest blockers
+  // Honest blockers (only count non-skipped steps)
   const blockers: string[] = [];
-  const missingPreStudy = breakdowns.filter((b) => !b.preStudyDone).length;
-  const missingMindmaps = breakdowns.filter((b) => !b.mindmapDone).length;
-  const unskinnedCount = breakdowns.filter((b) => b.mindmapDone && !b.isMindmapPerfect).length;
+  const requiredPreStudy = breakdowns.filter((b) => !b.preStudySkipped);
+  const missingPreStudy = requiredPreStudy.filter((b) => !b.preStudyDone).length;
+  const requiredMindmaps = breakdowns.filter((b) => !b.mindmapSkipped);
+  const missingMindmaps = requiredMindmaps.filter((b) => !b.mindmapDone).length;
+  const unskinnedCount = skinningApplicable.filter(
+    (b) => b.mindmapDone && !b.isMindmapPerfect
+  ).length;
   const unmemorizedCount = breakdowns.filter((b) => !b.memorized).length;
   const illusionTopics = breakdowns.filter((b) => b.illusionWarning);
   const testedCurveballsCount = breakdowns.filter((b) => b.curveballAttempted > 0).length;
 
   if (missingPreStudy > 0) {
-    blockers.push(`${missingPreStudy}/${subjectTopics.length} Themen noch ohne Pre-Study`);
+    blockers.push(`${missingPreStudy}/${requiredPreStudy.length} Themen noch ohne Pre-Study`);
   }
   if (missingMindmaps > 0) {
-    blockers.push(`${missingMindmaps}/${subjectTopics.length} Mindmaps noch nicht erstellt`);
+    blockers.push(`${missingMindmaps}/${requiredMindmaps.length} Mindmaps noch nicht erstellt`);
   }
   if (unskinnedCount > 0) {
-    blockers.push(`${unskinnedCount} Mindmap(s) noch nicht komplett geskinnt (5/5 GRINDE)`);
+    blockers.push(
+      `${unskinnedCount} Mindmap(s) noch nicht komplett geskinnt (${MINDMAP_SKINNING_CRITERIA.length}/${MINDMAP_SKINNING_CRITERIA.length} GRINDE)`
+    );
   }
   if (overdueCount > 0) {
     blockers.push(`${overdueCount} Thema/Themen in Spaced Repetition überfällig`);
@@ -549,15 +626,21 @@ export function computeSubjectReadiness(
       id: 'foundation',
       label: 'Pre-Study & Mindmaps',
       pct: foundationPct,
-      detail: `${subjectTopics.length - missingMindmaps}/${subjectTopics.length} Mindmaps`,
-      status: toStatus(foundationPct),
+      detail: allFoundationSkipped
+        ? 'Für dieses Fach abgewählt'
+        : requiredMindmaps.length > 0
+        ? `${requiredMindmaps.length - missingMindmaps}/${requiredMindmaps.length} Mindmaps`
+        : `${requiredPreStudy.length - missingPreStudy}/${requiredPreStudy.length} Pre-Study`,
+      status: allFoundationSkipped ? 'good' : toStatus(foundationPct),
     },
     {
       id: 'skinning',
       label: 'Mindmap-Skinning (GRINDE)',
       pct: skinningPct,
-      detail: `${perfectMindmaps}/${subjectTopics.length} perfekt (5/5)`,
-      status: toStatus(skinningPct),
+      detail: allSkinningSkipped
+        ? 'Für dieses Fach abgewählt'
+        : `${perfectMindmaps}/${skinningApplicable.length} perfekt (${MINDMAP_SKINNING_CRITERIA.length}/${MINDMAP_SKINNING_CRITERIA.length})`,
+      status: allSkinningSkipped ? 'good' : toStatus(skinningPct),
     },
     {
       id: 'sr',
@@ -624,7 +707,7 @@ export function computeSubjectReadiness(
     });
   }
 
-  const nextPreStudy = breakdowns.find((b) => !b.preStudyDone);
+  const nextPreStudy = breakdowns.find((b) => !b.preStudySkipped && !b.preStudyDone);
   dailyRoutine.push({
     id: `prestudy-base-${subjectId}`,
     title: nextPreStudy
@@ -632,35 +715,45 @@ export function computeSubjectReadiness(
       : 'Pre-Study Basis komplett abgeschlossen',
     detail: nextPreStudy
       ? 'Vor dem Vertiefen kurz Unterlagen & Grobstruktur überfliegen.'
-      : 'Alle Themen dieses Fachs sind vorab gesichtet.',
+      : 'Alle aktiven Themen dieses Fachs sind vorab gesichtet.',
     effortMinutes: nextPreStudy ? 20 : 0,
     done: !nextPreStudy,
     topicId: nextPreStudy?.topic.id,
     targetView: 'explorer',
   });
 
-  const phase1Items: StudyPlanItem[] = breakdowns.map((b) => ({
-    id: `p1-${b.topic.id}`,
-    title: `Thema ${b.topic.number}: ${b.topic.title}`,
-    detail:
-      b.preStudyDone && b.mindmapDone
-        ? 'Pre-Study & Mindmap stehen'
-        : !b.preStudyDone
-        ? 'Pre-Study fehlt → dann eigene Mindmap zeichnen'
-        : 'Eigene Mindmap von aussen nach innen fertigstellen',
-    effortMinutes: b.preStudyDone && b.mindmapDone ? 0 : !b.preStudyDone ? 45 : 30,
-    done: b.preStudyDone && b.mindmapDone,
-    topicId: b.topic.id,
-    targetView: 'explorer',
-  }));
+  const phase1Items: StudyPlanItem[] = breakdowns
+    .filter((b) => !(b.preStudySkipped && b.mindmapSkipped))
+    .map((b) => {
+      const preDoneOrSkipped = b.preStudySkipped || b.preStudyDone;
+      const mindDoneOrSkipped = b.mindmapSkipped || b.mindmapDone;
+      const bothDone = preDoneOrSkipped && mindDoneOrSkipped;
+      return {
+        id: `p1-${b.topic.id}`,
+        title: `Thema ${b.topic.number}: ${b.topic.title}`,
+        detail: bothDone
+          ? 'Basis-Schritte stehen'
+          : !preDoneOrSkipped
+          ? b.mindmapSkipped
+            ? 'Pre-Study noch offen'
+            : 'Pre-Study fehlt → dann eigene Mindmap zeichnen'
+          : 'Eigene Mindmap von aussen nach innen fertigstellen',
+        effortMinutes: bothDone ? 0 : !preDoneOrSkipped && !b.mindmapSkipped ? 45 : !preDoneOrSkipped ? 20 : 30,
+        done: bothDone,
+        topicId: b.topic.id,
+        targetView: 'explorer',
+      };
+    });
 
-  const phase2Items: StudyPlanItem[] = breakdowns.map((b) => ({
+  const phase2Items: StudyPlanItem[] = skinningApplicable.map((b) => ({
     id: `p2-${b.topic.id}`,
-    title: `GRINDE-Skinning: ${b.topic.title} (${b.skinningDone}/5)`,
+    title: `GRINDE-Skinning: ${b.topic.title} (${b.skinningDone}/${b.skinningTotal})`,
     detail: b.isMindmapPerfect
-      ? 'Mindmap ist perfekt geskinnt (G·I·N·D·E erfüllt)'
-      : 'Prüfe Gruppierung, Verknüpfung, visuelle Symbole, Lesepfad & Betonung',
-    effortMinutes: b.isMindmapPerfect ? 0 : Math.max(10, (5 - b.skinningDone) * 6),
+      ? 'Mindmap ist perfekt geskinnt (G·R·I·N·D·E erfüllt)'
+      : 'Prüfe Grouped, Reflective, Interconnected, Non-verbal, Directional & Emphasized',
+    effortMinutes: b.isMindmapPerfect
+      ? 0
+      : Math.max(10, (b.skinningTotal - b.skinningDone) * 6),
     done: b.isMindmapPerfect,
     topicId: b.topic.id,
     targetView: 'explorer',
@@ -722,18 +815,26 @@ export function computeSubjectReadiness(
   ];
 
   const phases: StudyPlanPhase[] = [
-    {
-      id: 'phase-1',
-      title: 'Phase 1 · Fundament (Pre-Study & Mindmap)',
-      subtitle: 'Immer zuerst: Überblick gewinnen & Grundstruktur von aussen nach innen bauen.',
-      items: phase1Items,
-    },
-    {
-      id: 'phase-2',
-      title: 'Phase 2 · Mindmap-Skinning (GRINDE)',
-      subtitle: 'Erst wenn alle 5 Punkte sitzen, stimmt die Mindmap wirklich für den Langzeitabruf.',
-      items: phase2Items,
-    },
+    ...(phase1Items.length > 0
+      ? [
+          {
+            id: 'phase-1',
+            title: 'Phase 1 · Fundament (Pre-Study & Mindmap)',
+            subtitle: 'Immer zuerst: Überblick gewinnen & Grundstruktur von aussen nach innen bauen.',
+            items: phase1Items,
+          },
+        ]
+      : []),
+    ...(phase2Items.length > 0
+      ? [
+          {
+            id: 'phase-2',
+            title: 'Phase 2 · Mindmap-Skinning (GRINDE)',
+            subtitle: `Erst wenn alle ${MINDMAP_SKINNING_CRITERIA.length} Punkte sitzen, stimmt die Mindmap wirklich für den Langzeitabruf.`,
+            items: phase2Items,
+          },
+        ]
+      : []),
     {
       id: 'phase-3',
       title: 'Phase 3 · Curveballs, Auswendig & Spicker',
@@ -830,16 +931,22 @@ export function computeSubjectMilestones(
   const claimedSet = new Set(state.profile.claimedSubjectMilestoneIds ?? []);
   const totalTopics = Math.max(1, report.topicBreakdowns.length);
 
-  const foundationTopicsDone = report.topicBreakdowns.filter(
-    (b) => b.preStudyDone && b.mindmapDone
+  const foundationApplicable = report.topicBreakdowns.filter(
+    (b) => !(b.preStudySkipped && b.mindmapSkipped)
+  );
+  const foundationTopicsDone = foundationApplicable.filter(
+    (b) => (b.preStudySkipped || b.preStudyDone) && (b.mindmapSkipped || b.mindmapDone)
   ).length;
   const foundationPct = report.pillars.find((p) => p.id === 'foundation')?.pct ?? 0;
   const foundationDone =
-    foundationTopicsDone === totalTopics && foundationPct >= 85;
+    foundationApplicable.length > 0 &&
+    foundationTopicsDone === foundationApplicable.length &&
+    foundationPct >= 85;
 
-  const perfectSkinningCount = report.topicBreakdowns.filter((b) => b.isMindmapPerfect).length;
+  const skinningApplicable = report.topicBreakdowns.filter((b) => !b.skinningSkipped);
+  const perfectSkinningCount = skinningApplicable.filter((b) => b.isMindmapPerfect).length;
   const skinningPct = report.pillars.find((p) => p.id === 'skinning')?.pct ?? 0;
-  const skinningDone = skinningPct >= 80;
+  const skinningDone = skinningApplicable.length > 0 && skinningPct >= 80;
 
   const overdueCount = report.topicBreakdowns.filter((b) => b.srStatus === 'overdue').length;
   const freshOrDueSoonCount = report.topicBreakdowns.filter(
@@ -898,10 +1005,16 @@ export function computeSubjectMilestones(
       shortTitle: 'Basislager',
       title: '1. Basislager · Fundament',
       subtitle: 'Pre-Study & eigene Mindmaps',
-      detail: `Erledige Pre-Study und eigene Mindmap-Grundstruktur für alle ${totalTopics} Themen in ${report.subjectName}.`,
+      detail: `Erledige Pre-Study und eigene Mindmap-Grundstruktur für alle aktiven Themen in ${report.subjectName}.`,
       isDone: foundationDone,
-      progressPct: Math.min(100, Math.round((foundationTopicsDone / totalTopics) * 100)),
-      progressText: `${foundationTopicsDone}/${totalTopics} Themen`,
+      progressPct:
+        foundationApplicable.length > 0
+          ? Math.min(100, Math.round((foundationTopicsDone / foundationApplicable.length) * 100))
+          : 0,
+      progressText:
+        foundationApplicable.length > 0
+          ? `${foundationTopicsDone}/${foundationApplicable.length} Themen`
+          : 'Abgewählt',
       rewardXp: 35,
       rewardCoins: 20,
       rewardSp: 0,
@@ -913,10 +1026,17 @@ export function computeSubjectMilestones(
       shortTitle: 'GRINDE',
       title: '2. Schmiede · GRINDE-Skinning',
       subtitle: 'Mindmaps visuell schärfen',
-      detail: 'Bringe die Mindmaps in diesem Fach auf mindestens 80% GRINDE-Qualität (Gruppiert, Verknüpft, Visuell, Pfad, Betont).',
+      detail:
+        'Bringe die Mindmaps in diesem Fach auf mindestens 80% GRINDE-Qualität (Grouped, Reflective, Interconnected, Non-verbal, Directional, Emphasized).',
       isDone: skinningDone,
-      progressPct: Math.min(100, Math.round((skinningPct / 80) * 100)),
-      progressText: `${perfectSkinningCount}/${totalTopics} perfekt (${skinningPct}%)`,
+      progressPct:
+        skinningApplicable.length > 0
+          ? Math.min(100, Math.round((skinningPct / 80) * 100))
+          : 0,
+      progressText:
+        skinningApplicable.length > 0
+          ? `${perfectSkinningCount}/${skinningApplicable.length} perfekt (${skinningPct}%)`
+          : 'Abgewählt',
       rewardXp: 45,
       rewardCoins: 25,
       rewardSp: 0,

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
+  Ban,
   BookOpen,
   Check,
   CheckCircle2,
@@ -16,9 +17,12 @@ import {
   Lightbulb,
   Link2,
   Loader2,
+  Play,
   Plus,
+  RotateCcw,
   RotateCw,
   Sparkles,
+  Square,
   Star,
   Swords,
   Trash2,
@@ -34,9 +38,14 @@ import {
 import { useLearningStore } from '../store/useLearningStore';
 import { StudyWorkflowStepId, TopicRegion } from '../types/learning';
 import { downloadMarkdownFile, exportTopicToObsidianMarkdown } from '../utils/obsidian';
+import { formatWorkedAt } from '../utils/companionGuide';
 import { getSkinningProgress, MINDMAP_SKINNING_CRITERIA } from '../utils/examReadiness';
 import { formatRelativeDue } from '../utils/spacedRepetition';
-import { getCompletedWorkflowCount, STUDY_WORKFLOW_STEPS } from '../utils/workflow';
+import {
+  getWorkflowProgressCounts,
+  isWorkflowStepSkipped,
+  STUDY_WORKFLOW_STEPS,
+} from '../utils/workflow';
 
 interface TopicExplorerProps {
   topic: TopicRegion;
@@ -63,9 +72,14 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
     toggleLernziel,
     togglePrimitiveMastered,
     toggleWorkflowStep,
+    toggleWorkflowStepSkipped,
     toggleSkinningCriterion,
     setTopicConfidence,
     toggleTopicMemorized,
+    togglePendenzSubtask,
+    addPendenzSubtask,
+    setPendenzActiveSubtask,
+    setPendenzStatus,
     setResourceLink,
     addTopicResource,
     deleteTopicResource,
@@ -111,6 +125,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
   const [newPrimTerm, setNewPrimTerm] = useState('');
   const [newPrimDef, setNewPrimDef] = useState('');
   const [newPrimExample, setNewPrimExample] = useState('');
+  const [inlineSubtaskInputs, setInlineSubtaskInputs] = useState<Record<string, string>>({});
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -210,8 +225,19 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
 
   const allBranches = [...topic.boneStructure, ...(progress?.personalBranches ?? [])];
   const allPrimitives = [...topic.primitives, ...(progress?.personalPrimitives ?? [])];
-  const wfDoneCount = getCompletedWorkflowCount(progress);
+  const wfCounts = getWorkflowProgressCounts(progress);
+  const wfDoneCount = wfCounts.done;
+  const wfTotalCount = wfCounts.total;
   const skinningStatus = getSkinningProgress(progress);
+  const mindmapSkipped = isWorkflowStepSkipped(progress, 'mindmap');
+  const skinningSkipped = isWorkflowStepSkipped(progress, 'skin_mindmap') || mindmapSkipped;
+  const linkedOpenPendenzen = (state.pendenzen ?? []).filter(
+    (p) =>
+      p.status !== 'done' &&
+      (p.linkedTopicIds?.includes(topic.id) ||
+        (p.subjectId === topic.subjectId &&
+          allTopics.filter((t) => t.subjectId === topic.subjectId).length === 1))
+  );
 
   const handleToggleBranch = (branchId: string) => {
     setExpandedBranches((prev) => {
@@ -371,7 +397,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
             <div>
               <div className="text-[11px] text-slate-400">Ablauf</div>
               <div className="font-mono-code text-lg font-bold text-amber-300">
-                {wfDoneCount}/5
+                {wfDoneCount}/{wfTotalCount}
               </div>
             </div>
             <div className="h-8 w-px bg-slate-700" />
@@ -426,31 +452,205 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
         )}
       </div>
 
-      {/* 5-Schritte-Lernablauf Pipeline */}
+      {/* Linked Active Quests & Unterschritte */}
+      {linkedOpenPendenzen.length > 0 && (
+        <div className="rounded-2xl border border-emerald-400/35 bg-gradient-to-br from-[#132238] via-[#121a2d] to-[#101829] p-5 shadow-lg">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="flex items-center gap-2 font-display text-base font-bold text-emerald-200 sm:text-lg">
+                <CheckCircle2 className="h-5 w-5 text-emerald-400" />
+                <span>Aktive Quests &amp; Unterschritte zu diesem Thema</span>
+              </h2>
+              <p className="text-xs text-slate-400">
+                Wähle den Unterschritt, an dem du gerade arbeitest, oder hake erledigte Punkte direkt hier ab.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-3">
+            {linkedOpenPendenzen.map((pend) => {
+              const subs = pend.subtasks ?? [];
+              const doneSubs = subs.filter((s) => s.done).length;
+              const workedTxt = formatWorkedAt(pend.lastWorkedAt ?? pend.startedAt);
+              return (
+                <div
+                  key={pend.id}
+                  className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-4 space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                          pend.status === 'in_progress'
+                            ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                            : 'border border-amber-400/40 bg-amber-500/15 text-amber-200'
+                        }`}
+                      >
+                        {pend.status === 'in_progress' ? '● In Arbeit' : 'Offen'}
+                      </span>
+                      {workedTxt && (
+                        <span className="text-[11px] text-slate-400">
+                          Zuletzt bearbeitet: {workedTxt}
+                        </span>
+                      )}
+                      <span className="text-sm font-bold text-white">{pend.title}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {subs.length > 0 && (
+                        <span className="rounded-full bg-slate-800 px-2.5 py-0.5 font-mono-code text-[11px] font-bold text-emerald-300">
+                          {doneSubs}/{subs.length} Unterschritte
+                        </span>
+                      )}
+                      {pend.status === 'todo' && (
+                        <button
+                          type="button"
+                          onClick={() => setPendenzStatus(pend.id, 'in_progress')}
+                          className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25"
+                        >
+                          <Play className="h-3 w-3" />
+                          <span>Anfangen</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setPendenzStatus(pend.id, 'done')}
+                        className="inline-flex items-center gap-1 rounded-lg bg-emerald-400 px-2.5 py-1 text-[11px] font-bold text-slate-950 hover:brightness-110"
+                      >
+                        <Check className="h-3 w-3" />
+                        <span>Quest abschliessen</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {subs.length > 0 && (
+                    <div className="grid gap-1.5 sm:grid-cols-2">
+                      {subs.map((sub) => {
+                        const isActiveSub = !sub.done && pend.activeSubtaskId === sub.id;
+                        const subWorked = formatWorkedAt(sub.workedAt);
+                        return (
+                          <div
+                            key={sub.id}
+                            className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs transition ${
+                              sub.done
+                                ? 'border-emerald-500/30 bg-emerald-950/20 text-slate-400'
+                                : isActiveSub
+                                ? 'border-amber-400/60 bg-amber-500/10 text-white'
+                                : 'border-slate-800 bg-slate-950/60 text-slate-200'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => togglePendenzSubtask(pend.id, sub.id)}
+                              className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                            >
+                              {sub.done ? (
+                                <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                              ) : (
+                                <Square className="h-4 w-4 shrink-0 text-slate-500" />
+                              )}
+                              <span className={`truncate ${sub.done ? 'line-through text-slate-500' : 'font-semibold'}`}>
+                                {sub.label}
+                              </span>
+                            </button>
+                            {!sub.done && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendenzActiveSubtask(pend.id, isActiveSub ? null : sub.id)
+                                }
+                                className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                                  isActiveSub
+                                    ? 'bg-amber-400 text-slate-950'
+                                    : 'border border-slate-700 bg-slate-800 text-slate-300 hover:border-amber-400/50 hover:text-amber-200'
+                                }`}
+                              >
+                                {isActiveSub ? '● In Arbeit' : 'Daran arbeiten'}
+                              </button>
+                            )}
+                            {sub.done && subWorked && (
+                              <span className="shrink-0 text-[10px] text-emerald-400/80">
+                                {subWorked}
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={inlineSubtaskInputs[pend.id] ?? ''}
+                      onChange={(e) =>
+                        setInlineSubtaskInputs((prev) => ({
+                          ...prev,
+                          [pend.id]: e.target.value,
+                        }))
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && inlineSubtaskInputs[pend.id]?.trim()) {
+                          e.preventDefault();
+                          addPendenzSubtask(pend.id, inlineSubtaskInputs[pend.id]);
+                          setInlineSubtaskInputs((prev) => ({ ...prev, [pend.id]: '' }));
+                        }
+                      }}
+                      placeholder="+ Unterschritt hinzufügen (z.B. Folien kürzen)..."
+                      className="flex-1 rounded-lg border border-slate-700 bg-slate-950/70 px-3 py-1.5 text-xs text-white placeholder:text-slate-500 focus:border-amber-400/60 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!inlineSubtaskInputs[pend.id]?.trim()) return;
+                        addPendenzSubtask(pend.id, inlineSubtaskInputs[pend.id]);
+                        setInlineSubtaskInputs((prev) => ({ ...prev, [pend.id]: '' }));
+                      }}
+                      className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:border-amber-400/50"
+                    >
+                      + Schritt
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Lernablauf Pipeline (abwählbar pro Schritt) */}
       <div className="rounded-2xl border border-amber-400/35 bg-[#121a2d] p-5 shadow-lg">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="flex items-center gap-2 font-display text-base font-bold text-amber-100 sm:text-lg">
               <Layers className="h-5 w-5 text-amber-400" />
-              <span>Dein 5-Schritte-Lernablauf (Erst abhaken = XP &amp; Münzen)</span>
+              <span>Dein Lernablauf (Schritte einzeln abwählbar · abhaken = XP &amp; Münzen)</span>
             </h2>
             <p className="text-xs text-slate-400">
-              Pre-Study → eigene Mindmap → Seminar-Details → Mindmap skinnen → Curveballs &amp; Flashcards
+              Pre-Study → eigene Mindmap → Seminar-Details → Mindmap skinnen → Curveballs &amp; Flashcards (nicht benötigte Schritte einfach mit «Nicht nötig» abwählen)
             </p>
           </div>
-          <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 font-mono-code text-xs font-bold text-emerald-200">
-            {wfDoneCount} / 5 abgeschlossen
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {wfCounts.skipped > 0 && (
+              <span className="rounded-full border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-semibold text-slate-400">
+                {wfCounts.skipped} abgewählt
+              </span>
+            )}
+            <span className="rounded-full border border-emerald-400/35 bg-emerald-500/15 px-3 py-1 font-mono-code text-xs font-bold text-emerald-200">
+              {wfDoneCount} / {wfTotalCount} abgeschlossen
+            </span>
+          </div>
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           {STUDY_WORKFLOW_STEPS.map((step) => {
             const done = Boolean(progress?.workflowSteps?.[step.id]);
+            const skipped = isWorkflowStepSkipped(progress, step.id);
             return (
               <div
                 key={step.id}
                 className={`flex flex-col justify-between rounded-xl border p-3.5 transition ${
-                  done
+                  skipped
+                    ? 'border-slate-800/80 bg-slate-950/50 opacity-65'
+                    : done
                     ? 'border-emerald-400/50 bg-emerald-950/25'
                     : 'border-slate-800 bg-slate-900/70 hover:border-amber-400/40'
                 }`}
@@ -459,53 +659,89 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                   <div className="flex items-start justify-between gap-2">
                     <span
                       className={`text-xs font-bold ${
-                        done ? 'text-emerald-200' : 'text-amber-200'
+                        skipped
+                          ? 'line-through text-slate-500'
+                          : done
+                          ? 'text-emerald-200'
+                          : 'text-amber-200'
                       }`}
                     >
                       {step.title}
                     </span>
-                    <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono-code text-[10px] text-amber-300">
-                      +{step.xp} / +{step.coins}M
-                    </span>
+                    {skipped ? (
+                      <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] font-semibold text-slate-400">
+                        Optional
+                      </span>
+                    ) : (
+                      <span className="shrink-0 rounded bg-slate-800 px-1.5 py-0.5 font-mono-code text-[10px] text-amber-300">
+                        +{step.xp} / +{step.coins}M
+                      </span>
+                    )}
                   </div>
                   <p className="mt-1.5 text-[11px] leading-snug text-slate-400">
-                    {step.description}
+                    {skipped ? 'Für dieses Thema/Projekt als nicht nötig abgewählt.' : step.description}
                   </p>
                 </div>
 
                 <div className="mt-3 flex flex-col gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => handleWorkflowQuickAction(step.id)}
-                    className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-400/50 hover:text-sky-200"
-                  >
-                    <span>
-                      {step.id === 'pre_study'
-                        ? 'PDFs ansehen'
-                        : step.id === 'mindmap'
-                        ? 'Struktur öffnen'
-                        : step.id === 'seminar_details'
-                        ? 'Notizen / Details'
-                        : step.id === 'skin_mindmap'
-                        ? copiedBtn === 'skin'
-                          ? 'Skin-Prompt kopiert!'
-                          : 'Skinning in Gemini'
-                        : 'Curveballs starten'}
-                    </span>
-                    {step.id === 'skin_mindmap' && <ExternalLink className="h-3 w-3" />}
-                  </button>
+                  {!skipped && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleWorkflowQuickAction(step.id)}
+                        className="flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1 text-[11px] font-semibold text-slate-200 hover:border-sky-400/50 hover:text-sky-200"
+                      >
+                        <span>
+                          {step.id === 'pre_study'
+                            ? 'PDFs ansehen'
+                            : step.id === 'mindmap'
+                            ? 'Struktur öffnen'
+                            : step.id === 'seminar_details'
+                            ? 'Notizen / Details'
+                            : step.id === 'skin_mindmap'
+                            ? copiedBtn === 'skin'
+                              ? 'Skin-Prompt kopiert!'
+                              : 'Skinning in Gemini'
+                            : 'Curveballs starten'}
+                        </span>
+                        {step.id === 'skin_mindmap' && <ExternalLink className="h-3 w-3" />}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleWorkflowStep(topic.id, step.id)}
+                        className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition ${
+                          done
+                            ? 'bg-emerald-400 text-slate-950 hover:brightness-95'
+                            : 'border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-400 hover:text-slate-950'
+                        }`}
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>{done ? 'Abgehakt ✓' : 'Abschliessen'}</span>
+                      </button>
+                    </>
+                  )}
 
                   <button
                     type="button"
-                    onClick={() => toggleWorkflowStep(topic.id, step.id)}
-                    className={`flex items-center justify-center gap-1 rounded-lg py-1.5 text-xs font-bold transition ${
-                      done
-                        ? 'bg-emerald-400 text-slate-950 hover:brightness-95'
-                        : 'border border-amber-400/40 bg-amber-500/15 text-amber-200 hover:bg-amber-400 hover:text-slate-950'
+                    onClick={() => toggleWorkflowStepSkipped(topic.id, step.id)}
+                    className={`flex items-center justify-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition ${
+                      skipped
+                        ? 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                        : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-600 hover:text-slate-200'
                     }`}
                   >
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{done ? 'Abgehakt ✓' : 'Abschliessen'}</span>
+                    {skipped ? (
+                      <>
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Wieder aktivieren</span>
+                      </>
+                    ) : (
+                      <>
+                        <Ban className="h-3 w-3" />
+                        <span>Nicht nötig</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -513,48 +749,70 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
           })}
         </div>
 
-        {/* GRINDE Skinning + Sicherheit + Auswendig */}
+        {/* GRINDE Skinning (6 English Criteria) + Sicherheit + Auswendig */}
         <div className="mt-4 grid gap-3 border-t border-slate-800/80 pt-4 lg:grid-cols-12">
           <div className="space-y-2 lg:col-span-7">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-bold uppercase tracking-wider text-sky-300">
                 Mindmap-Qualität (GRINDE-Check)
               </span>
-              <span
-                className={`rounded-full px-2.5 py-0.5 font-mono-code text-[11px] font-bold ${
-                  skinningStatus.isPerfect
-                    ? 'bg-emerald-500/20 text-emerald-200'
-                    : 'bg-slate-800 text-amber-200'
-                }`}
-              >
-                {skinningStatus.done}/5 {skinningStatus.isPerfect ? 'Perfekt geskinnt ✓' : 'offen'}
-              </span>
+              {!skinningSkipped && (
+                <span
+                  className={`rounded-full px-2.5 py-0.5 font-mono-code text-[11px] font-bold ${
+                    skinningStatus.isPerfect
+                      ? 'bg-emerald-500/20 text-emerald-200'
+                      : 'bg-slate-800 text-amber-200'
+                  }`}
+                >
+                  {skinningStatus.done}/{skinningStatus.total}{' '}
+                  {skinningStatus.isPerfect ? 'Perfekt geskinnt ✓' : 'offen'}
+                </span>
+              )}
             </div>
-            <div className="grid gap-1.5 sm:grid-cols-5">
-              {MINDMAP_SKINNING_CRITERIA.map((crit) => {
-                const checked = Boolean(
-                  progress?.skinningChecklist?.[crit.id] || skinningStatus.isPerfect
-                );
-                return (
-                  <button
-                    key={crit.id}
-                    type="button"
-                    title={crit.description}
-                    onClick={() => toggleSkinningCriterion(topic.id, crit.id)}
-                    className={`rounded-xl border p-2 text-left transition ${
-                      checked
-                        ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
-                        : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/50'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between text-xs font-bold">
-                      <span>{crit.letter} · {crit.shortTitle}</span>
-                      {checked && <Check className="h-3.5 w-3.5 text-emerald-300" />}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
+            {skinningSkipped ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-700 bg-slate-900/50 px-3 py-2.5 text-xs text-slate-400">
+                <span>Mindmap &amp; GRINDE-Check für dieses Thema abgewählt.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (mindmapSkipped) toggleWorkflowStepSkipped(topic.id, 'mindmap');
+                    if (isWorkflowStepSkipped(progress, 'skin_mindmap')) {
+                      toggleWorkflowStepSkipped(topic.id, 'skin_mindmap');
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[11px] font-bold text-sky-200 hover:bg-sky-500/25"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Wieder aktivieren</span>
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-1.5 sm:grid-cols-3 lg:grid-cols-6">
+                {MINDMAP_SKINNING_CRITERIA.map((crit) => {
+                  const checked = Boolean(
+                    progress?.skinningChecklist?.[crit.id] || skinningStatus.isPerfect
+                  );
+                  return (
+                    <button
+                      key={crit.id}
+                      type="button"
+                      title={crit.description}
+                      onClick={() => toggleSkinningCriterion(topic.id, crit.id)}
+                      className={`rounded-xl border p-2 text-left transition ${
+                        checked
+                          ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
+                          : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/50'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1 text-xs font-bold">
+                        <span className="truncate">{crit.letter} · {crit.shortTitle}</span>
+                        {checked && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3 lg:col-span-5">

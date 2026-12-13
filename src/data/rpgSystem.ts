@@ -6,7 +6,7 @@ import {
 } from '../types/learning';
 import { getSkinningProgress } from '../utils/examReadiness';
 import { getLevelInfo } from '../utils/spacedRepetition';
-import { getCompletedWorkflowCount, WORLD_ITEMS } from '../utils/workflow';
+import { getWorkflowProgressCounts, WORLD_ITEMS } from '../utils/workflow';
 
 export interface HeroClassDef {
   id: HeroClassId;
@@ -1101,7 +1101,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     category: 'GRINDE & Mindmaps',
     rarity: 'bronze',
     title: 'Erste perfekte Mindmap',
-    description: 'Erfülle bei 1 Thema alle 5 GRINDE-Skinning-Punkte.',
+    description: 'Erfülle bei 1 Thema alle 6 GRINDE-Skinning-Punkte.',
     target: 1,
     rewardCoins: 14,
     rewardXp: 25,
@@ -1114,7 +1114,7 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     category: 'GRINDE & Mindmaps',
     rarity: 'gold',
     title: 'Skinning-Künstler',
-    description: 'Bringe 5 Mindmaps auf 5/5 GRINDE-Perfektion.',
+    description: 'Bringe 5 Mindmaps auf 6/6 GRINDE-Perfektion.',
     target: 5,
     rewardCoins: 55,
     rewardXp: 95,
@@ -1126,21 +1126,24 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     id: 'ach-workflow-full-3',
     category: 'GRINDE & Mindmaps',
     rarity: 'silver',
-    title: '5-Schritte-Finisher',
-    description: 'Schliesse bei 3 Themen alle 5 Workflow-Schritte ab.',
+    title: 'Workflow-Finisher',
+    description: 'Schliesse bei 3 Themen alle aktiven Workflow-Schritte ab.',
     target: 3,
     rewardCoins: 32,
     rewardXp: 60,
     rewardSp: 0,
     measure: (s, topics) =>
-      topics.filter((t) => getCompletedWorkflowCount(s.topicProgress[t.id]) >= 5).length,
+      topics.filter((t) => {
+        const wf = getWorkflowProgressCounts(s.topicProgress[t.id]);
+        return wf.total >= 3 && wf.isAllDone;
+      }).length,
   },
   {
     id: 'ach-leg-grinde-10',
     category: 'GRINDE & Mindmaps',
     rarity: 'legendary',
     title: 'GRINDE-Grossmeister',
-    description: 'Bringe 10 Mindmaps auf 5/5 GRINDE-Perfektion.',
+    description: 'Bringe 10 Mindmaps auf 6/6 GRINDE-Perfektion.',
     target: 10,
     rewardCoins: 100,
     rewardXp: 170,

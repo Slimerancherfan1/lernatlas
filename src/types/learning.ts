@@ -27,6 +27,7 @@ export type StudyWorkflowStepId =
 
 export type MindmapSkinningCriterionId =
   | 'grouped'
+  | 'reflective'
   | 'interconnected'
   | 'non_verbal'
   | 'directional'
@@ -166,7 +167,9 @@ export interface TopicProgress {
   personalNotes: string;
   masteredPrimitives: string[];
   workflowSteps?: Partial<Record<StudyWorkflowStepId, boolean>>;
+  skippedWorkflowSteps?: Partial<Record<StudyWorkflowStepId, boolean>>;
   skinningChecklist?: MindmapSkinningChecklist;
+  lastWorkedAt?: string | null;
   confidence?: 1 | 2 | 3 | 4 | 5;
   memorized?: boolean;
   curveballsPassed?: number;
@@ -269,6 +272,8 @@ export interface PendenzSubtask {
   id: string;
   label: string;
   done: boolean;
+  workedAt?: string | null;
+  completedAt?: string | null;
 }
 
 export interface PendenzItem {
@@ -285,6 +290,9 @@ export interface PendenzItem {
   subtasks?: PendenzSubtask[];
   status: PendenzStatus;
   createdAt: string;
+  startedAt?: string | null;
+  lastWorkedAt?: string | null;
+  activeSubtaskId?: string | null;
   completedAt?: string | null;
 }
 
@@ -361,6 +369,7 @@ export interface UserProfile {
   dailyReviewCounts?: Record<string, { date: string; count: number }>;
   bonusSkillPoints?: number;
   spentSkillPoints?: number;
+  startedQuestIds?: Record<string, string>;
 }
 
 export interface LearningState {

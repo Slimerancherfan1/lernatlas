@@ -691,6 +691,7 @@ export function createInitialLearningState(): LearningState {
       dailyReviewCounts: {},
       bonusSkillPoints: 0,
       spentSkillPoints: 0,
+      startedQuestIds: {},
     },
     topicProgress: {},
     bibleVerses: STARTER_BIBLE_VERSES,
