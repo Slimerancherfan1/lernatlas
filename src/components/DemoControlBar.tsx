@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { DemoScenarioId, ECONOMY_BENCHMARKS } from '../data/demoPresets';
 import { useLearningStore } from '../store/useLearningStore';
+import { ModalPortal } from './ModalPortal';
 
 const SCENARIOS: { id: DemoScenarioId; label: string; emoji: string }[] = [
   { id: 'fresh', label: 'Tag 1', emoji: '🌱' },
@@ -34,7 +35,7 @@ export const DemoControlBar: React.FC = () => {
 
   return (
     <>
-      <div className="sticky top-0 z-40 border-b border-amber-400/60 bg-gradient-to-r from-violet-950 via-[#2a164d] to-amber-950 px-3 py-2 text-white shadow-lg">
+      <div className="relative z-20 border-b border-amber-400/60 bg-gradient-to-r from-violet-950 via-[#2a164d] to-amber-950 px-3 py-2 text-white shadow-lg">
         <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-2.5 py-0.5 text-[11px] font-black uppercase tracking-wider text-amber-950">
@@ -113,10 +114,11 @@ export const DemoControlBar: React.FC = () => {
       </div>
 
       {showEconomyModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
-          onClick={() => setShowEconomyModal(false)}
-        >
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm"
+            onClick={() => setShowEconomyModal(false)}
+          >
           <div
             onClick={(e) => e.stopPropagation()}
             className="w-full max-w-2xl rounded-3xl border border-amber-400/40 bg-[#150f29] p-6 text-white shadow-2xl"
@@ -166,6 +168,7 @@ export const DemoControlBar: React.FC = () => {
             </div>
           </div>
         </div>
+        </ModalPortal>
       )}
     </>
   );

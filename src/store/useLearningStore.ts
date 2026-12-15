@@ -66,6 +66,7 @@ import {
   ActiveFocusSprint,
   ActiveRewardTimer,
   ActivityEntry,
+  BiblePracticeStage,
   BibleVerse,
   BookEntry,
   BossFightAttempt,
@@ -104,7 +105,12 @@ import {
   MINDMAP_SKINNING_CRITERIA,
   SubjectMilestoneId,
 } from '../utils/examReadiness';
-import { calculateNextReview, calculateVerseReview, getLevelInfo } from '../utils/spacedRepetition';
+import {
+  calculateNextReview,
+  calculateVerseReview,
+  getBibleStageReward,
+  getLevelInfo,
+} from '../utils/spacedRepetition';
 import { soundFx } from '../utils/sounds';
 import {
   ALL_SHOP_ITEMS,
@@ -124,6 +130,74 @@ function normalizeGeminiLinks(raw?: Partial<GeminiLinksConfig>): GeminiLinksConf
     subjectNotebookUrls: { ...(raw?.subjectNotebookUrls ?? {}) },
     driveFolderUrl: raw?.driveFolderUrl?.trim() || DEFAULT_GEMINI_LINKS.driveFolderUrl,
   };
+}
+
+export interface BackupPreviewInfo {
+  exportedAt?: string;
+  stateVersion: number;
+  level: number;
+  xp: number;
+  coins: number;
+  topicsCount: number;
+  pendenzenCount: number;
+  versesCount: number;
+  booksCount: number;
+}
+
+export function parseBackupPreview(
+  jsonStr: string
+): { ok: true; preview: BackupPreviewInfo; state: LearningState } | { ok: false; error: string } {
+  try {
+    const raw = JSON.parse(jsonStr) as Record<string, unknown>;
+    if (!raw || typeof raw !== 'object') {
+      return { ok: false, error: 'Ungültige JSON-Struktur.' };
+    }
+    const isWrapped =
+      'state' in raw &&
+      raw.state !== null &&
+      typeof raw.state === 'object' &&
+      'profile' in (raw.state as Record<string, unknown>);
+    const candidate = (isWrapped ? raw.state : raw) as LearningState;
+    if (
+      !candidate ||
+      typeof candidate !== 'object' ||
+      !candidate.profile ||
+      typeof candidate.profile !== 'object' ||
+      !candidate.topicProgress ||
+      typeof candidate.topicProgress !== 'object'
+    ) {
+      return {
+        ok: false,
+        error: 'Ungültiges Backup-Format: Profil oder Themen-Fortschritt fehlt.',
+      };
+    }
+
+    const xp = typeof candidate.profile.xp === 'number' ? candidate.profile.xp : 0;
+    const coins = typeof candidate.profile.coins === 'number' ? candidate.profile.coins : 0;
+    const exportedAt =
+      isWrapped && typeof raw.exportedAt === 'string' ? raw.exportedAt : undefined;
+
+    return {
+      ok: true,
+      state: candidate,
+      preview: {
+        exportedAt,
+        stateVersion: typeof candidate.stateVersion === 'number' ? candidate.stateVersion : 1,
+        level: getLevelInfo(xp).level,
+        xp,
+        coins,
+        topicsCount: Object.keys(candidate.topicProgress).length,
+        pendenzenCount: Array.isArray(candidate.pendenzen) ? candidate.pendenzen.length : 0,
+        versesCount: Array.isArray(candidate.bibleVerses) ? candidate.bibleVerses.length : 0,
+        booksCount: Array.isArray(candidate.books) ? candidate.books.length : 0,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      error: 'Die Datei oder der Text enthält kein gültiges JSON.',
+    };
+  }
 }
 
 export interface XpToast {
@@ -241,7 +315,11 @@ interface LearningContextValue {
     topicIds: string[],
     subjectId?: string
   ) => void;
-  reviewBibleVerse: (verseId: string, quality: 1 | 2 | 3 | 4 | 5) => void;
+  reviewBibleVerse: (
+    verseId: string,
+    quality: 1 | 2 | 3 | 4 | 5,
+    stage?: BiblePracticeStage
+  ) => void;
   addBibleVerse: (reference: string, text: string, theme: string, translation?: string) => void;
   deleteBibleVerse: (verseId: string) => void;
   addBook: (book: Omit<BookEntry, 'id' | 'addedAt'>) => void;
@@ -3881,21 +3959,27 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   };
 
-  const reviewBibleVerse = (verseId: string, quality: 1 | 2 | 3 | 4 | 5) => {
+  const reviewBibleVerse = (
+    verseId: string,
+    quality: 1 | 2 | 3 | 4 | 5,
+    stage: BiblePracticeStage = 'recall'
+  ) => {
     mutateState((prev) => {
       const verse = prev.bibleVerses.find((v) => v.id === verseId);
       if (!verse) return prev;
       const updatedFields = calculateVerseReview(verse, quality);
       const nextVerses = prev.bibleVerses.map((v) => (v.id === verseId ? { ...v, ...updatedFields } : v));
       const rep = computeDailyRepeat(prev, `verse:${verseId}`, 'review');
-      const baseXp = quality >= 4 ? 9 : quality === 3 ? 6 : 3;
-      const baseCoins = quality >= 4 ? 3 : quality === 3 ? 2 : 1;
-      const xpGain = Math.max(2, Math.round(baseXp * rep.factor));
-      const coinGain = rep.factor < 0.2 ? 0 : Math.max(1, Math.round(baseCoins * rep.factor));
-      const sparkGain = rep.canEarnWisdom ? (quality >= 3 ? 1 : 0) : 0;
+      const stageReward = getBibleStageReward(stage, quality);
+      const xpGain = Math.max(1, Math.round(stageReward.baseXp * rep.factor));
+      const coinGain =
+        stageReward.baseCoins === 0 || rep.factor < 0.2
+          ? 0
+          : Math.max(1, Math.round(stageReward.baseCoins * rep.factor));
+      const sparkGain = rep.canEarnWisdom && stageReward.canEarnSpark ? 1 : 0;
       const verseLabel = rep.isReduced
-        ? `Bibelvers geübt: ${verse.reference} (Wiederholung)`
-        : `Bibelvers geübt: ${verse.reference}`;
+        ? `Bibelvers geübt (${stageReward.stageLabel}): ${verse.reference} (Wiederholung)`
+        : `Bibelvers geübt (${stageReward.stageLabel}): ${verse.reference}`;
 
       const { next, leveledUp, xpEarned, coinsEarned, wisdomSparksEarned } = applyXpAndQuest(
         {
@@ -3917,7 +4001,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       if (quality >= 3) soundFx.playCorrect(prev.profile.soundEnabled);
       pushToast(
         xpEarned,
-        `Bibelvers gefestigt: ${verse.reference}`,
+        `Bibelvers (${stageReward.stageLabel}): ${verse.reference}`,
         leveledUp,
         coinsEarned,
         wisdomSparksEarned
@@ -4330,12 +4414,24 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }));
   };
 
-  const exportBackupJson = () => JSON.stringify(state, null, 2);
+  const exportBackupJson = () =>
+    JSON.stringify(
+      {
+        format: 'lernatlas-backup-v1',
+        app: 'LernAtlas',
+        exportedAt: new Date().toISOString(),
+        stateVersion: state.stateVersion ?? CURRENT_STATE_VERSION,
+        state,
+      },
+      null,
+      2
+    );
 
   const importBackupJson = (jsonStr: string): boolean => {
     try {
-      const parsed = JSON.parse(jsonStr) as LearningState;
-      if (!parsed.profile || !parsed.topicProgress) return false;
+      const result = parseBackupPreview(jsonStr);
+      if (!result.ok) return false;
+      const parsed = result.state;
       if (!Array.isArray(parsed.pendenzen)) {
         parsed.pendenzen = buildStarterPendenzen();
       }

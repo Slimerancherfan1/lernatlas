@@ -179,6 +179,8 @@ export interface TopicProgress {
   personalPrimitives?: PrimitiveCard[];
 }
 
+export type BiblePracticeStage = 'chunks' | 'cloze' | 'initials' | 'recall';
+
 export interface BibleVerse {
   id: string;
   reference: string;

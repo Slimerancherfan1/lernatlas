@@ -28,6 +28,12 @@ import {
   resolveNotebookUrl,
 } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
+import {
+  formatIntervalDays,
+  previewNextTopicIntervalDays,
+  previewNextVerseIntervalDays,
+} from '../utils/spacedRepetition';
+import { ModalPortal } from './ModalPortal';
 import { computeDailyMission } from '../utils/spacedRepetition';
 
 interface VoiceCoachModalProps {
@@ -201,7 +207,8 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
+    <ModalPortal themeAdapt>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
       <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-emerald-400/35 bg-[#0e172a] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
@@ -527,16 +534,28 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
                       { q: 4, label: '4 · Gut erklärt', cls: 'border-sky-400/40 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25' },
                       { q: 5, label: '5 · Sitzt voll!', cls: 'border-emerald-400/40 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30' },
                     ] as const
-                  ).map((btn) => (
-                    <button
-                      key={btn.q}
-                      type="button"
-                      onClick={() => handleQuickLog(btn.q)}
-                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${btn.cls}`}
-                    >
-                      {btn.label}
-                    </button>
-                  ))}
+                  ).map((btn) => {
+                    let intervalHint: string | null = null;
+                    if (quickType === 'topic' && quickItemId) {
+                      intervalHint = formatIntervalDays(
+                        previewNextTopicIntervalDays(state.topicProgress[quickItemId], btn.q)
+                      );
+                    } else if (quickType === 'bible' && quickItemId) {
+                      const v = state.bibleVerses.find((item) => item.id === quickItemId);
+                      if (v) intervalHint = formatIntervalDays(previewNextVerseIntervalDays(v, btn.q));
+                    }
+                    return (
+                      <button
+                        key={btn.q}
+                        type="button"
+                        onClick={() => handleQuickLog(btn.q)}
+                        className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${btn.cls}`}
+                      >
+                        {btn.label}
+                        {intervalHint ? ` (${intervalHint})` : ''}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             ) : (
@@ -578,5 +597,6 @@ export const VoiceCoachModal: React.FC<VoiceCoachModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

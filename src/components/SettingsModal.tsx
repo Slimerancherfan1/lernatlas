@@ -32,8 +32,13 @@ import {
   resolveGeminiChatUrl,
   resolveNotebookUrl,
 } from '../services/geminiBridge';
-import { useLearningStore } from '../store/useLearningStore';
+import {
+  BackupPreviewInfo,
+  parseBackupPreview,
+  useLearningStore,
+} from '../store/useLearningStore';
 import { downloadMarkdownFile } from '../utils/obsidian';
+import { ModalPortal } from './ModalPortal';
 
 interface SettingsModalProps {
   initialTab?: 'gemini' | 'subject' | 'backup';
@@ -55,6 +60,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     exportBackupJson,
     importBackupJson,
     resetAllData,
+    isDemoMode,
     enterDemoMode,
     recalibrateEconomyWallet,
     driveSync,
@@ -69,6 +75,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [copiedOrigin, setCopiedOrigin] = useState(false);
   const [checkingInbox, setCheckingInbox] = useState(false);
   const [inboxNotice, setInboxNotice] = useState<string | null>(null);
+  const [backupStatus, setBackupStatus] = useState<{ kind: 'success' | 'error'; text: string } | null>(
+    null
+  );
+  const [pendingBackup, setPendingBackup] = useState<{
+    rawJson: string;
+    preview: BackupPreviewInfo;
+  } | null>(null);
+  const [showPasteBackup, setShowPasteBackup] = useState(false);
+  const [pasteBackupInput, setPasteBackupInput] = useState('');
+  const [copiedBackupJson, setCopiedBackupJson] = useState(false);
 
   // New subject fields
   const [subjName, setSubjName] = useState('');
@@ -219,30 +235,76 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleDownloadBackup = () => {
     const json = exportBackupJson();
+    const now = new Date();
+    const stamp = `${now.toISOString().slice(0, 10)}-${String(now.getHours()).padStart(2, '0')}${String(
+      now.getMinutes()
+    ).padStart(2, '0')}`;
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `lernatlas-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `lernatlas-notfall-backup-${stamp}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    setBackupStatus({
+      kind: 'success',
+      text: `Notfall-Backup exportiert (lernatlas-notfall-backup-${stamp}.json).`,
+    });
+  };
+
+  const handleCopyBackupJson = async () => {
+    try {
+      await navigator.clipboard.writeText(exportBackupJson());
+      setCopiedBackupJson(true);
+      setBackupStatus({ kind: 'success', text: 'Backup-JSON in die Zwischenablage kopiert.' });
+      window.setTimeout(() => setCopiedBackupJson(false), 2200);
+    } catch {
+      setBackupStatus({
+        kind: 'error',
+        text: 'Zwischenablage nicht verfügbar — bitte über «Als JSON exportieren» herunterladen.',
+      });
+    }
+  };
+
+  const stageBackupForReview = (rawJson: string) => {
+    const parsed = parseBackupPreview(rawJson);
+    if (!parsed.ok) {
+      setPendingBackup(null);
+      setBackupStatus({ kind: 'error', text: parsed.error });
+      return;
+    }
+    setBackupStatus(null);
+    setPendingBackup({ rawJson, preview: parsed.preview });
   };
 
   const handleUploadBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const txt = await file.text();
-    if (importBackupJson(txt)) {
-      alert('Backup erfolgreich wiederhergestellt!');
-      onClose();
-    } else {
-      alert('Ungültige Backup-Datei.');
-    }
+    stageBackupForReview(txt);
     e.target.value = '';
   };
 
+  const handleConfirmRestoreBackup = () => {
+    if (!pendingBackup) return;
+    if (importBackupJson(pendingBackup.rawJson)) {
+      setPendingBackup(null);
+      setPasteBackupInput('');
+      setShowPasteBackup(false);
+      setBackupStatus({
+        kind: 'success',
+        text: isDemoMode
+          ? 'Backup erfolgreich in die Demo-Sandbox geladen (echte Daten bleiben unberührt).'
+          : 'Notfall-Backup erfolgreich wiederhergestellt!',
+      });
+    } else {
+      setBackupStatus({ kind: 'error', text: 'Wiederherstellung fehlgeschlagen: ungültiges Backup.' });
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
+    <ModalPortal themeAdapt>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 p-4 backdrop-blur-md">
       <div className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-amber-400/30 bg-[#101829] shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
@@ -966,21 +1028,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </details>
               </div>
 
-              {/* Manual JSON Backup */}
+              {/* Manual JSON Emergency Backup */}
               <div className="space-y-3 border-t border-slate-800 pt-4">
-                <div className="text-xs font-bold text-slate-300">Manuelles JSON-Backup</div>
+                <div className="text-xs font-bold text-slate-300">
+                  JSON-Notfall-Backup (Export &amp; Import)
+                </div>
                 <p className="text-xs text-slate-400">
-                  Zusätzlich zum Auto-Sync wird alles lokal im Browser gespeichert. Du kannst deinen
-                  Stand jederzeit auch direkt als JSON-Datei sichern oder wiederherstellen.
+                  Zusätzlich zum Auto-Sync wird alles lokal im Browser gespeichert. Erstelle jederzeit
+                  ein vollständiges JSON-Notfall-Backup oder stelle einen gesicherten Stand mit Vorschau
+                  wieder her.
                 </p>
 
-                <div className="flex flex-wrap gap-3">
+                <div className="flex flex-wrap gap-2.5">
                   <button
+                    type="button"
                     onClick={handleDownloadBackup}
                     className="flex items-center gap-2 rounded-xl bg-amber-400 px-4 py-2.5 text-xs font-bold text-slate-950 hover:bg-amber-300"
                   >
                     <Download className="h-4 w-4" />
                     <span>Lernstand als JSON exportieren</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyBackupJson()}
+                    className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-xs font-semibold text-slate-200 hover:border-amber-400/50"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    <span>{copiedBackupJson ? 'Kopiert!' : 'JSON kopieren'}</span>
                   </button>
 
                   <input
@@ -991,13 +1066,116 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="hidden"
                   />
                   <button
+                    type="button"
                     onClick={() => fileRef.current?.click()}
                     className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2.5 text-xs font-semibold text-white hover:border-amber-400/50"
                   >
                     <Upload className="h-4 w-4" />
-                    <span>JSON-Backup importieren</span>
+                    <span>JSON-Datei importieren</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPasteBackup((v) => !v)}
+                    className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-900 px-3.5 py-2.5 text-xs font-semibold text-slate-300 hover:border-sky-400/50 hover:text-white"
+                  >
+                    <span>{showPasteBackup ? 'Eingabefeld schliessen' : 'JSON-Text einfügen'}</span>
                   </button>
                 </div>
+
+                {showPasteBackup && (
+                  <div className="space-y-2 rounded-xl border border-slate-700 bg-slate-900/70 p-3">
+                    <textarea
+                      value={pasteBackupInput}
+                      onChange={(e) => setPasteBackupInput(e.target.value)}
+                      rows={4}
+                      placeholder="Gesichertes LernAtlas-JSON hier einfügen..."
+                      className="w-full rounded-xl border border-slate-700 bg-slate-950 p-2.5 font-mono-code text-xs text-white placeholder:text-slate-500"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        disabled={!pasteBackupInput.trim()}
+                        onClick={() => stageBackupForReview(pasteBackupInput)}
+                        className="rounded-xl bg-sky-400 px-3.5 py-1.5 text-xs font-bold text-slate-950 hover:bg-sky-300 disabled:opacity-45"
+                      >
+                        Vorschau prüfen
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {pendingBackup && (
+                  <div className="space-y-2.5 rounded-2xl border border-amber-400/50 bg-amber-500/10 p-4 text-xs">
+                    <div className="font-bold text-amber-200">
+                      Backup-Vorschau — wirklich wiederherstellen?
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-slate-200 sm:grid-cols-4">
+                      <div>
+                        <span className="text-slate-400">Level:</span>{' '}
+                        <strong>Lv.{pendingBackup.preview.level}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">XP / Münzen:</span>{' '}
+                        <strong>
+                          {pendingBackup.preview.xp} XP · {pendingBackup.preview.coins} M
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">Themen / Pendenzen:</span>{' '}
+                        <strong>
+                          {pendingBackup.preview.topicsCount} / {pendingBackup.preview.pendenzenCount}
+                        </strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-400">Bibel / Bücher:</span>{' '}
+                        <strong>
+                          {pendingBackup.preview.versesCount} / {pendingBackup.preview.booksCount}
+                        </strong>
+                      </div>
+                    </div>
+                    {pendingBackup.preview.exportedAt && (
+                      <div className="text-[11px] text-slate-400">
+                        Exportiert am:{' '}
+                        {new Date(pendingBackup.preview.exportedAt).toLocaleString('de-CH')}
+                      </div>
+                    )}
+                    {isDemoMode && (
+                      <div className="rounded-lg border border-sky-400/40 bg-sky-500/10 px-2.5 py-1.5 text-[11px] text-sky-200">
+                        Hinweis: Du bist in der Demo-Sandbox. Das Backup wird nur temporär in die
+                        Demo geladen — deine echten Daten bleiben geschützt.
+                      </div>
+                    )}
+                    <div className="flex flex-wrap gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={handleConfirmRestoreBackup}
+                        className="rounded-xl bg-emerald-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300"
+                      >
+                        Backup jetzt wiederherstellen
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingBackup(null)}
+                        className="rounded-xl border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-slate-300 hover:text-white"
+                      >
+                        Abbrechen
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {backupStatus && (
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                      backupStatus.kind === 'success'
+                        ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                        : 'border-rose-400/40 bg-rose-500/15 text-rose-200'
+                    }`}
+                  >
+                    {backupStatus.text}
+                  </div>
+                )}
 
                 <div className="flex flex-wrap gap-2 pt-2">
                   <button
@@ -1049,5 +1227,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 };

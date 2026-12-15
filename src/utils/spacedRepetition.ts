@@ -1,4 +1,5 @@
 import {
+  BiblePracticeStage,
   BibleVerse,
   DecayStatus,
   LearningState,
@@ -92,6 +93,94 @@ export function calculateVerseReview(
     mastery,
     streak,
   };
+}
+
+export function formatIntervalDays(days: number): string {
+  const safeDays = Math.max(1, Math.round(days));
+  return safeDays === 1 ? '1 Tag' : `${safeDays} Tage`;
+}
+
+export function previewNextTopicIntervalDays(
+  progress: TopicProgress | undefined,
+  quality: 1 | 2 | 3 | 4 | 5
+): number {
+  const base: TopicProgress = progress ?? {
+    topicId: '',
+    status: 'unexplored',
+    mastery: 0,
+    easeFactor: 2.5,
+    intervalDays: 1,
+    repetitions: 0,
+    nextReviewAt: null,
+    lastReviewedAt: null,
+    exploredBranchIds: [],
+    starredBranchIds: [],
+    completedLernziele: [],
+    personalBranches: [],
+    personalNotes: '',
+    masteredPrimitives: [],
+  };
+  return calculateNextReview(base, quality).intervalDays;
+}
+
+export function previewNextVerseIntervalDays(
+  verse: BibleVerse,
+  quality: 1 | 2 | 3 | 4 | 5
+): number {
+  return calculateVerseReview(verse, quality).intervalDays;
+}
+
+export function getBibleStageReward(
+  stage: BiblePracticeStage,
+  quality: 1 | 2 | 3 | 4 | 5
+): { baseXp: number; baseCoins: number; canEarnSpark: boolean; stageLabel: string } {
+  switch (stage) {
+    case 'chunks': {
+      const reward =
+        quality >= 5
+          ? { baseXp: 5, baseCoins: 1 }
+          : quality >= 4
+          ? { baseXp: 4, baseCoins: 1 }
+          : quality === 3
+          ? { baseXp: 3, baseCoins: 1 }
+          : { baseXp: 2, baseCoins: 0 };
+      return { ...reward, canEarnSpark: false, stageLabel: 'Sinnabschnitte' };
+    }
+    case 'cloze': {
+      const reward =
+        quality >= 5
+          ? { baseXp: 9, baseCoins: 2 }
+          : quality >= 4
+          ? { baseXp: 7, baseCoins: 2 }
+          : quality === 3
+          ? { baseXp: 5, baseCoins: 1 }
+          : { baseXp: 3, baseCoins: 1 };
+      return { ...reward, canEarnSpark: false, stageLabel: 'Lückentext' };
+    }
+    case 'initials': {
+      const reward =
+        quality >= 5
+          ? { baseXp: 12, baseCoins: 3 }
+          : quality >= 4
+          ? { baseXp: 10, baseCoins: 2 }
+          : quality === 3
+          ? { baseXp: 7, baseCoins: 2 }
+          : { baseXp: 3, baseCoins: 1 };
+      return { ...reward, canEarnSpark: quality >= 4, stageLabel: 'Anfangsbuchstaben' };
+    }
+    case 'recall':
+    default: {
+      const reward =
+        quality >= 5
+          ? { baseXp: 16, baseCoins: 4 }
+          : quality >= 4
+          ? { baseXp: 12, baseCoins: 3 }
+          : quality === 3
+          ? { baseXp: 8, baseCoins: 2 }
+          : { baseXp: 4, baseCoins: 1 };
+      return { ...reward, canEarnSpark: quality >= 3, stageLabel: 'Freier Abruf' };
+    }
+  }
 }
 
 export function getDecayStatus(progress?: TopicProgress): DecayStatus {

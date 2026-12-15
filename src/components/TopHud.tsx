@@ -218,7 +218,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-30 border-b border-violet-200/80 bg-white/88 shadow-sm shadow-violet-900/5 backdrop-blur-xl dark:border-violet-500/20 dark:bg-[#130d24]/92 dark:shadow-black/30">
+    <header className="relative z-10 border-b border-violet-200/80 bg-white/88 shadow-sm shadow-violet-900/5 backdrop-blur-xl dark:border-violet-500/20 dark:bg-[#130d24]/92 dark:shadow-black/30">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
         {/* Brand Crest + Mode Switcher */}
         <div className="flex flex-wrap items-center gap-3">

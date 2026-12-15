@@ -25,6 +25,12 @@ import {
 } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { CurveballQuestion, FocusRealm } from '../types/learning';
+import { isEditableEventTarget } from '../utils/keyboard';
+import {
+  formatIntervalDays,
+  previewNextTopicIntervalDays,
+  previewNextVerseIntervalDays,
+} from '../utils/spacedRepetition';
 
 interface CurveballArenaProps {
   initialTopicId?: string;
@@ -264,6 +270,42 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
     setActiveIndex((i) => (i + 1) % Math.max(1, questions.length));
     resetCardState();
   };
+
+  const getIntervalLabel = (quality: 1 | 2 | 3 | 4 | 5): string | null => {
+    if (!currentQ) return null;
+    if (currentQ.sourceKind === 'bible' && currentQ.targetItemId) {
+      const verse = state.bibleVerses.find((v) => v.id === currentQ.targetItemId);
+      if (verse) return formatIntervalDays(previewNextVerseIntervalDays(verse, quality));
+    } else if (currentQ.sourceKind === 'study' && currentTopic) {
+      return formatIntervalDays(
+        previewNextTopicIntervalDays(state.topicProgress[currentQ.topicId], quality)
+      );
+    }
+    return null;
+  };
+
+  useEffect(() => {
+    if (!currentQ || showCreateForm || showGeminiImport) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isEditableEventTarget(e.target)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setShowIdeal((v) => !v);
+      } else if (showIdeal && e.key === '1') {
+        e.preventDefault();
+        handleSelfRate(2);
+      } else if (showIdeal && e.key === '2') {
+        e.preventDefault();
+        handleSelfRate(4);
+      } else if (showIdeal && e.key === '3') {
+        e.preventDefault();
+        handleSelfRate(5);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentQ, showIdeal, showCreateForm, showGeminiImport, questions.length]);
 
   const handleCreateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -656,6 +698,9 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>{showIdeal ? 'Musterlösung verbergen' : 'Musterlösung zeigen'}</span>
+                  <kbd className="ml-1 hidden rounded border border-slate-600 bg-slate-900/70 px-1.5 py-0.5 font-mono-code text-[10px] opacity-80 sm:inline">
+                    Space
+                  </kbd>
                 </button>
               </div>
 
@@ -685,28 +730,51 @@ export const CurveballArena: React.FC<CurveballArenaProps> = ({
               </div>
 
               <div className="border-t border-emerald-500/20 pt-3">
-                <div className="mb-2 text-xs text-slate-300">
-                  Wie sicher warst du? (Aktualisiert dein Spaced Repetition Intervall &amp; gibt XP)
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
+                  <span>
+                    Wie sicher warst du? (Aktualisiert dein Spaced-Repetition-Intervall &amp; gibt XP)
+                  </span>
+                  <span className="hidden text-[11px] text-slate-400 sm:inline">
+                    Tastatur: Space = Lösung · 1 / 2 / 3 = Bewerten
+                  </span>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={() => handleSelfRate(2)}
-                    className="rounded-lg border border-orange-400/40 bg-orange-500/15 px-3 py-1.5 text-xs font-semibold text-orange-200 hover:bg-orange-500/25"
-                  >
-                    Noch unsicher (morgen wieder)
-                  </button>
-                  <button
-                    onClick={() => handleSelfRate(4)}
-                    className="rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
-                  >
-                    Grundidee getroffen (+XP)
-                  </button>
-                  <button
-                    onClick={() => handleSelfRate(5)}
-                    className="rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
-                  >
-                    Sicher geknackt! (+XP)
-                  </button>
+                  {(() => {
+                    const iv2 = getIntervalLabel(2);
+                    const iv4 = getIntervalLabel(4);
+                    const iv5 = getIntervalLabel(5);
+                    return (
+                      <>
+                        <button
+                          onClick={() => handleSelfRate(2)}
+                          className="flex items-center gap-1.5 rounded-lg border border-orange-400/40 bg-orange-500/15 px-3 py-1.5 text-xs font-semibold text-orange-200 hover:bg-orange-500/25"
+                        >
+                          <span>Noch unsicher{iv2 ? ` · ${iv2}` : ''}</span>
+                          <kbd className="hidden rounded border border-orange-400/40 px-1 font-mono-code text-[10px] opacity-80 sm:inline">
+                            1
+                          </kbd>
+                        </button>
+                        <button
+                          onClick={() => handleSelfRate(4)}
+                          className="flex items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                        >
+                          <span>Grundidee getroffen (+XP{iv4 ? ` · ${iv4}` : ''})</span>
+                          <kbd className="hidden rounded border border-sky-400/40 px-1 font-mono-code text-[10px] opacity-80 sm:inline">
+                            2
+                          </kbd>
+                        </button>
+                        <button
+                          onClick={() => handleSelfRate(5)}
+                          className="flex items-center gap-1.5 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/30"
+                        >
+                          <span>Sicher geknackt! (+XP{iv5 ? ` · ${iv5}` : ''})</span>
+                          <kbd className="hidden rounded border border-emerald-400/40 px-1 font-mono-code text-[10px] opacity-80 sm:inline">
+                            3
+                          </kbd>
+                        </button>
+                      </>
+                    );
+                  })()}
                 </div>
               </div>
             </div>

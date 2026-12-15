@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Coins, Crown, Sparkles, Timer, Trophy, X } from 'lucide-react';
 import { useLearningStore } from '../store/useLearningStore';
 import { soundFx } from '../utils/sounds';
+import { ModalPortal } from './ModalPortal';
 
 interface ParticleBurst {
   id: string;
@@ -90,8 +91,11 @@ export const GameJuiceOverlay: React.FC = () => {
 
   return (
     <>
-      {/* Reward Toasts + Particle Bursts (Top-Right) */}
-      <div className="pointer-events-none fixed top-20 right-4 z-50 flex flex-col items-end gap-2.5">
+      {/* Reward Toasts + Particle Bursts (Top-Right, below sticky header) */}
+      <div
+        style={{ top: 'calc(var(--cockpit-header-height, 72px) + 12px)' }}
+        className="pointer-events-none fixed right-4 z-50 flex flex-col items-end gap-2.5"
+      >
         {bursts.map((burst) => (
           <div
             key={burst.id}
@@ -243,10 +247,11 @@ export const GameJuiceOverlay: React.FC = () => {
 
       {/* Epic Level-Up Celebration Modal */}
       {levelUpBanner !== null && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-violet-950/45 p-4 backdrop-blur-sm"
-          onClick={() => setLevelUpBanner(null)}
-        >
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-violet-950/45 p-4 backdrop-blur-sm"
+            onClick={() => setLevelUpBanner(null)}
+          >
           <div
             onClick={(e) => e.stopPropagation()}
             className="animate-level-up relative w-full max-w-md overflow-hidden rounded-3xl border-2 border-amber-300 bg-white p-7 text-center shadow-2xl shadow-violet-950/35 dark:border-amber-400/70 dark:bg-[#19122d]"
@@ -280,6 +285,7 @@ export const GameJuiceOverlay: React.FC = () => {
             </button>
           </div>
         </div>
+        </ModalPortal>
       )}
     </>
   );

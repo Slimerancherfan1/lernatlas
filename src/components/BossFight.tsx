@@ -63,6 +63,27 @@ export const BossFight: React.FC<BossFightProps> = ({
       : (state.profile.customSubjects ?? []).find((s) => s.id === activeSubjectId)?.name ??
         'Aktives Fach';
 
+  const customPool = state.profile.customBossQuestions ?? [];
+  const subjectTopics = allTopics.filter((t) => t.subjectId === activeSubjectId);
+  const defaultAreaTopicId = subjectTopics[0]?.id ?? allTopics[0]?.id ?? 'ling-01';
+  const effectiveAreaTopicId = selectedTopicId === 'all' ? defaultAreaTopicId : selectedTopicId;
+  const areaPool = [
+    ...customPool.filter((q) => q.topicId === effectiveAreaTopicId),
+    ...(allTopics.find((t) => t.id === effectiveAreaTopicId)?.bossQuestions ?? []),
+  ];
+  const areaQuestionCount = Math.min(5, areaPool.length);
+
+  const subjectTopicIds = new Set(subjectTopics.map((t) => t.id));
+  const subjectPool = [
+    ...customPool.filter((q) => subjectTopicIds.has(q.topicId)),
+    ...subjectTopics.flatMap((t) => t.bossQuestions),
+  ];
+  const effectiveSubjectPool =
+    subjectPool.length > 0
+      ? subjectPool
+      : [...customPool, ...allTopics.flatMap((t) => t.bossQuestions)];
+  const subjectQuestionCount = Math.min(10, effectiveSubjectPool.length);
+
   useEffect(() => {
     if (phase !== 'fighting') return;
     if (secondsLeft <= 0) {
@@ -246,7 +267,16 @@ export const BossFight: React.FC<BossFightProps> = ({
             <div className="rounded-2xl border border-slate-700 bg-slate-900/80 p-4">
               <div className="text-xs font-bold uppercase text-amber-300">1. Gebiets-Boss</div>
               <p className="mt-1 text-xs text-slate-400">
-                5 knackige Fragen (2:00 Min.) zu einem gezielten Thema.
+                {areaQuestionCount > 0 ? (
+                  <>
+                    {areaQuestionCount} knackige {areaQuestionCount === 1 ? 'Frage' : 'Fragen'} (2:00 Min.
+                    {rpgBonuses.bossExtraSeconds > 0 ? ` + ${rpgBonuses.bossExtraSeconds}s Bonus` : ''}) zu einem
+                    gezielten Thema
+                    {areaPool.length > areaQuestionCount ? ` (${areaPool.length} im Pool)` : ''}.
+                  </>
+                ) : (
+                  'Noch keine Fragen für dieses Thema im Pool — importiere rechts Testfragen aus Gemini.'
+                )}
               </p>
               <select
                 value={selectedTopicId}
@@ -261,7 +291,7 @@ export const BossFight: React.FC<BossFightProps> = ({
                 ))}
               </select>
               <button
-                onClick={() => startLocalFight(selectedTopicId === 'all' ? 'ling-01' : selectedTopicId)}
+                onClick={() => startLocalFight(effectiveAreaTopicId)}
                 className="mt-3 w-full rounded-xl bg-amber-400 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
               >
                 Gebiets-Boss starten
@@ -271,8 +301,21 @@ export const BossFight: React.FC<BossFightProps> = ({
             <div className="rounded-2xl border border-rose-500/40 bg-rose-950/25 p-4">
               <div className="text-xs font-bold uppercase text-rose-300">2. Fach-Endboss</div>
               <p className="mt-1 text-xs text-slate-300">
-                Bis zu 10 gemischte Fragen (5:00 Min.{rpgBonuses.bossExtraSeconds > 0 ? ` + ${rpgBonuses.bossExtraSeconds}s Bonus` : ''}) für{' '}
-                <strong className="text-white">{activeSubjectName}</strong>!
+                {subjectQuestionCount > 0 ? (
+                  <>
+                    {subjectQuestionCount} gemischte {subjectQuestionCount === 1 ? 'Frage' : 'Fragen'} (5:00 Min.
+                    {rpgBonuses.bossExtraSeconds > 0 ? ` + ${rpgBonuses.bossExtraSeconds}s Bonus` : ''}) für{' '}
+                    <strong className="text-white">{activeSubjectName}</strong>
+                    {effectiveSubjectPool.length > subjectQuestionCount
+                      ? ` (${effectiveSubjectPool.length} im Pool)`
+                      : ''}
+                    !
+                  </>
+                ) : (
+                  <>
+                    Noch keine Fragen für <strong className="text-white">{activeSubjectName}</strong> im Pool.
+                  </>
+                )}
               </p>
               <div className="mt-8" />
               <button

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { BossFight } from './components/BossFight';
 import { BookLibrary } from './components/BookLibrary';
 import { CompanionDock } from './components/CompanionDock';
@@ -39,6 +39,26 @@ const CockpitShell: React.FC = () => {
   const [voiceFocus, setVoiceFocus] = useState<BridgeFocusMode>('auto');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'gemini' | 'subject' | 'backup'>('gemini');
+  const headerStackRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = headerStackRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const updateHeight = () => {
+      const h = Math.ceil(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty('--cockpit-header-height', `${h}px`);
+      }
+    };
+    updateHeight();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateHeight) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateHeight);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateHeight);
+    };
+  }, []);
 
   const focusRealm: FocusRealm = state.profile.focusRealm ?? 'both';
 
@@ -122,27 +142,29 @@ const CockpitShell: React.FC = () => {
     <div
       className={`min-h-screen text-[var(--text-primary)] transition-colors duration-500 ${realmBgClass}`}
     >
-      <DemoControlBar />
-      <TopHud
-        activeSubjectId={activeSubjectId}
-        focusRealm={focusRealm}
-        onSelectRealm={handleSelectRealm}
-        onGoHome={() => setActiveView('compass')}
-        onOpenVoice={() =>
-          openVoiceWithFocus(focusRealm === 'personal' ? 'bible' : 'auto')
-        }
-        onOpenSettings={() => {
-          setSettingsTab('gemini');
-          setSettingsOpen(true);
-        }}
-        onOpenDriveSync={() => {
-          setSettingsTab('backup');
-          setSettingsOpen(true);
-        }}
-        onOpenWorld={() => setActiveView('world')}
-        onOpenShop={() => setActiveView('shop')}
-        onOpenSkills={() => setActiveView('skills')}
-      />
+      <div ref={headerStackRef} className="sticky top-0 z-40">
+        <DemoControlBar />
+        <TopHud
+          activeSubjectId={activeSubjectId}
+          focusRealm={focusRealm}
+          onSelectRealm={handleSelectRealm}
+          onGoHome={() => setActiveView('compass')}
+          onOpenVoice={() =>
+            openVoiceWithFocus(focusRealm === 'personal' ? 'bible' : 'auto')
+          }
+          onOpenSettings={() => {
+            setSettingsTab('gemini');
+            setSettingsOpen(true);
+          }}
+          onOpenDriveSync={() => {
+            setSettingsTab('backup');
+            setSettingsOpen(true);
+          }}
+          onOpenWorld={() => setActiveView('world')}
+          onOpenShop={() => setActiveView('shop')}
+          onOpenSkills={() => setActiveView('skills')}
+        />
+      </div>
 
       <NavigationRail
         activeView={activeView}
@@ -156,7 +178,7 @@ const CockpitShell: React.FC = () => {
         }}
       />
 
-      <main className="pb-28">
+      <main className="pb-36 sm:pb-32">
         <div key={activeView} className="animate-view-enter">
           {activeView === 'map' && (
             <WorldMap
@@ -312,34 +334,30 @@ const CockpitShell: React.FC = () => {
       <GameJuiceOverlay />
 
       {voiceOpen && (
-        <div className="theme-adapt">
-          <VoiceCoachModal
-            initialFocus={voiceFocus}
-            activeSubjectId={activeSubjectId}
-            onClose={() => setVoiceOpen(false)}
-            onOpenSettings={() => {
-              setSettingsTab('gemini');
-              setSettingsOpen(true);
-            }}
-            onOpenDriveSync={() => {
-              setSettingsTab('backup');
-              setSettingsOpen(true);
-            }}
-          />
-        </div>
+        <VoiceCoachModal
+          initialFocus={voiceFocus}
+          activeSubjectId={activeSubjectId}
+          onClose={() => setVoiceOpen(false)}
+          onOpenSettings={() => {
+            setSettingsTab('gemini');
+            setSettingsOpen(true);
+          }}
+          onOpenDriveSync={() => {
+            setSettingsTab('backup');
+            setSettingsOpen(true);
+          }}
+        />
       )}
 
       {settingsOpen && (
-        <div className="theme-adapt">
-          <SettingsModal
-            initialTab={settingsTab}
-            onClose={() => setSettingsOpen(false)}
-            onSubjectCreated={(newId) => {
-              setActiveSubjectId(newId);
-              setActiveView('map');
-            }}
-          />
-        </div>
+        <SettingsModal
+          initialTab={settingsTab}
+          onClose={() => setSettingsOpen(false)}
+          onSubjectCreated={(newId) => {
+            setActiveSubjectId(newId);
+            setActiveView('map');
+          }}
+        />
       )}
     </div>
   );

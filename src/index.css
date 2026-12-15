@@ -654,8 +654,12 @@
 
 /* Text colors in Light Mode */
 [data-theme="light"] .theme-adapt .text-white:not([class*="bg-rose-500"]):not([class*="bg-rose-600"]):not([class*="bg-violet-"]):not([class*="bg-purple-600"]):not([class*="bg-emerald-500"]):not([class*="bg-emerald-600"]):not([class*="from-rose-"]):not([class*="from-violet-"]):not(.game-btn-violet):not(.game-btn-emerald):not(.keep-white),
+[data-theme="light"] .theme-adapt .text-slate-50,
 [data-theme="light"] .theme-adapt .text-slate-100,
-[data-theme="light"] .theme-adapt .text-slate-200 {
+[data-theme="light"] .theme-adapt .text-slate-200,
+[data-theme="light"] .theme-adapt [class*="text-amber-50"],
+[data-theme="light"] .theme-adapt [class*="text-sky-50"],
+[data-theme="light"] .theme-adapt [class*="text-emerald-50"] {
   color: #1e1633 !important;
 }
 

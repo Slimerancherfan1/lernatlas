@@ -3,6 +3,8 @@ import {
   ArrowRight,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Clock,
   Coins,
   ExternalLink,
@@ -87,7 +89,24 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
     useLearningStore();
 
   const [openCompanion, setOpenCompanion] = useState<'study' | 'explore' | null>(null);
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('lernatlas_companion_dock_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [studyIndex, setStudyIndex] = useState(0);
+
+  const setDockCollapsed = (next: boolean) => {
+    setIsCollapsed(next);
+    if (next) setOpenCompanion(null);
+    try {
+      localStorage.setItem('lernatlas_companion_dock_collapsed', next ? '1' : '0');
+    } catch {
+      // ignore storage errors
+    }
+  };
   const [exploreIndex, setExploreIndex] = useState(0);
   const [quickListening, setQuickListening] = useState(false);
   const [quickStatus, setQuickStatus] = useState<string | null>(null);
@@ -266,6 +285,33 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
 
   const showFox = focusRealm !== 'personal';
   const showOwl = focusRealm !== 'study';
+  const totalBadgeCount = (showFox ? openPendenzenCount : 0) + (showOwl ? dueExploreCount : 0);
+
+  if (isCollapsed) {
+    return (
+      <div className="pointer-events-none fixed right-4 bottom-4 z-40 sm:right-6 sm:bottom-6">
+        <button
+          type="button"
+          onClick={() => setDockCollapsed(false)}
+          title="Begleiter-Leiste (Fynn & Ollie) aufklappen"
+          aria-label="Begleiter-Leiste aufklappen"
+          className="pointer-events-auto group relative flex items-center gap-2 rounded-full border border-amber-300/90 bg-white/95 px-3 py-2 text-xs font-extrabold text-slate-800 shadow-xl shadow-violet-900/15 backdrop-blur-xl transition-all hover:-translate-y-0.5 hover:border-amber-400 dark:border-amber-400/50 dark:bg-[#1b1331]/95 dark:text-amber-100 dark:shadow-black/50"
+        >
+          <div className="flex items-center -space-x-1.5">
+            {showFox && <FoxSvg className="h-6 w-6" />}
+            {showOwl && <OwlSvg className="h-5 w-5" />}
+          </div>
+          <span className="hidden sm:inline">Begleiter</span>
+          <ChevronUp className="h-3.5 w-3.5 text-amber-600 transition group-hover:-translate-y-0.5 dark:text-amber-300" />
+          {totalBadgeCount > 0 && (
+            <span className="absolute -top-1.5 -right-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-gradient-to-r from-rose-500 to-amber-500 px-1.5 font-mono-code text-[10px] font-extrabold text-white shadow-md">
+              {totalBadgeCount}
+            </span>
+          )}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="pointer-events-none fixed right-4 bottom-4 z-40 flex flex-col items-end gap-3 sm:right-6 sm:bottom-6">
@@ -564,6 +610,16 @@ export const CompanionDock: React.FC<CompanionDockProps> = ({
             )}
           </button>
         )}
+
+        <button
+          type="button"
+          onClick={() => setDockCollapsed(true)}
+          title="Begleiter-Leiste einklappen"
+          aria-label="Begleiter-Leiste einklappen"
+          className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200/90 bg-white/92 text-slate-500 shadow-lg backdrop-blur-xl transition hover:border-amber-400 hover:text-slate-900 dark:border-violet-500/35 dark:bg-[#191130]/92 dark:text-violet-300 dark:hover:text-white"
+        >
+          <ChevronDown className="h-4 w-4" />
+        </button>
       </div>
     </div>
   );

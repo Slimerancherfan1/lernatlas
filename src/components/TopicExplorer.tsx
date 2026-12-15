@@ -37,6 +37,7 @@ import {
 } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { StudyWorkflowStepId, TopicRegion } from '../types/learning';
+import { isEditableEventTarget } from '../utils/keyboard';
 import { downloadMarkdownFile, exportTopicToObsidianMarkdown } from '../utils/obsidian';
 import { formatWorkedAt } from '../utils/companionGuide';
 import { getSkinningProgress, MINDMAP_SKINNING_CRITERIA } from '../utils/examReadiness';
@@ -307,6 +308,42 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
       : topicQuestions;
 
   const activeFlashcard = allPrimitives[flashcardIndex % Math.max(1, allPrimitives.length)];
+
+  useEffect(() => {
+    if (activeTab !== 'primitives' || !flashcardQuizMode || !activeFlashcard || showAddPrimitive) {
+      return;
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isEditableEventTarget(e.target)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setFlashcardFlipped((v) => !v);
+      } else if (flashcardFlipped && e.key === '1') {
+        e.preventDefault();
+        setFlashcardFlipped(false);
+        setFlashcardIndex((i) => i + 1);
+      } else if (flashcardFlipped && (e.key === '2' || e.key === '3')) {
+        e.preventDefault();
+        const already = progress?.masteredPrimitives.includes(activeFlashcard.id);
+        if (!already) {
+          togglePrimitiveMastered(topic.id, activeFlashcard.id);
+        }
+        setFlashcardFlipped(false);
+        setFlashcardIndex((i) => i + 1);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    activeTab,
+    flashcardQuizMode,
+    activeFlashcard,
+    showAddPrimitive,
+    flashcardFlipped,
+    progress?.masteredPrimitives,
+    togglePrimitiveMastered,
+    topic.id,
+  ]);
 
   return (
     <div className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
@@ -717,7 +754,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                         }`}
                       >
                         <Check className="h-3.5 w-3.5" />
-                        <span>{done ? 'Abgehakt ✓' : 'Abschliessen'}</span>
+                        <span>{done ? 'Abgehakt' : 'Abschliessen'}</span>
                       </button>
                     </>
                   )}
@@ -855,7 +892,7 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                 }`}
               >
                 <Check className="h-3.5 w-3.5" />
-                <span>{progress?.memorized ? 'Auswendig ✓' : 'Sitzt auswendig'}</span>
+                <span>{progress?.memorized ? 'Auswendig' : 'Sitzt auswendig'}</span>
               </button>
             </div>
           </div>
@@ -1444,9 +1481,12 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                 <button
                   type="button"
                   onClick={() => setFlashcardFlipped(true)}
-                  className="mt-6 rounded-xl bg-amber-400 px-6 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110"
+                  className="mt-6 inline-flex items-center gap-2 rounded-xl bg-amber-400 px-6 py-2.5 text-xs font-bold text-slate-950 hover:brightness-110"
                 >
-                  Antwort aufdecken
+                  <span>Antwort aufdecken</span>
+                  <kbd className="hidden rounded border border-amber-950/30 bg-amber-950/10 px-1.5 py-0.5 font-mono-code text-[10px] sm:inline">
+                    Space
+                  </kbd>
                 </button>
               ) : (
                 <div className="mt-5 space-y-3 border-t border-slate-800 pt-4 text-left">
@@ -1465,9 +1505,12 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                         setFlashcardFlipped(false);
                         setFlashcardIndex((i) => i + 1);
                       }}
-                      className="rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:text-white"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-4 py-2 text-xs font-semibold text-slate-200 hover:text-white"
                     >
-                      Nochmal später
+                      <span>Nochmal später</span>
+                      <kbd className="hidden rounded border border-slate-600 bg-slate-900/70 px-1 font-mono-code text-[10px] opacity-80 sm:inline">
+                        1
+                      </kbd>
                     </button>
                     <button
                       type="button"
@@ -1487,10 +1530,16 @@ export const TopicExplorer: React.FC<TopicExplorerProps> = ({
                           ? 'Sitzt! Weiter'
                           : 'Sitzt! (+5 XP, +3 M)'}
                       </span>
+                      <kbd className="hidden rounded border border-emerald-950/30 bg-emerald-950/10 px-1 font-mono-code text-[10px] sm:inline">
+                        2 / 3
+                      </kbd>
                     </button>
                   </div>
                 </div>
               )}
+              <div className="mt-4 hidden text-[11px] text-slate-400 sm:block">
+                Tastatur: Space = Aufdecken · 1 = Nochmal später · 2 / 3 = Sitzt!
+              </div>
             </div>
           ) : (
             <div className="grid gap-4 md:grid-cols-3">

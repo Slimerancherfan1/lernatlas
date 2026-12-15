@@ -9,14 +9,21 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useLearningStore } from '../store/useLearningStore';
-import { formatRelativeDue } from '../utils/spacedRepetition';
+import { BiblePracticeStage } from '../types/learning';
+import { isEditableEventTarget } from '../utils/keyboard';
+import {
+  formatIntervalDays,
+  formatRelativeDue,
+  getBibleStageReward,
+  previewNextVerseIntervalDays,
+} from '../utils/spacedRepetition';
 
 interface PrimitivesForgeProps {
   initialVerseId?: string;
   onOpenVoiceBible: () => void;
 }
 
-type StageMode = 'chunks' | 'cloze' | 'initials' | 'recall';
+type StageMode = BiblePracticeStage;
 
 function toInitials(text: string): string {
   return text
@@ -72,6 +79,28 @@ export const PrimitivesForge: React.FC<PrimitivesForgeProps> = ({
     () => state.bibleVerses.find((v) => v.id === selectedId) ?? state.bibleVerses[0],
     [state.bibleVerses, selectedId]
   );
+
+  useEffect(() => {
+    if (!activeVerse || showAdd) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || isEditableEventTarget(e.target)) return;
+      if (e.code === 'Space') {
+        e.preventDefault();
+        setShowSolution((s) => !s);
+      } else if (e.key === '1') {
+        e.preventDefault();
+        reviewBibleVerse(activeVerse.id, 2, stage);
+      } else if (e.key === '2') {
+        e.preventDefault();
+        reviewBibleVerse(activeVerse.id, 4, stage);
+      } else if (e.key === '3') {
+        e.preventDefault();
+        reviewBibleVerse(activeVerse.id, 5, stage);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeVerse, showAdd, stage, reviewBibleVerse]);
 
   const recallAccuracy = useMemo(() => {
     if (!activeVerse || !recallInput.trim()) return null;
@@ -273,9 +302,11 @@ export const PrimitivesForge: React.FC<PrimitivesForgeProps> = ({
                 {activeVerse.chunks.map((chunk, i) => (
                   <div
                     key={i}
-                    className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-4 text-base leading-relaxed text-amber-50"
+                    className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-4 text-base leading-relaxed text-slate-900 dark:text-amber-50"
                   >
-                    <span className="mr-2 font-mono-code text-xs text-amber-400">[{i + 1}]</span>
+                    <span className="mr-2 font-mono-code text-xs font-bold text-amber-700 dark:text-amber-400">
+                      [{i + 1}]
+                    </span>
                     {chunk}
                   </div>
                 ))}
@@ -339,37 +370,69 @@ export const PrimitivesForge: React.FC<PrimitivesForgeProps> = ({
             )}
 
             {/* Toggle Full Text + Spaced Repetition Rating */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 pt-4">
-              <button
-                onClick={() => setShowSolution((s) => !s)}
-                className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:text-white"
-              >
-                <Eye className="h-3.5 w-3.5" />
-                <span>{showSolution ? 'Originaltext ausblenden' : 'Originaltext prüfen'}</span>
-              </button>
+            {(() => {
+              const r2 = getBibleStageReward(stage, 2);
+              const r4 = getBibleStageReward(stage, 4);
+              const r5 = getBibleStageReward(stage, 5);
+              const iv2 = formatIntervalDays(previewNextVerseIntervalDays(activeVerse, 2));
+              const iv4 = formatIntervalDays(previewNextVerseIntervalDays(activeVerse, 4));
+              const iv5 = formatIntervalDays(previewNextVerseIntervalDays(activeVerse, 5));
+              return (
+                <div className="space-y-2 border-t border-slate-800 pt-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      onClick={() => setShowSolution((s) => !s)}
+                      className="flex items-center gap-1.5 rounded-xl border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:text-white"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      <span>{showSolution ? 'Originaltext ausblenden' : 'Originaltext prüfen'}</span>
+                      <kbd className="ml-1 hidden rounded border border-slate-600 bg-slate-900/70 px-1.5 py-0.5 font-mono-code text-[10px] opacity-80 sm:inline">
+                        Space
+                      </kbd>
+                    </button>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={() => reviewBibleVerse(activeVerse.id, 2)}
-                  className="rounded-xl border border-orange-400/40 bg-orange-500/15 px-3 py-2 text-xs font-semibold text-orange-200"
-                >
-                  Noch holprig
-                </button>
-                <button
-                  onClick={() => reviewBibleVerse(activeVerse.id, 4)}
-                  className="rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200"
-                >
-                  Gut (+35 XP)
-                </button>
-                <button
-                  onClick={() => reviewBibleVerse(activeVerse.id, 5)}
-                  className="flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300"
-                >
-                  <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>Sitzt perfekt! (+35 XP)</span>
-                </button>
-              </div>
-            </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        onClick={() => reviewBibleVerse(activeVerse.id, 2, stage)}
+                        className="flex items-center gap-1.5 rounded-xl border border-orange-400/40 bg-orange-500/15 px-3 py-2 text-xs font-semibold text-orange-200 hover:bg-orange-500/25"
+                      >
+                        <span>Noch holprig (+{r2.baseXp} XP · {iv2})</span>
+                        <kbd className="hidden rounded border border-orange-400/40 px-1 font-mono-code text-[10px] opacity-80 sm:inline">
+                          1
+                        </kbd>
+                      </button>
+                      <button
+                        onClick={() => reviewBibleVerse(activeVerse.id, 4, stage)}
+                        className="flex items-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-3 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25"
+                      >
+                        <span>Gut (+{r4.baseXp} XP · {iv4})</span>
+                        <kbd className="hidden rounded border border-sky-400/40 px-1 font-mono-code text-[10px] opacity-80 sm:inline">
+                          2
+                        </kbd>
+                      </button>
+                      <button
+                        onClick={() => reviewBibleVerse(activeVerse.id, 5, stage)}
+                        className="flex items-center gap-1.5 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-bold text-slate-950 hover:bg-emerald-300"
+                      >
+                        <CheckCircle2 className="h-3.5 w-3.5" />
+                        <span>Sitzt perfekt! (+{r5.baseXp} XP · {iv5})</span>
+                        <kbd className="hidden rounded border border-emerald-950/30 bg-emerald-950/10 px-1 font-mono-code text-[10px] sm:inline">
+                          3
+                        </kbd>
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                    <span>
+                      Stufen-Belohnung ({r5.stageLabel}): höhere Stufen geben mehr XP &amp; Münzen.
+                    </span>
+                    <span className="hidden sm:inline">
+                      Tastatur: Space = Originaltext · 1 / 2 / 3 = Bewerten
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
 
             {showSolution && (
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/25 p-4 text-sm leading-relaxed text-emerald-100">

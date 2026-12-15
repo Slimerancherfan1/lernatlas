@@ -39,6 +39,7 @@ import {
 } from '../data/realLifeShop';
 import { computeActiveRpgBonuses } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
+import { ModalPortal } from './ModalPortal';
 import {
   ActiveView,
   FocusRealm,
@@ -964,10 +965,11 @@ export const RealLifeShop: React.FC<RealLifeShopProps> = ({ onNavigate }) => {
 
       {/* Mystery / Bounty Reveal Modal */}
       {revealModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-violet-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setRevealModal(null)}
-        >
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-violet-950/50 p-4 backdrop-blur-sm"
+            onClick={() => setRevealModal(null)}
+          >
           <div
             onClick={(e) => e.stopPropagation()}
             className="animate-level-up relative w-full max-w-md rounded-3xl border-2 border-amber-300 bg-white p-6 text-center shadow-2xl dark:border-amber-400/70 dark:bg-[#19122d]"
@@ -994,14 +996,16 @@ export const RealLifeShop: React.FC<RealLifeShopProps> = ({ onNavigate }) => {
             </button>
           </div>
         </div>
+        </ModalPortal>
       )}
 
       {/* Custom Real-Life Reward Modal */}
       {showCustomModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-violet-950/50 p-4 backdrop-blur-sm"
-          onClick={() => setShowCustomModal(false)}
-        >
+        <ModalPortal>
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-violet-950/50 p-4 backdrop-blur-sm"
+            onClick={() => setShowCustomModal(false)}
+          >
           <form
             onClick={(e) => e.stopPropagation()}
             onSubmit={handleCreateCustom}
@@ -1172,6 +1176,7 @@ export const RealLifeShop: React.FC<RealLifeShopProps> = ({ onNavigate }) => {
             </div>
           </form>
         </div>
+        </ModalPortal>
       )}
     </div>
   );
