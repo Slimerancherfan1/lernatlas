@@ -41,6 +41,7 @@ import {
   getLevelInfo,
   getXpRequiredForLevelStep,
 } from '../utils/spacedRepetition';
+import { KnightArmoryPanel } from './KnightArmoryPanel';
 import { SurpriseSpotWidget } from './SurpriseSpotWidget';
 
 interface SkillTreeHubProps {
@@ -48,6 +49,7 @@ interface SkillTreeHubProps {
   onOpenWorld: () => void;
   onOpenShop?: () => void;
   onOpenTracker: () => void;
+  onOpenCampfire?: () => void;
 }
 
 const BRANCH_COLOR_MAP: Record<SkillBranchId, string> = {
@@ -91,10 +93,11 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
   onOpenWorld,
   onOpenShop,
   onOpenTracker,
+  onOpenCampfire,
 }) => {
   const { state, allTopics, selectHeroClass, unlockSkillNode, claimAchievement, themeMode } =
     useLearningStore();
-  const isDark = themeMode === 'dark';
+  const isDark = themeMode !== 'light';
   const shopAffinity = useMemo(
     () => getHeroClassShopAffinity(state.profile.heroClass),
     [state.profile.heroClass]
@@ -175,6 +178,8 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
   return (
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6">
       <SurpriseSpotWidget currentView="skills" onOpenShop={onOpenShop} />
+      {/* Ritter-Avatar-Profil & Rüstkammer */}
+      <KnightArmoryPanel onOpenCampfire={onOpenCampfire} />
       {/* Hero Header */}
       <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#19233d] via-[#121a2e] to-[#0b111e] p-5 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-4">

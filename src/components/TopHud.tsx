@@ -6,6 +6,7 @@ import {
   CloudOff,
   Coins,
   Compass,
+  Crown,
   ExternalLink,
   Flame,
   FlaskConical,
@@ -13,7 +14,6 @@ import {
   GraduationCap,
   Headphones,
   Loader2,
-  Moon,
   Settings,
   Shield,
   Sparkles,
@@ -21,12 +21,14 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
+import { resolveEquippedKnightGear } from '../data/knightGear';
 import { CHEST_TARGET_ACTIONS, getDailyDirectBounty } from '../data/realLifeShop';
 import { computeActiveRpgBonuses } from '../data/rpgSystem';
 import { resolveNotebookUrl } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { FocusRealm } from '../types/learning';
 import { getLevelInfo } from '../utils/spacedRepetition';
+import { KnightAvatar } from './KnightAvatar';
 
 interface TopHudProps {
   activeSubjectId: string;
@@ -39,6 +41,7 @@ interface TopHudProps {
   onOpenWorld: () => void;
   onOpenShop: () => void;
   onOpenSkills: () => void;
+  onOpenCampfire?: () => void;
 }
 
 const REALM_OPTIONS: {
@@ -85,6 +88,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenWorld,
   onOpenShop,
   onOpenSkills,
+  onOpenCampfire,
 }) => {
   const {
     state,
@@ -98,6 +102,8 @@ export const TopHud: React.FC<TopHudProps> = ({
   } = useLearningStore();
   const lvl = getLevelInfo(state.profile.xp);
   const rpg = computeActiveRpgBonuses(state.profile);
+  const equippedGear = resolveEquippedKnightGear(state.profile);
+  const activeSprint = state.profile.activeFocusSprint ?? null;
   const notebookUrl = resolveNotebookUrl(state.profile.geminiLinks, activeSubjectId);
   const todayStr = new Date().toISOString().slice(0, 10);
   const dailyComboCount =
@@ -218,7 +224,7 @@ export const TopHud: React.FC<TopHudProps> = ({
   };
 
   return (
-    <header className="relative z-10 border-b border-violet-200/80 bg-white/88 shadow-sm shadow-violet-900/5 backdrop-blur-xl dark:border-violet-500/20 dark:bg-[#130d24]/92 dark:shadow-black/30">
+    <header className="relative z-10 border-b border-[var(--border-subtle)] bg-[var(--bg-header)] shadow-sm backdrop-blur-xl dark:shadow-black/40">
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
         {/* Brand Crest + Mode Switcher */}
         <div className="flex flex-wrap items-center gap-3">
@@ -259,8 +265,13 @@ export const TopHud: React.FC<TopHudProps> = ({
                   </linearGradient>
                 </defs>
               </svg>
-              <div className="absolute inset-1.5 flex items-center justify-center rounded-full bg-gradient-to-br from-violet-600 via-purple-600 to-amber-500 text-white shadow-inner transition group-hover:scale-105">
-                <Compass className="h-4 w-4 text-amber-200" />
+              <div className="absolute inset-1 flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-rose-950 via-[#151018] to-amber-950 shadow-inner transition group-hover:scale-105">
+                <KnightAvatar
+                  equippedGear={equippedGear}
+                  heroClass={state.profile.heroClass}
+                  size="xs"
+                  showAura={false}
+                />
               </div>
             </div>
 
@@ -433,27 +444,49 @@ export const TopHud: React.FC<TopHudProps> = ({
 
         {/* Right Action Controls */}
         <div className="order-2 flex items-center gap-1.5 lg:order-3">
-          {/* Light / Dark Mode Switch */}
+          {/* 3-Way Theme Switch (Karmesin -> Schwarz-Gold -> Hell) */}
           <button
             type="button"
             onClick={toggleThemeMode}
-            aria-label={themeMode === 'dark' ? 'Zum hellen Modus wechseln' : 'Zum dunklen Modus wechseln'}
+            aria-label="Design-Theme wechseln"
             title={
-              themeMode === 'dark'
-                ? 'Heller Modus (Weiss · Violett · Gold)'
-                : 'Dunkler Modus (Amethyst · Gold)'
+              themeMode === 'crimson'
+                ? 'Aktiv: Ritter-Atelier Karmesin (Klick für Schwarz-Gold)'
+                : themeMode === 'gold'
+                ? 'Aktiv: Ritter-Atelier Schwarz-Gold (Klick für Hell)'
+                : 'Aktiv: Tageslicht-Hell (Klick für Ritter-Atelier Karmesin)'
             }
-            className="flex items-center gap-1.5 rounded-xl border border-violet-200 bg-violet-50 px-2.5 py-2 text-xs font-bold text-violet-800 transition hover:border-amber-400 hover:bg-amber-50 dark:border-amber-400/40 dark:bg-[#231942] dark:text-amber-200 dark:hover:bg-violet-900/50"
+            className="flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900 transition hover:border-amber-400 dark:border-amber-400/40 dark:bg-[#1d151b] dark:text-amber-200 dark:hover:bg-amber-500/15"
           >
-            {themeMode === 'dark' ? (
-              <Sun className="h-4 w-4 text-amber-300" />
+            {themeMode === 'crimson' ? (
+              <Flame className="h-4 w-4 text-rose-400" />
+            ) : themeMode === 'gold' ? (
+              <Crown className="h-4 w-4 text-amber-300" />
             ) : (
-              <Moon className="h-4 w-4 text-violet-600" />
+              <Sun className="h-4 w-4 text-amber-500" />
             )}
             <span className="hidden 2xl:inline">
-              {themeMode === 'dark' ? 'Hell' : 'Dunkel'}
+              {themeMode === 'crimson' ? 'Karmesin' : themeMode === 'gold' ? 'Gold' : 'Hell'}
             </span>
           </button>
+
+          {onOpenCampfire && (
+            <button
+              type="button"
+              onClick={onOpenCampfire}
+              title="Lagerfeuer-Fokus-Modus im Vollbild öffnen"
+              className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition ${
+                activeSprint
+                  ? 'border-amber-400 bg-gradient-to-r from-rose-700 to-amber-600 text-white shadow-sm'
+                  : 'border-rose-300 bg-rose-50 text-rose-800 hover:border-amber-400 dark:border-rose-500/40 dark:bg-rose-950/50 dark:text-amber-200 dark:hover:border-amber-400'
+              }`}
+            >
+              <Flame className="animate-flame h-4 w-4 text-amber-400" />
+              <span className="hidden xl:inline">
+                {activeSprint ? 'Fokus aktiv' : 'Lagerfeuer'}
+              </span>
+            </button>
+          )}
 
           <button
             onClick={onOpenVoice}

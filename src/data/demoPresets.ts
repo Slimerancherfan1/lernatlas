@@ -346,6 +346,12 @@ export function buildDemoState(scenario: DemoScenarioId, dayOffset = 0): Learnin
           total: 10,
         },
       ],
+      equippedKnightGear: {
+        shield: 'shield_radiant',
+        sword: 'sword_runeblade',
+        cape: 'cape_cartographer',
+        lantern: 'lantern_sunfire',
+      },
       realLifeVouchers: [
         {
           id: 'demo-end-vch-1',

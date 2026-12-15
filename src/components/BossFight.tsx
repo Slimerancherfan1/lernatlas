@@ -31,12 +31,14 @@ interface BossFightProps {
   initialTopicId?: string;
   activeSubjectId?: string;
   onOpenSettings: () => void;
+  onOpenTrophies?: () => void;
 }
 
 export const BossFight: React.FC<BossFightProps> = ({
   initialTopicId,
   activeSubjectId = 'ph-nms',
   onOpenSettings,
+  onOpenTrophies,
 }) => {
   const { state, allTopics, addCustomBossQuestions, recordBossVictory } = useLearningStore();
   const rpgBonuses = computeActiveRpgBonuses(state.profile);
@@ -473,10 +475,21 @@ export const BossFight: React.FC<BossFightProps> = ({
         {/* Trophies */}
         {state.profile.bossTrophies.length > 0 && (
           <div className="rounded-2xl border border-slate-800 bg-[#121a2d] p-5">
-            <h2 className="mb-3 flex items-center gap-2 font-display text-base font-bold text-amber-100">
-              <Award className="h-5 w-5 text-amber-400" />
-              <span>Errungene Boss-Trophäen</span>
-            </h2>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 font-display text-base font-bold text-amber-100">
+                <Award className="h-5 w-5 text-amber-400" />
+                <span>Errungene Boss-Trophäen</span>
+              </h2>
+              {onOpenTrophies && (
+                <button
+                  type="button"
+                  onClick={onOpenTrophies}
+                  className="rounded-xl border border-amber-400/40 bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-200 transition hover:bg-amber-500/25"
+                >
+                  Trophäenhalle & Bestiarium öffnen →
+                </button>
+              )}
+            </div>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {state.profile.bossTrophies.map((tr) => (
                 <div

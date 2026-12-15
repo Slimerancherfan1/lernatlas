@@ -780,6 +780,10 @@ export function prepareStateForDrive(state: LearningState): LearningState {
       bossHistory: Array.isArray(state.profile.bossHistory) ? state.profile.bossHistory : [],
       heroClass: state.profile.heroClass ?? null,
       focusRealm: state.profile.focusRealm ?? 'both',
+      themeMode: state.profile.themeMode,
+      equippedKnightGear: state.profile.equippedKnightGear,
+      campfireAmbient: state.profile.campfireAmbient,
+      campfireVolume: state.profile.campfireVolume,
       unlockedSkillIds: Array.isArray(state.profile.unlockedSkillIds)
         ? state.profile.unlockedSkillIds
         : [],
@@ -892,6 +896,10 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
         : local.profile?.bossHistory ?? [],
       heroClass: remote.profile?.heroClass ?? local.profile?.heroClass ?? null,
       focusRealm: remote.profile?.focusRealm ?? local.profile?.focusRealm ?? 'both',
+      themeMode: remote.profile?.themeMode ?? local.profile?.themeMode,
+      equippedKnightGear: remote.profile?.equippedKnightGear ?? local.profile?.equippedKnightGear,
+      campfireAmbient: remote.profile?.campfireAmbient ?? local.profile?.campfireAmbient,
+      campfireVolume: remote.profile?.campfireVolume ?? local.profile?.campfireVolume,
       unlockedSkillIds: Array.from(
         new Set([
           ...(local.profile?.unlockedSkillIds ?? []),

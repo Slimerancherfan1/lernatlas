@@ -56,7 +56,7 @@ const PERSONAL_ITEM_IDS = new Set([
 
 export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenShop }) => {
   const { state, unlockWorldItem, petCompanion, themeMode } = useLearningStore();
-  const isDark = themeMode === 'dark';
+  const isDark = themeMode !== 'light';
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const [islandNote, setIslandNote] = useState<string | null>(null);
   const [shopFilter, setShopFilter] = useState<'all' | 'study' | 'personal'>('all');

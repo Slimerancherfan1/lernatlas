@@ -119,7 +119,7 @@ export const SubjectMilestoneMap: React.FC<SubjectMilestoneMapProps> = ({
     updateSubjectExamConfig,
     themeMode,
   } = useLearningStore();
-  const isDark = themeMode === 'dark';
+  const isDark = themeMode !== 'light';
 
   const bonuses = useMemo(() => computeActiveRpgBonuses(state.profile), [state.profile]);
   const track = useMemo(

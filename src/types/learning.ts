@@ -2,13 +2,25 @@ export type WorldId = 'ph-nms' | 'bible' | 'books' | string;
 
 export type FocusRealm = 'study' | 'both' | 'personal';
 
-export type ThemeMode = 'light' | 'dark';
+export type ThemeMode = 'crimson' | 'gold' | 'light';
+
+export type KnightGearSlot = 'shield' | 'sword' | 'cape' | 'lantern';
+
+export interface EquippedKnightGear {
+  shield: string;
+  sword: string;
+  cape: string;
+  lantern: string;
+}
+
+export type CampfireAmbientId = 'campfire' | 'rain' | 'wind' | 'lofi' | 'silence';
 
 export type ActiveView =
   | 'map'
   | 'compass'
   | 'tracker'
   | 'skills'
+  | 'trophies'
   | 'deadlines'
   | 'world'
   | 'shop'
@@ -483,6 +495,9 @@ export interface UserProfile {
   claimedWeeklyChallengeKeys?: string[];
   lastFynnPetDate?: string;
   fynnBondXp?: number;
+  equippedKnightGear?: Partial<EquippedKnightGear>;
+  campfireAmbient?: CampfireAmbientId;
+  campfireVolume?: number;
 }
 
 export interface LearningState {

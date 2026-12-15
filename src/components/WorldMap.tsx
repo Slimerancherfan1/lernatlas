@@ -35,7 +35,7 @@ export const WorldMap: React.FC<WorldMapProps> = ({
   onStartModuleBoss,
 }) => {
   const { state, allTopics, themeMode } = useLearningStore();
-  const isDark = themeMode === 'dark';
+  const isDark = themeMode !== 'light';
   const [showBigPicture, setShowBigPicture] = useState(true);
   const [zoom, setZoom] = useState(1);
   const [hoveredId, setHoveredId] = useState<string | null>(null);

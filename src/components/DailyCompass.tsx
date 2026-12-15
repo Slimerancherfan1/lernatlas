@@ -83,6 +83,7 @@ interface DailyCompassProps {
   onNavigate: (view: ActiveView, topicId?: string) => void;
   onNavigateToStep: (step: GuideStep, markStarted?: boolean) => void;
   onOpenVoice: () => void;
+  onOpenCampfire?: () => void;
 }
 
 type DetailTab = 'quests' | 'path' | 'radar' | 'gemini';
@@ -95,6 +96,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
   onNavigate,
   onNavigateToStep,
   onOpenVoice,
+  onOpenCampfire,
 }) => {
   const {
     state,
@@ -360,7 +362,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
       {/* ================================================================= */}
       <section className="grid gap-5 lg:grid-cols-12">
         <div className="lg:col-span-7">
-          <FocusSprintWidget />
+          <FocusSprintWidget onOpenCampfire={onOpenCampfire} />
         </div>
         <div className="glass-panel flex flex-col justify-between rounded-3xl border border-amber-300/80 p-5 shadow-lg lg:col-span-5 dark:border-amber-400/35">
           <div>

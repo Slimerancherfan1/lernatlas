@@ -15,6 +15,7 @@ import {
   Sparkles,
   Swords,
   Trees,
+  Trophy,
   Zap,
 } from 'lucide-react';
 import { CHEST_TARGET_ACTIONS, getDailyDirectBounty } from '../data/realLifeShop';
@@ -203,9 +204,18 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     rpg: [
       {
         id: 'skills',
-        label: 'Skilltree & Achievements',
+        label: 'Ritter-Profil & Skills',
         icon: <Network className="h-3.5 w-3.5" />,
         badge: skillBadgeTotal > 0 ? String(skillBadgeTotal) : undefined,
+      },
+      {
+        id: 'trophies',
+        label: 'Trophäenhalle & Bestiarium',
+        icon: <Trophy className="h-3.5 w-3.5" />,
+        badge:
+          (state.profile.bossTrophies ?? []).length > 0
+            ? String((state.profile.bossTrophies ?? []).length)
+            : undefined,
       },
       { id: 'world', label: 'Meine Lern-Insel', icon: <Trees className="h-3.5 w-3.5" /> },
       {
@@ -226,7 +236,7 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     focusRealm !== 'personal' && (activePillar === 'study' || activePillar === 'arena');
 
   return (
-    <nav className="border-b border-violet-200/75 bg-white/75 backdrop-blur-md dark:border-violet-500/20 dark:bg-[#160f2b]/85">
+    <nav className="border-b border-[var(--border-subtle)] bg-[var(--bg-header)] backdrop-blur-md">
       {/* Level 1: Primary 5-Pillar Menu */}
       <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
         <div className="flex flex-wrap items-center gap-1.5">

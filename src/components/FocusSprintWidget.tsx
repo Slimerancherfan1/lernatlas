@@ -8,7 +8,11 @@ const SPRINT_PRESETS: { mins: 15 | 25 | 45; label: string; reward: string }[] = 
   { mins: 45, label: '45m Deep-Raid', reward: '+42 XP · +16 M' },
 ];
 
-export const FocusSprintWidget: React.FC = () => {
+interface FocusSprintWidgetProps {
+  onOpenCampfire?: () => void;
+}
+
+export const FocusSprintWidget: React.FC<FocusSprintWidgetProps> = ({ onOpenCampfire }) => {
   const {
     state,
     isDemoMode,
@@ -72,10 +76,23 @@ export const FocusSprintWidget: React.FC = () => {
             </h3>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-1 font-mono-code text-[11px] font-extrabold text-amber-800 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200">
-          <Flame className="h-3.5 w-3.5 text-orange-500" />
-          <span>{state.profile.focusSprintsCompleted ?? 0} Sprints</span>
-        </span>
+        <div className="flex items-center gap-2">
+          {onOpenCampfire && (
+            <button
+              type="button"
+              onClick={onOpenCampfire}
+              title="Ablenkungsfreien Lagerfeuer-Fokus im Vollbild öffnen"
+              className="game-btn-crimson inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold"
+            >
+              <Flame className="h-3.5 w-3.5 text-amber-200" />
+              <span>Lagerfeuer-Fokus</span>
+            </button>
+          )}
+          <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/80 bg-amber-50 px-2.5 py-1 font-mono-code text-[11px] font-extrabold text-amber-800 dark:border-amber-400/40 dark:bg-amber-500/15 dark:text-amber-200">
+            <Flame className="h-3.5 w-3.5 text-orange-500" />
+            <span>{state.profile.focusSprintsCompleted ?? 0} Sprints</span>
+          </span>
+        </div>
       </div>
 
       {activeSprint ? (

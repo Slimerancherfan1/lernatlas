@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BossFight } from './components/BossFight';
 import { BookLibrary } from './components/BookLibrary';
+import { CampfireFocusModal } from './components/CampfireFocusModal';
 import { CompanionDock } from './components/CompanionDock';
 import { CurveballArena } from './components/CurveballArena';
 import { DailyCompass } from './components/DailyCompass';
@@ -12,11 +13,13 @@ import { MyWorld } from './components/MyWorld';
 import { NavigationRail } from './components/NavigationRail';
 import { PrimitivesForge } from './components/PrimitivesForge';
 import { RealLifeShop } from './components/RealLifeShop';
+import { RpgAtmosphereLayer } from './components/RpgAtmosphereLayer';
 import { SettingsModal } from './components/SettingsModal';
 import { SkillTreeHub } from './components/SkillTreeHub';
 import { TeddyCoach } from './components/TeddyCoach';
 import { TopHud } from './components/TopHud';
 import { TopicExplorer } from './components/TopicExplorer';
+import { TrophyHallBestiary } from './components/TrophyHallBestiary';
 import { VoiceCoachModal } from './components/VoiceCoachModal';
 import { WorldMap } from './components/WorldMap';
 import { BridgeFocusMode } from './services/geminiBridge';
@@ -39,6 +42,7 @@ const CockpitShell: React.FC = () => {
   const [voiceFocus, setVoiceFocus] = useState<BridgeFocusMode>('auto');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<'gemini' | 'subject' | 'backup'>('gemini');
+  const [campfireOpen, setCampfireOpen] = useState(false);
   const headerStackRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -140,8 +144,9 @@ const CockpitShell: React.FC = () => {
 
   return (
     <div
-      className={`min-h-screen text-[var(--text-primary)] transition-colors duration-500 ${realmBgClass}`}
+      className={`relative min-h-screen text-[var(--text-primary)] transition-colors duration-500 ${realmBgClass}`}
     >
+      <RpgAtmosphereLayer />
       <div ref={headerStackRef} className="sticky top-0 z-40">
         <DemoControlBar />
         <TopHud
@@ -163,6 +168,7 @@ const CockpitShell: React.FC = () => {
           onOpenWorld={() => setActiveView('world')}
           onOpenShop={() => setActiveView('shop')}
           onOpenSkills={() => setActiveView('skills')}
+          onOpenCampfire={() => setCampfireOpen(true)}
         />
       </div>
 
@@ -207,6 +213,7 @@ const CockpitShell: React.FC = () => {
               onOpenVoice={() =>
                 openVoiceWithFocus(focusRealm === 'personal' ? 'bible' : 'auto')
               }
+              onOpenCampfire={() => setCampfireOpen(true)}
             />
           )}
 
@@ -235,6 +242,16 @@ const CockpitShell: React.FC = () => {
                 onOpenWorld={() => setActiveView('world')}
                 onOpenShop={() => setActiveView('shop')}
                 onOpenTracker={() => setActiveView('tracker')}
+                onOpenCampfire={() => setCampfireOpen(true)}
+              />
+            </div>
+          )}
+
+          {activeView === 'trophies' && (
+            <div className="theme-adapt">
+              <TrophyHallBestiary
+                onSelectSubject={handleSelectSubject}
+                onNavigate={(view) => handleNavigate(view)}
               />
             </div>
           )}
@@ -297,6 +314,7 @@ const CockpitShell: React.FC = () => {
                   setSettingsTab('gemini');
                   setSettingsOpen(true);
                 }}
+                onOpenTrophies={() => setActiveView('trophies')}
               />
             </div>
           )}
@@ -347,6 +365,10 @@ const CockpitShell: React.FC = () => {
             setSettingsOpen(true);
           }}
         />
+      )}
+
+      {campfireOpen && (
+        <CampfireFocusModal onClose={() => setCampfireOpen(false)} />
       )}
 
       {settingsOpen && (

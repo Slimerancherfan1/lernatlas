@@ -63,6 +63,11 @@ import {
   upsertStatusDoc,
 } from '../services/googleDriveSync';
 import {
+  getKnightGearItem,
+  isKnightGearUnlocked,
+  resolveEquippedKnightGear,
+} from '../data/knightGear';
+import {
   ActiveFocusSprint,
   ActiveRewardTimer,
   ActivityEntry,
@@ -72,6 +77,7 @@ import {
   BossFightAttempt,
   BossQuestion,
   BossTrophy,
+  CampfireAmbientId,
   ClaimedRewardGrant,
   CurveballQuestion,
   CustomSubject,
@@ -81,6 +87,7 @@ import {
   GeminiLinksConfig,
   GeminiSessionRecord,
   HeroClassId,
+  KnightGearSlot,
   LearningState,
   MindmapBranch,
   MindmapSkinningCriterionId,
@@ -122,6 +129,13 @@ import {
 
 const STORAGE_KEY = 'lernatlas_v1_state';
 const CURRENT_STATE_VERSION = 2;
+
+export function normalizeThemeMode(raw?: string | null): ThemeMode {
+  if (raw === 'light') return 'light';
+  if (raw === 'gold') return 'gold';
+  if (raw === 'crimson' || raw === 'dark') return 'crimson';
+  return 'crimson';
+}
 
 function normalizeGeminiLinks(raw?: Partial<GeminiLinksConfig>): GeminiLinksConfig {
   return {
@@ -269,6 +283,8 @@ interface LearningContextValue {
   themeMode: ThemeMode;
   setThemeMode: (mode: ThemeMode) => void;
   toggleThemeMode: () => void;
+  equipKnightGear: (slot: KnightGearSlot, itemId: string) => boolean;
+  setCampfirePreferences: (prefs: { ambient?: CampfireAmbientId; volume?: number }) => void;
   unlockSkillNode: (nodeId: string) => boolean;
   claimAchievement: (achievementId: string) => boolean;
   claimSubjectMilestone: (subjectId: string, milestoneId: SubjectMilestoneId) => boolean;
@@ -1030,6 +1046,12 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   }
   if (!parsed.profile.focusRealm) {
     parsed.profile.focusRealm = 'both';
+  }
+  if (parsed.profile.themeMode) {
+    parsed.profile.themeMode = normalizeThemeMode(parsed.profile.themeMode);
+  }
+  if (parsed.profile.equippedKnightGear && typeof parsed.profile.equippedKnightGear === 'object') {
+    parsed.profile.equippedKnightGear = resolveEquippedKnightGear(parsed.profile);
   }
   if (!Array.isArray(parsed.profile.unlockedSkillIds)) {
     parsed.profile.unlockedSkillIds = [];
@@ -2945,11 +2967,10 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     soundFx.playCompanionHop(stateRef.current.profile.soundEnabled);
   };
 
-  const themeMode: ThemeMode =
+  const themeMode: ThemeMode = normalizeThemeMode(
     state.profile.themeMode ??
-    (typeof window !== 'undefined' && localStorage.getItem('lernatlas_theme') === 'dark'
-      ? 'dark'
-      : 'light');
+      (typeof window !== 'undefined' ? localStorage.getItem('lernatlas_theme') : null)
+  );
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -2961,23 +2982,69 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute('content', themeMode === 'dark' ? '#100b1d' : '#faf8ff');
+      meta.setAttribute(
+        'content',
+        themeMode === 'light' ? '#faf8ff' : themeMode === 'gold' ? '#08080a' : '#09080c'
+      );
     }
   }, [themeMode]);
 
   const setThemeMode = (mode: ThemeMode) => {
+    const normalized = normalizeThemeMode(mode);
     soundFx.playClick(stateRef.current.profile.soundEnabled);
     mutateState((prev) => ({
       ...prev,
       profile: {
         ...prev.profile,
-        themeMode: mode,
+        themeMode: normalized,
       },
     }));
   };
 
   const toggleThemeMode = () => {
-    setThemeMode(themeMode === 'dark' ? 'light' : 'dark');
+    const next: ThemeMode =
+      themeMode === 'crimson' ? 'gold' : themeMode === 'gold' ? 'light' : 'crimson';
+    setThemeMode(next);
+  };
+
+  const equipKnightGear = (slot: KnightGearSlot, itemId: string): boolean => {
+    const item = getKnightGearItem(itemId);
+    if (!item || item.slot !== slot) return false;
+    const current = stateRef.current;
+    const topicsNow = [...LINGUISTIK_TOPICS, ...(current.profile.customTopics ?? [])];
+    if (!isKnightGearUnlocked(item, current, topicsNow)) {
+      return false;
+    }
+    mutateState((prev) => {
+      const resolved = resolveEquippedKnightGear(prev.profile);
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          equippedKnightGear: {
+            ...resolved,
+            [slot]: itemId,
+          },
+        },
+      };
+    });
+    soundFx.playEquip(stateRef.current.profile.soundEnabled);
+    pushToast(0, `Ausgerüstet: ${item.name}`, undefined, 0);
+    return true;
+  };
+
+  const setCampfirePreferences = (prefs: { ambient?: CampfireAmbientId; volume?: number }) => {
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        campfireAmbient: prefs.ambient ?? prev.profile.campfireAmbient ?? 'campfire',
+        campfireVolume:
+          typeof prefs.volume === 'number'
+            ? Math.max(0, Math.min(1, prefs.volume))
+            : prev.profile.campfireVolume ?? 0.45,
+      },
+    }));
   };
 
   const unlockSkillNode = (nodeId: string): boolean => {
@@ -5005,6 +5072,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         themeMode,
         setThemeMode,
         toggleThemeMode,
+        equipKnightGear,
+        setCampfirePreferences,
         unlockSkillNode,
         claimAchievement,
         claimSubjectMilestone,

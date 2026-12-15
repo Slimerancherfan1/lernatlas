@@ -1,19 +1,22 @@
 <!doctype html>
-<html lang="de" data-theme="light">
+<html lang="de" data-theme="crimson">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#faf8ff" />
-    <title>LernAtlas — Dein Gamified Lerncockpit</title>
+    <meta name="theme-color" content="#09080c" />
+    <title>LernAtlas — Ritter-Atelier & Gamified Lerncockpit</title>
     <script>
       (function () {
         try {
-          var t = localStorage.getItem('lernatlas_theme') === 'dark' ? 'dark' : 'light';
+          var raw = localStorage.getItem('lernatlas_theme');
+          var t = raw === 'light' ? 'light' : raw === 'gold' ? 'gold' : 'crimson';
           document.documentElement.dataset.theme = t;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', t === 'dark' ? '#100b1d' : '#faf8ff');
+          if (meta) {
+            meta.setAttribute('content', t === 'light' ? '#faf8ff' : t === 'gold' ? '#08080a' : '#09080c');
+          }
         } catch (e) {
-          document.documentElement.dataset.theme = 'light';
+          document.documentElement.dataset.theme = 'crimson';
         }
       })();
     </script>
@@ -22,11 +25,11 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
       rel="stylesheet"
     />
   </head>
-  <body class="bg-[var(--bg-canvas)] text-[var(--text-primary)] antialiased selection:bg-violet-500/20 selection:text-violet-900 dark:selection:bg-amber-400/30 dark:selection:text-amber-100">
+  <body class="bg-[var(--bg-canvas)] text-[var(--text-primary)] antialiased selection:bg-rose-500/25 selection:text-amber-100">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

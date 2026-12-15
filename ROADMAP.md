@@ -1,11 +1,35 @@
-# LernAtlas – Master-Roadmap (RPG-Lern- & Spiel-Cockpit)
+# LernAtlas – Master-Roadmap & Projekt-Handbuch (RPG-Lern- & Spiel-Cockpit)
 
-> **Gemeinsamer Masterplan:** Diese Datei hält unsere Vision, Design-Referenzen, Balancing- und Technik-Regeln sowie alle 6 Ausbau-Etappen fest. Nach jeder abgeschlossenen Etappe aktualisieren wir hier den Status und haken die erledigten Punkte ab.
+> **Einzige zentrale Projekt-Datei:** Diese Datei ist die alleinige Projekt- und Roadmap-Referenz für LernAtlas (ersetzt die frühere `WEITERMACHEN.md`). Hier stehen Vision, Projekt-Setup, Build-/Publish-Befehle, Balancing- & Technik-Regeln sowie alle 6 Ausbau-Etappen. Nach jeder abgeschlossenen Etappe aktualisieren wir hier den Status und haken die erledigten Punkte ab.
 > **Sprach-Regel:** Alle Texte in LernAtlas und in der Dokumentation bleiben konsequent in **Schweizer Hochdeutsch** (kein «ß», immer «ss»).
 
 ---
 
-## 1. Vision & Stil-Vorgaben
+## 1. Projekt-Setup, Build & Publishing
+
+- **Projektordner:** `G:\Meine Ablage\Lernressourcen\Lerncockpit`
+- **Tech-Stack:** React 19, TypeScript 5.8, Vite 6, Tailwind CSS v4 (komplett ohne kostenpflichtige Gemini-API — stattdessen Zero-API Bridge zu **Gemini-Chat / Gemini Live / eigenes Gem** und **Gemini Notebook** + Google Drive Auto-Sync), Persistenz über `localStorage` (`lernatlas_v1_state`).
+- **Build-Regel (WICHTIG):**
+  - `node_modules` liegt bewusst **nicht** auf Google Drive (`G:\`), sondern lokal unter `%LOCALAPPDATA%\LernAtlas-build`, damit Google Drive nicht tausende Dateien synchronisiert.
+  - **Immer** über das PowerShell-Skript bauen (niemals `npm install` direkt auf `G:\`):
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File "G:\Meine Ablage\Lernressourcen\Lerncockpit\Build-Lerncockpit.ps1"
+    ```
+  - Das Skript spiegelt den Code nach `%LOCALAPPDATA%\LernAtlas-build`, führt `tsc -b && vite build` aus und kopiert das fertige `dist/`-Verzeichnis zurück nach `G:\Meine Ablage\Lernressourcen\Lerncockpit\dist`.
+- **Lokal starten / Website ansehen:**
+  - `Start-Lerncockpit.bat` (bzw. `node server.mjs`) liefert `dist/` direkt unter `http://localhost:5173` aus (inkl. lokalem `/api/ph-file`-Server für PDFs/ZIPs aus `../NMS`).
+- **Git & GitHub Pages Hosting (LIVE):**
+  - **Live-URL (HTTPS):** `https://slimerancherfan1.github.io/lernatlas/`
+  - **GitHub-Repository:** `https://github.com/Slimerancherfan1/lernatlas` (Branch `main`, GitHub Actions `.github/workflows/deploy.yml`, `base: './'`).
+  - **Publizieren:** `Publish-Lerncockpit.ps1` spiegelt nach `%LOCALAPPDATA%\LernAtlas-git` (damit `.git` nicht auf `G:\` liegt), baut mit `Build-Lerncockpit.ps1`, committet und pusht auf `origin/main`:
+    ```powershell
+    powershell -ExecutionPolicy Bypass -File "G:\Meine Ablage\Lernressourcen\Lerncockpit\Publish-Lerncockpit.ps1"
+    ```
+- **Bestehendes Fundament (v1–v4):** Weltkarte & 5-Schritte-Lernablauf (`WorldMap`, `TopicExplorer`), Prüfungsreife-Tracker & GRINDE-Skinning (`ExamReadinessTracker`), Prüfungen & Pendenzen mit Spracheingabe (`DeadlinesHub`), Trainings-Arena (`CurveballArena`, `TeddyCoach`, `BossFight`), Bibelverse & Bücher (`PrimitivesForge`, `BookLibrary`), Gefährten Fynn & Ollie (`CompanionDock`), 4 RPG-Klassen & 49-Knoten-Skilltree (`SkillTreeHub`), 2D-Lerninsel (`MyWorld`), Real-Life Belohnungs-Shop & Überraschungswelt (`RealLifeShop`, `SurpriseSpotWidget`), Fokus-Sprints & Wochen-Raid (`FocusSprintWidget`), Google Drive OAuth Auto-Sync + 2-Wege-Google-Docs-Brücke (`googleDriveSync.ts`) sowie sandboxed Demo-Modus (`DemoControlBar`).
+
+---
+
+## 2. Vision & Stil-Vorgaben
 
 - **Zielgefühl:** LernAtlas soll sich anfühlen wie ein poliertes Indie-RPG auf Steam, das man gleichzeitig im echten Leben zuverlässig fürs Studium, Bibelverse und Alltags-Belohnungen nutzt.
 - **Visuelle Referenzen:**
@@ -16,7 +40,7 @@
 
 ---
 
-## 2. Balancing-, Fairness- & Technik-Regeln
+## 3. Balancing-, Fairness- & Technik-Regeln
 
 - **Fairness-Prinzip (wie Taskoria):** Keine frustrierenden HP- oder Level-Strafen bei verpassten Tagen, sondern schützende Rast-Schilde und motivierender Aufbau.
 - **Ökonomie-Grundregel:** 1 Stunde echte Arbeit ergibt immer ca. **18–24 Münzen** (Zielkorridor); globales Shop-Rabatt-Cap **max. 20 %**.
@@ -25,12 +49,12 @@
 
 ---
 
-## 3. Fortschritts-Übersicht
+## 4. Fortschritts-Übersicht
 
 | Etappe | Titel | Status |
 | :--- | :--- | :--- |
 | **Etappe 1** | Kritische Bugfixes & Balancing-Fundament | Abgeschlossen |
-| **Etappe 2** | Design-Relaunch «Ritter-Atelier» & Lagerfeuer-Fokus | Offen |
+| **Etappe 2** | Design-Relaunch «Ritter-Atelier» & Lagerfeuer-Fokus | Abgeschlossen |
 | **Etappe 3** | Echter RPG-Skilltree (Fähigkeiten, Gear & UI-Unlocks) | Offen |
 | **Etappe 4** | Lebendige Lern-Insel & Bauernhof | Offen |
 | **Etappe 5** | Abenteuer-Gilde mit mehreren modularen Minigames | Offen |
@@ -38,7 +62,7 @@
 
 ---
 
-## 4. Die 6 Etappen
+## 5. Die 6 Etappen
 
 ### Etappe 1: Kritische Bugfixes & Balancing-Fundament
 - [x] Alle Modals (besonders Überraschungs-Truhe) über React-Portal in `document.body` rendern, damit `fixed inset-0` immer im Viewport zentriert bleibt.
@@ -50,10 +74,10 @@
 - [x] Tastatur-Shortcuts (`Space`, `1`, `2`, `3`) für Flashcards, Curveballs und Bibelverse sowie JSON-Notfall-Backup (Export/Import) ergänzen.
 
 ### Etappe 2: Design-Relaunch «Ritter-Atelier» & Lagerfeuer-Fokus
-- [ ] Professionelles Schwarz-Rot-Gold-Theme (plus Schwarz-Gold-Variante) mit edlen RPG-Rahmen, klarer Typografie, dezenten Partikel-/Hover-Animationen und optionalen, abschaltbaren Web-Audio-Sounds.
-- [ ] Ritter-Avatar-Profil, das ausgerüstete Items (Schild, Schwert, Umhang, Laterne) visuell darstellt.
-- [ ] «Lagerfeuer-Fokus-Modus» (angelehnt an Hollow Knight / Spirit City): Ablenkungsfreier Vollbild-Pomodoro-Screen mit animiertem Ritter am Feuer und wählbaren Ambient-Sounds.
-- [ ] Trophäenhalle / Bestiarium für abgeschlossene Module und besiegte Prüfungs-Bosse.
+- [x] Professionelles Schwarz-Rot-Gold-Theme (plus Schwarz-Gold-Variante) mit edlen RPG-Rahmen, klarer Typografie, dezenten Partikel-/Hover-Animationen und optionalen, abschaltbaren Web-Audio-Sounds.
+- [x] Ritter-Avatar-Profil, das ausgerüstete Items (Schild, Schwert, Umhang, Laterne) visuell darstellt.
+- [x] «Lagerfeuer-Fokus-Modus» (angelehnt an Hollow Knight / Spirit City): Ablenkungsfreier Vollbild-Pomodoro-Screen mit animiertem Ritter am Feuer und wählbaren Ambient-Sounds.
+- [x] Trophäenhalle / Bestiarium für abgeschlossene Module und besiegte Prüfungs-Bosse.
 
 ### Etappe 3: Echter RPG-Skilltree (Fähigkeiten, Gear & UI-Unlocks)
 - [ ] Skilltree ausbauen, sodass Knoten spürbare Ausrüstung und Spiel-Fähigkeiten freischalten (z. B. Eisenschild, Runenschwert, Federstiefel/Doppelsprung, Laterne, Dash).

@@ -64,6 +64,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     enterDemoMode,
     recalibrateEconomyWallet,
     driveSync,
+    themeMode,
+    setThemeMode,
+    toggleSound,
   } = useLearningStore();
 
   const [tab, setTab] = useState<'gemini' | 'subject' | 'backup'>(initialTab);
@@ -350,6 +353,57 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <div className="overflow-y-auto p-6">
           {tab === 'gemini' && (
             <div className="space-y-5">
+              {/* Design-Theme & Audio (Ritter-Atelier) */}
+              <div className="rounded-2xl border border-amber-500/30 bg-amber-950/15 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-bold text-amber-200">
+                      Design-Theme («Ritter-Atelier») & Web-Audio
+                    </div>
+                    <p className="mt-0.5 text-xs text-slate-300">
+                      Wähle zwischen Schwarz-Karmesinrot-Gold, Schwarz-Bernsteingold oder Tageslicht-Hell.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleSound}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-extrabold transition ${
+                      state.profile.soundEnabled
+                        ? 'border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
+                        : 'border-slate-600 bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    Web-Audio: {state.profile.soundEnabled ? 'An' : 'Aus'}
+                  </button>
+                </div>
+                <div className="mt-3 grid gap-2 sm:grid-cols-3">
+                  {(
+                    [
+                      { id: 'crimson', label: 'Karmesin · Gold', desc: 'Schwarz-Rot-Gold (Standard)' },
+                      { id: 'gold', label: 'Schwarz · Gold', desc: 'Obsidian & Bernsteingold' },
+                      { id: 'light', label: 'Tageslicht · Hell', desc: 'Helles Porzellan-Theme' },
+                    ] as const
+                  ).map((opt) => {
+                    const active = themeMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setThemeMode(opt.id)}
+                        className={`rounded-xl border p-2.5 text-left transition ${
+                          active
+                            ? 'border-amber-400 bg-amber-500/20 text-amber-100'
+                            : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/50'
+                        }`}
+                      >
+                        <div className="text-xs font-extrabold">{opt.label}</div>
+                        <div className="text-[11px] opacity-80">{opt.desc}</div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Links Configuration */}
               <div className="space-y-4 rounded-2xl border border-emerald-500/30 bg-emerald-950/15 p-4">
                 <div>
