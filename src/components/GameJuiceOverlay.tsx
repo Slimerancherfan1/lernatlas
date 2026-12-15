@@ -121,32 +121,51 @@ export const GameJuiceOverlay: React.FC = () => {
         {toasts.map((t) => (
           <div
             key={t.id}
-            className="animate-card-pop pointer-events-auto flex max-w-xs items-center justify-between gap-3 rounded-2xl border border-amber-300/90 bg-white/95 px-4 py-3 shadow-xl shadow-violet-900/15 backdrop-blur-md dark:border-amber-400/50 dark:bg-[#1d1436]/95 dark:shadow-black/50"
+            className={`animate-card-pop pointer-events-auto flex max-w-xs items-center justify-between gap-3 rounded-2xl border px-4 py-3 shadow-xl backdrop-blur-md ${
+              t.isCrit
+                ? 'border-2 border-amber-400 bg-gradient-to-r from-amber-50 via-white to-violet-50 shadow-amber-500/25 dark:border-amber-300 dark:from-[#2e1e0f]/95 dark:via-[#22163b]/95 dark:to-[#1d1436]/95'
+                : 'border-amber-300/90 bg-white/95 shadow-violet-900/15 dark:border-amber-400/50 dark:bg-[#1d1436]/95 dark:shadow-black/50'
+            }`}
           >
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-600 to-amber-500 text-white shadow-md">
                 <Sparkles className="h-4 w-4" />
               </div>
               <div className="text-xs">
+                {t.isCrit && (
+                  <div className="mb-1 inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-950">
+                    ⚡ KRITISCHER TREFFER!
+                  </div>
+                )}
                 <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-violet-800 dark:text-amber-200">
                   {t.amount > 0 && (
                     <span className="rounded-md bg-violet-100 px-1.5 py-0.5 text-violet-700 dark:bg-violet-500/25 dark:text-violet-200">
                       +{t.amount} XP
                     </span>
                   )}
-                  {t.coins && t.coins > 0 && (
+                  {(t.coins ?? 0) > 0 && (
                     <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-500/25 dark:text-amber-200">
                       <Coins className="h-3 w-3 text-amber-500" />+{t.coins}
                     </span>
                   )}
-                  {t.wisdomSparks && t.wisdomSparks > 0 && (
+                  {(t.wisdomSparks ?? 0) > 0 && (
                     <span className="rounded-md bg-purple-100 px-1.5 py-0.5 text-purple-800 dark:bg-purple-500/25 dark:text-purple-200">
                       +{t.wisdomSparks} ✨
                     </span>
                   )}
-                  {t.skillPoints && t.skillPoints > 0 && (
+                  {(t.skillPoints ?? 0) > 0 && (
                     <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-emerald-800 dark:bg-emerald-500/25 dark:text-emerald-200">
                       +{t.skillPoints} SP
+                    </span>
+                  )}
+                  {(t.streakShields ?? 0) > 0 && (
+                    <span className="rounded-md bg-sky-100 px-1.5 py-0.5 text-sky-800 dark:bg-sky-500/25 dark:text-sky-200">
+                      +{t.streakShields} 🛡️
+                    </span>
+                  )}
+                  {(t.comboCount ?? 0) >= 3 && (
+                    <span className="rounded-md bg-fuchsia-100 px-1.5 py-0.5 text-fuchsia-800 dark:bg-fuchsia-500/25 dark:text-fuchsia-200">
+                      🔥 ×{t.comboCount}
                     </span>
                   )}
                 </div>

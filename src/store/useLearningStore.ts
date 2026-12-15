@@ -25,11 +25,14 @@ import {
   getDailyDiscoverySpot,
   getDailyMerchantState,
   getHeroClassShopAffinity,
+  getIsoWeekKey,
   getRealLifePurchaseUsage,
+  getWeeklyRaidState,
   REAL_LIFE_REWARD_CATALOG,
   rollMysteryBagReward,
   rollMysteryChestReward,
 } from '../data/realLifeShop';
+import { buildDemoState, DemoScenarioId } from '../data/demoPresets';
 import {
   buildProgressSnapshotHtml,
   ImportedSessionSummary,
@@ -60,6 +63,7 @@ import {
   upsertStatusDoc,
 } from '../services/googleDriveSync';
 import {
+  ActiveFocusSprint,
   ActiveRewardTimer,
   ActivityEntry,
   BibleVerse,
@@ -67,6 +71,7 @@ import {
   BossFightAttempt,
   BossQuestion,
   BossTrophy,
+  ClaimedRewardGrant,
   CurveballQuestion,
   CustomSubject,
   DailyActionTracker,
@@ -91,6 +96,7 @@ import {
   TopicRegion,
   TopicResourceLink,
   UserProfile,
+  WeeklyActionTracker,
 } from '../types/learning';
 import {
   computeSubjectMilestones,
@@ -126,6 +132,9 @@ export interface XpToast {
   coins?: number;
   wisdomSparks?: number;
   skillPoints?: number;
+  streakShields?: number;
+  isCrit?: boolean;
+  comboCount?: number;
   label: string;
   leveledUp?: number;
 }
@@ -261,6 +270,21 @@ interface LearningContextValue {
   ) => SessionImportResult;
   markQuestionMastered: (questionId: string) => void;
   resetAllData: () => void;
+  startFocusSprint: (durationMinutes: 15 | 25 | 45, title?: string) => void;
+  togglePauseFocusSprint: () => void;
+  cancelFocusSprint: () => void;
+  completeFocusSprint: (isDemoFastForward?: boolean) => void;
+  claimWeeklyRaid: () => { ok: boolean; message: string };
+  petCompanion: (companion: 'fynn' | 'ollie') => boolean;
+  recalibrateEconomyWallet: () => void;
+  isDemoMode: boolean;
+  demoScenario: DemoScenarioId;
+  demoDayOffset: number;
+  enterDemoMode: (scenario?: DemoScenarioId) => void;
+  exitDemoMode: () => void;
+  switchDemoScenario: (scenario: DemoScenarioId) => void;
+  demoSimulateStudyHour: () => void;
+  demoAdvanceDay: () => void;
   driveSync: DriveSyncController;
 }
 
@@ -365,17 +389,16 @@ function applyGeminiSessionsToState(
         qCorrect += 1;
         totalCorrect += 1;
         if (isPersonalQ) {
-          sessionXp += 4;
-          sessionCoins += 2;
+          sessionXp += 3;
+          sessionCoins += 1;
           personalCorrectCount += 1;
         } else {
-          sessionXp += 6;
-          sessionCoins += 3;
+          sessionXp += 4;
+          sessionCoins += qCorrect % 2 === 0 ? 2 : 1;
         }
       } else if (q.result === 'partial') {
         qPartial += 1;
-        sessionXp += isPersonalQ ? 2 : 3;
-        sessionCoins += 1;
+        sessionXp += 2;
       } else {
         qMissed += 1;
         sessionXp += 1;
@@ -403,8 +426,8 @@ function applyGeminiSessionsToState(
     }
 
     if (session.questions.length >= 3) {
-      sessionXp += 10;
-      sessionCoins += 5;
+      sessionXp += 6;
+      sessionCoins += 3;
     }
 
     if (newQRecords.length > 0) {
@@ -845,14 +868,16 @@ function migrateStateToV2(parsed: LearningState): LearningState {
     const { quests, date } = buildDefaultDailyQuests(todayStr);
     const lastDate = parsed.profile.lastActiveDate;
     const yesterdayStr = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    const streakDays =
+    let streakDays =
       (parsed.profile.streakDays ?? 0) === 0
         ? 0
-        : lastDate === todayStr
-        ? parsed.profile.streakDays
-        : lastDate === yesterdayStr
+        : lastDate === todayStr || lastDate === yesterdayStr
         ? parsed.profile.streakDays
         : 0;
+    if (streakDays === 0 && (parsed.profile.streakDays ?? 0) > 0 && (parsed.profile.streakFreezes ?? 0) > 0) {
+      streakDays = parsed.profile.streakDays;
+      parsed.profile.streakFreezes = Math.max(0, (parsed.profile.streakFreezes ?? 1) - 1);
+    }
     parsed.profile.dailyQuests = quests;
     parsed.profile.questsDate = date;
     parsed.profile.streakDays = streakDays;
@@ -1001,6 +1026,27 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   if (parsed.profile.activeRewardTimer === undefined) {
     parsed.profile.activeRewardTimer = null;
   }
+  if (!parsed.profile.claimedRewardGrants || typeof parsed.profile.claimedRewardGrants !== 'object') {
+    parsed.profile.claimedRewardGrants = {};
+  }
+  if (typeof parsed.profile.streakFreezes !== 'number') {
+    parsed.profile.streakFreezes = 1;
+  }
+  if (!parsed.profile.dailyCombo || parsed.profile.dailyCombo.date !== todayStr) {
+    parsed.profile.dailyCombo = { date: todayStr, count: 0 };
+  }
+  if (typeof parsed.profile.focusSprintsCompleted !== 'number') {
+    parsed.profile.focusSprintsCompleted = 0;
+  }
+  if (parsed.profile.activeFocusSprint === undefined) {
+    parsed.profile.activeFocusSprint = null;
+  }
+  if (!Array.isArray(parsed.profile.claimedWeeklyChallengeKeys)) {
+    parsed.profile.claimedWeeklyChallengeKeys = [];
+  }
+  if (typeof parsed.profile.fynnBondXp !== 'number') {
+    parsed.profile.fynnBondXp = 0;
+  }
   parsed.profile.level = getLevelInfo(parsed.profile.xp ?? 0).level;
 
   return parsed;
@@ -1037,8 +1083,29 @@ function initDriveConfigWithUrl(): DriveSyncConfig {
   return stored;
 }
 
+function detectInitialDemoScenario(): DemoScenarioId | null {
+  if (typeof window === 'undefined') return null;
+  const params = new URLSearchParams(window.location.search);
+  const val = params.get('demo')?.toLowerCase();
+  if (!val) return null;
+  if (val === 'fresh' || val === 'day1') return 'fresh';
+  if (val === 'endgame' || val === 'late') return 'endgame';
+  if (val === '1' || val === 'true' || val === 'midgame' || val === 'mid') return 'midgame';
+  return null;
+}
+
 export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [state, setState] = useState<LearningState>(loadStoredState);
+  const initialDemo = useMemo(() => detectInitialDemoScenario(), []);
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(Boolean(initialDemo));
+  const [demoScenario, setDemoScenario] = useState<DemoScenarioId>(initialDemo ?? 'midgame');
+  const [demoDayOffset, setDemoDayOffset] = useState<number>(0);
+  const realStateBackupRef = useRef<LearningState | null>(initialDemo ? loadStoredState() : null);
+  const isDemoModeRef = useRef<boolean>(Boolean(initialDemo));
+  isDemoModeRef.current = isDemoMode;
+
+  const [state, setState] = useState<LearningState>(() =>
+    initialDemo ? buildDemoState(initialDemo, 0) : loadStoredState()
+  );
   const [toasts, setToasts] = useState<XpToast[]>([]);
   const [driveConfig, setDriveConfig] = useState<DriveSyncConfig>(initDriveConfigWithUrl);
   const [driveStatus, setDriveStatus] = useState<DriveSyncStatus>(() => {
@@ -1094,10 +1161,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           ...next,
           updatedAt: nowIso,
         };
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
-        } catch {
-          // ignore quota errors
+        if (!isDemoModeRef.current) {
+          try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+          } catch {
+            // ignore quota errors
+          }
         }
         return updated;
       });
@@ -1106,6 +1175,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   useEffect(() => {
+    if (isDemoModeRef.current) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -1137,21 +1207,35 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       leveledUp?: number,
       coins?: number,
       wisdomSparks?: number,
-      skillPoints?: number
+      skillPoints?: number,
+      extra?: { isCrit?: boolean; comboCount?: number; streakShields?: number }
     ) => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       if (leveledUp) {
         soundFx.playLevelUp(stateRef.current.profile.soundEnabled);
+      } else if (extra?.isCrit) {
+        soundFx.playCrit(stateRef.current.profile.soundEnabled);
       } else if (coins && coins > 0) {
         soundFx.playCoin(stateRef.current.profile.soundEnabled);
       }
       setToasts((prev) => [
         ...prev.slice(-3),
-        { id, amount, coins, wisdomSparks, skillPoints, label, leveledUp },
+        {
+          id,
+          amount,
+          coins,
+          wisdomSparks,
+          skillPoints,
+          streakShields: extra?.streakShields,
+          isCrit: extra?.isCrit,
+          comboCount: extra?.comboCount,
+          label,
+          leveledUp,
+        },
       ]);
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
-      }, 4200);
+      }, 4400);
     },
     []
   );
@@ -1661,6 +1745,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Initial sync if a valid token is already in sessionStorage
   useEffect(() => {
+    if (isDemoModeRef.current) return;
     if (tokenRef.current && configRef.current.clientId) {
       void runSmartSync(tokenRef.current);
     }
@@ -1668,6 +1753,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   // Debounced auto-save to Google Drive when local state changes
   useEffect(() => {
+    if (isDemoModeRef.current) return;
     if (!state.updatedAt) return;
     if (state.updatedAt === initialUpdatedAtRef.current) return;
     if (state.updatedAt === lastRemoteAppliedAtRef.current) return;
@@ -1820,30 +1906,83 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     questId?: string,
     explicitCoins?: number,
     wisdomSparksGain = 0,
-    activateHarmony?: boolean
+    activateHarmony?: boolean,
+    trackDailyAction = true
   ): {
     next: LearningState;
     leveledUp?: number;
     xpEarned: number;
     coinsEarned: number;
     wisdomSparksEarned: number;
+    isCrit: boolean;
+    comboCount: number;
+    trackerKind?: ClaimedRewardGrant['trackerKind'];
   } => {
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+    const weekKey = getIsoWeekKey(now);
     const oldLevel = getLevelInfo(prev.profile.xp).level;
     let totalBonus = 0;
+    let questBonusCoins = 0;
 
     const updatedQuests = prev.profile.dailyQuests.map((q) => {
       if (q.completed || !questId || q.id !== questId) return q;
       const nextProg = Math.min(q.target, q.progress + 1);
       const nowDone = nextProg >= q.target;
-      if (nowDone) totalBonus += q.xpReward;
+      if (nowDone) {
+        totalBonus += q.xpReward;
+        questBonusCoins += 4;
+      }
       return { ...q, progress: nextProg, completed: nowDone };
     });
 
-    const baseCoins = explicitCoins ?? Math.max(1, Math.round((amount + totalBonus) * 0.42));
+    const isGenuineAction = amount > 0 || (explicitCoins ?? 0) > 0;
+    const isCoreStudyOrPersonal =
+      type === 'workflow' ||
+      type === 'pendenz' ||
+      type === 'boss' ||
+      type === 'curveball' ||
+      type === 'teddy' ||
+      type === 'voice' ||
+      type === 'bible' ||
+      type === 'book' ||
+      type === 'mindmap';
+
+    // Daily Flow Combo (XP-only boost + Crit eligibility, zero coin inflation)
+    const prevCombo =
+      prev.profile.dailyCombo?.date === todayStr
+        ? prev.profile.dailyCombo.count
+        : 0;
+    const nextComboCount =
+      isGenuineAction && trackDailyAction && isCoreStudyOrPersonal
+        ? prevCombo + 1
+        : prevCombo;
+
+    const comboXpBonusPct = nextComboCount >= 6 ? 10 : nextComboCount >= 3 ? 5 : 0;
+    const bonuses = computeActiveRpgBonuses(prev.profile);
+
+    // Crit roll on genuine tracked actions (base 8% + skilltree critChancePct, max 23%)
+    const critChance = Math.min(23, 8 + bonuses.critChancePct);
+    const isCrit =
+      isGenuineAction &&
+      trackDailyAction &&
+      isCoreStudyOrPersonal &&
+      amount >= 6 &&
+      Math.random() * 100 < critChance;
+
+    const baseCoins =
+      (explicitCoins !== undefined ? explicitCoins : Math.max(0, Math.round(amount * 0.35))) +
+      questBonusCoins;
     const scaled = computeRpgScaled(prev.profile, amount + totalBonus, baseCoins, type);
-    const newXp = prev.profile.xp + scaled.xp;
-    const coinsEarned = scaled.coins;
+
+    const xpWithCombo =
+      comboXpBonusPct > 0
+        ? Math.round(scaled.xp * (1 + comboXpBonusPct / 100))
+        : scaled.xp;
+    const finalXp = isCrit ? Math.round(xpWithCombo * 1.5) : xpWithCombo;
+    const coinsEarned = isCrit ? scaled.coins + 2 : scaled.coins;
+
+    const newXp = prev.profile.xp + finalXp;
     const newCoins = (prev.profile.coins ?? 0) + coinsEarned;
     const wisdomSparksEarned = Math.max(0, Math.round(wisdomSparksGain));
     const newWisdomSparks = (prev.profile.wisdomSparks ?? 0) + wisdomSparksEarned;
@@ -1853,10 +1992,10 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const entry: ActivityEntry = {
       id: `act-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      timestamp: new Date().toISOString(),
+      timestamp: now.toISOString(),
       type,
-      label: totalBonus > 0 ? `${label} (+Quest-Bonus!)` : label,
-      xpEarned: scaled.xp,
+      label: `${label}${totalBonus > 0 ? ' (+Quest-Bonus!)' : ''}${isCrit ? ' [CRIT!]' : ''}`,
+      xpEarned: finalXp,
     };
 
     const prevTracker: DailyActionTracker =
@@ -1871,48 +2010,93 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             chestCharge: 0,
           };
 
-    const isGenuineAction = amount > 0 || (explicitCoins ?? 0) > 0;
+    const prevWeekly: WeeklyActionTracker =
+      prev.profile.weeklyActionTracker?.weekKey === weekKey
+        ? prev.profile.weeklyActionTracker
+        : {
+            weekKey,
+            workflowSteps: 0,
+            bossWins: 0,
+            focusSprints: 0,
+            pendenzenDone: 0,
+            totalActions: 0,
+          };
+
     const shopAffinity = getHeroClassShopAffinity(prev.profile.heroClass);
     let nextTracker: DailyActionTracker = prevTracker;
-    if (isGenuineAction) {
+    let nextWeekly: WeeklyActionTracker = prevWeekly;
+    let trackerKind: ClaimedRewardGrant['trackerKind'];
+
+    if (isGenuineAction && trackDailyAction) {
       if (type === 'workflow' || type === 'mindmap') {
+        trackerKind = 'workflow';
         nextTracker = {
           ...prevTracker,
           workflowSteps: prevTracker.workflowSteps + 1,
           chestCharge: prevTracker.chestCharge + 1 + shopAffinity.chestBonusOnWorkflow,
         };
+        nextWeekly = {
+          ...prevWeekly,
+          workflowSteps: prevWeekly.workflowSteps + 1,
+          totalActions: prevWeekly.totalActions + 1,
+        };
       } else if (type === 'pendenz') {
+        trackerKind = 'pendenz';
         nextTracker = {
           ...prevTracker,
           pendenzenDone: prevTracker.pendenzenDone + 1,
           chestCharge: prevTracker.chestCharge + 1,
         };
+        nextWeekly = {
+          ...prevWeekly,
+          pendenzenDone: prevWeekly.pendenzenDone + 1,
+          totalActions: prevWeekly.totalActions + 1,
+        };
       } else if (type === 'boss') {
+        trackerKind = 'arena';
         nextTracker = {
           ...prevTracker,
           arenaDone: prevTracker.arenaDone + 1,
           chestCharge: prevTracker.chestCharge + 1 + shopAffinity.chestBonusOnBoss,
         };
+        nextWeekly = {
+          ...prevWeekly,
+          bossWins: prevWeekly.bossWins + 1,
+          totalActions: prevWeekly.totalActions + 1,
+        };
       } else if (type === 'curveball' || type === 'teddy' || type === 'voice') {
+        trackerKind = 'arena';
         nextTracker = {
           ...prevTracker,
           arenaDone: prevTracker.arenaDone + 1,
           chestCharge: prevTracker.chestCharge + 1,
         };
+        nextWeekly = {
+          ...prevWeekly,
+          totalActions: prevWeekly.totalActions + 1,
+        };
       } else if (type === 'bible' || type === 'book') {
+        trackerKind = 'personal';
         nextTracker = {
           ...prevTracker,
           personalDone: prevTracker.personalDone + 1,
           chestCharge: prevTracker.chestCharge + 1,
+        };
+        nextWeekly = {
+          ...prevWeekly,
+          totalActions: prevWeekly.totalActions + 1,
         };
       }
     }
 
     return {
       leveledUp,
-      xpEarned: scaled.xp,
+      xpEarned: finalXp,
       coinsEarned,
       wisdomSparksEarned,
+      isCrit,
+      comboCount: nextComboCount,
+      trackerKind,
       next: {
         ...prev,
         profile: {
@@ -1928,6 +2112,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           lastActiveDate: todayStr,
           dailyQuests: updatedQuests,
           dailyActionTracker: nextTracker,
+          weeklyActionTracker: nextWeekly,
+          dailyCombo: { date: todayStr, count: nextComboCount },
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
       },
@@ -1943,7 +2129,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     label: string,
     type: ActivityEntry['type'],
     questId?: string,
-    wisdomSparksGain = 0
+    wisdomSparksGain = 0,
+    trackDailyAction = true
   ): {
     next: LearningState;
     granted: boolean;
@@ -1951,8 +2138,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     xpEarned: number;
     coinsEarned: number;
     wisdomSparksEarned: number;
+    isCrit?: boolean;
+    comboCount?: number;
   } => {
+    const todayStr = new Date().toISOString().slice(0, 10);
     const claimed = prev.profile.claimedRewardIds ?? [];
+    const grants = prev.profile.claimedRewardGrants ?? {};
     const alreadyClaimed = claimed.includes(rewardKey);
 
     if (shouldClaim) {
@@ -1972,15 +2163,35 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         type,
         questId,
         coins,
-        wisdomSparksGain
+        wisdomSparksGain,
+        undefined,
+        trackDailyAction
       );
+      const nextGrants: Record<string, ClaimedRewardGrant> = {
+        ...grants,
+        [rewardKey]: {
+          xp: res.xpEarned,
+          coins: res.coinsEarned,
+          sparks: res.wisdomSparksEarned,
+          date: todayStr,
+          trackerKind: res.trackerKind,
+        },
+      };
       return {
-        next: res.next,
+        next: {
+          ...res.next,
+          profile: {
+            ...res.next.profile,
+            claimedRewardGrants: nextGrants,
+          },
+        },
         granted: true,
         leveledUp: res.leveledUp,
         xpEarned: res.xpEarned,
         coinsEarned: res.coinsEarned,
         wisdomSparksEarned: res.wisdomSparksEarned,
+        isCrit: res.isCrit,
+        comboCount: res.comboCount,
       };
     }
 
@@ -1988,10 +2199,42 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return { next: prev, granted: false, xpEarned: 0, coinsEarned: 0, wisdomSparksEarned: 0 };
     }
 
-    const nextXp = Math.max(0, prev.profile.xp - xp);
-    const nextCoins = Math.max(0, (prev.profile.coins ?? 0) - coins);
-    const nextSparks = Math.max(0, (prev.profile.wisdomSparks ?? 0) - wisdomSparksGain);
+    // Exact revoke of granted scaled XP/Coins/Sparks (prevents check/uncheck inflation exploit)
+    const exact = grants[rewardKey];
+    const revokeXp = exact ? exact.xp : xp;
+    const revokeCoins = exact ? exact.coins : coins;
+    const revokeSparks = exact ? exact.sparks : wisdomSparksGain;
+    const nextXp = Math.max(0, prev.profile.xp - revokeXp);
+    const nextCoins = Math.max(0, (prev.profile.coins ?? 0) - revokeCoins);
+    const nextSparks = Math.max(0, (prev.profile.wisdomSparks ?? 0) - revokeSparks);
     const nextLevel = getLevelInfo(nextXp).level;
+    const nextGrants = { ...grants };
+    delete nextGrants[rewardKey];
+
+    let nextTracker = prev.profile.dailyActionTracker;
+    if (exact?.date === todayStr && exact.trackerKind && nextTracker?.date === todayStr) {
+      nextTracker = {
+        ...nextTracker,
+        workflowSteps:
+          exact.trackerKind === 'workflow'
+            ? Math.max(0, nextTracker.workflowSteps - 1)
+            : nextTracker.workflowSteps,
+        pendenzenDone:
+          exact.trackerKind === 'pendenz'
+            ? Math.max(0, nextTracker.pendenzenDone - 1)
+            : nextTracker.pendenzenDone,
+        arenaDone:
+          exact.trackerKind === 'arena'
+            ? Math.max(0, nextTracker.arenaDone - 1)
+            : nextTracker.arenaDone,
+        personalDone:
+          exact.trackerKind === 'personal'
+            ? Math.max(0, nextTracker.personalDone - 1)
+            : nextTracker.personalDone,
+        chestCharge: Math.max(0, nextTracker.chestCharge - 1),
+      };
+    }
+
     return {
       granted: false,
       xpEarned: 0,
@@ -2005,7 +2248,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           coins: nextCoins,
           wisdomSparks: nextSparks,
           level: nextLevel,
+          dailyActionTracker: nextTracker,
           claimedRewardIds: claimed.filter((id) => id !== rewardKey),
+          claimedRewardGrants: nextGrants,
         },
       },
     };
@@ -2014,19 +2259,43 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const awardXp = (amount: number, label: string, type: ActivityEntry['type'], questId?: string) => {
     mutateState((prev) => {
       const isPersonal = type === 'bible' || type === 'book';
-      const sparks = isPersonal && amount >= 10 ? 1 : 0;
-      const { next, leveledUp, xpEarned, coinsEarned, wisdomSparksEarned } = applyXpAndQuest(
-        prev,
-        amount,
-        label,
-        type,
-        questId,
-        undefined,
-        sparks,
-        isPersonal
-      );
+      let finalBaseXp = amount;
+      let finalCoins: number | undefined;
+      let sparks = isPersonal && amount >= 10 ? 1 : 0;
+      let nextCounts = prev.profile.dailyReviewCounts;
+      let finalLabel = label;
+
+      if (isPersonal) {
+        const rep = computeDailyRepeat(prev, `award:${type}:${label.slice(0, 32)}`, 'review');
+        nextCounts = rep.nextCounts;
+        finalBaseXp = Math.max(2, Math.round(amount * 0.65 * rep.factor));
+        finalCoins = rep.factor < 0.2 ? 0 : Math.max(1, Math.round(finalBaseXp * 0.35));
+        sparks = rep.canEarnWisdom && amount >= 10 ? 1 : 0;
+        if (rep.isReduced) finalLabel = `${label} (Wiederholung)`;
+      }
+
+      const { next, leveledUp, xpEarned, coinsEarned, wisdomSparksEarned, isCrit, comboCount } =
+        applyXpAndQuest(
+          {
+            ...prev,
+            profile: {
+              ...prev.profile,
+              dailyReviewCounts: nextCounts,
+            },
+          },
+          finalBaseXp,
+          finalLabel,
+          type,
+          questId,
+          finalCoins,
+          sparks,
+          isPersonal
+        );
       soundFx.playXp(prev.profile.soundEnabled);
-      pushToast(xpEarned, label, leveledUp, coinsEarned, wisdomSparksEarned);
+      pushToast(xpEarned, finalLabel, leveledUp, coinsEarned, wisdomSparksEarned, undefined, {
+        isCrit,
+        comboCount,
+      });
       return next;
     });
   };
@@ -2118,7 +2387,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (t) => t.id === topicId
       );
       const label = `${def.shortLabel}: ${topic?.title ?? topicId}`;
-      const { next, granted, leveledUp, xpEarned, coinsEarned } = adjustClaimedReward(
+      const { next, granted, leveledUp, xpEarned, coinsEarned, isCrit, comboCount } = adjustClaimedReward(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updatedTopic },
@@ -2134,7 +2403,10 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
       if (granted) {
         soundFx.playCorrect(prev.profile.soundEnabled);
-        pushToast(xpEarned, `${def.title} abgeschlossen`, leveledUp, coinsEarned);
+        pushToast(xpEarned, `${def.title} abgeschlossen`, leveledUp, coinsEarned, undefined, undefined, {
+          isCrit,
+          comboCount,
+        });
       }
       return next;
     });
@@ -2243,10 +2515,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         `lz:${topicId}:${index}`,
         nextChecked,
-        6,
-        2,
+        3,
+        1,
         `Lernziel abgehakt (${topic?.title ?? topicId})`,
-        'workflow'
+        'workflow',
+        undefined,
+        0,
+        false
       );
       if (granted) {
         soundFx.playXp(prev.profile.soundEnabled);
@@ -2275,10 +2550,13 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         `prim:${topicId}:${primitiveId}`,
         nextChecked,
-        4,
-        1,
+        2,
+        0,
         'Flashcard gemeistert',
-        'workflow'
+        'workflow',
+        undefined,
+        0,
+        false
       );
       if (granted) {
         soundFx.playXp(prev.profile.soundEnabled);
@@ -2499,8 +2777,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         },
         `mem:${topicId}`,
         nextMem,
-        18,
-        8,
+        10,
+        4,
         `Auswendig bestätigt: ${topic?.title ?? topicId}`,
         'workflow'
       );
@@ -2844,6 +3122,51 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     const nowIso = now.toISOString();
     const cutoffMs = now.getTime() - 14 * 24 * 60 * 60 * 1000;
+
+    if (item.id === 'rl-streak-shield') {
+      const maxShields = bonuses.maxStreakFreezes;
+      if ((current.profile.streakFreezes ?? 0) >= maxShields) {
+        return {
+          ok: false,
+          message: `Du trägst bereits das Maximum von ${maxShields} 🛡️ Streak-Schilden.`,
+        };
+      }
+      mutateState((prev) => {
+        const prunedLog = (prev.profile.realLifePurchaseLog ?? []).filter((entry) => {
+          const ts = Date.parse(entry.timestamp);
+          return !Number.isNaN(ts) && ts >= cutoffMs;
+        });
+        const logEntry: ActivityEntry = {
+          id: `act-shield-${Date.now()}`,
+          timestamp: nowIso,
+          type: 'shop',
+          label: `Streak-Schild erworben (-${pricing.finalCoins} M)`,
+          xpEarned: 0,
+        };
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            coins: Math.max(0, (prev.profile.coins ?? 0) - pricing.finalCoins),
+            streakFreezes: Math.min(maxShields, (prev.profile.streakFreezes ?? 0) + 1),
+            realLifePurchaseLog: [...prunedLog, { rewardId: item.id, timestamp: nowIso }],
+            dailyShopCoupon:
+              pricing.couponApplied && prev.profile.dailyShopCoupon
+                ? { ...prev.profile.dailyShopCoupon, used: true }
+                : prev.profile.dailyShopCoupon ?? null,
+            activityLog: [logEntry, ...prev.profile.activityLog].slice(0, 40),
+          },
+        };
+      });
+      soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
+      pushToast(0, 'Streak-Schild ausgerüstet!', undefined, 0, undefined, undefined, {
+        streakShields: 1,
+      });
+      return {
+        ok: true,
+        message: '🛡️ +1 Streak-Schild aktiv! Dein Lernstreak ist beim nächsten Pausentag geschützt.',
+      };
+    }
 
     if (item.category === 'surprise') {
       const roll = rollMysteryBagReward(bonuses.surpriseLuckPct);
@@ -3249,17 +3572,17 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let detail = '';
 
     if (spot.rewardKind === 'coins') {
-      coinsGain = 8;
-      xpGain = 12;
-      detail = '+8 Münzen & +12 XP für deine Entdeckungslust!';
-    } else if (spot.rewardKind === 'sparks') {
-      sparksGain = 2;
       coinsGain = 4;
-      xpGain = 10;
-      detail = '+2 ✨ Weisheits-Funken, +4 Münzen & +10 XP!';
+      xpGain = 6;
+      detail = '+4 Münzen & +6 XP für deine Entdeckungslust!';
+    } else if (spot.rewardKind === 'sparks') {
+      sparksGain = 1;
+      coinsGain = 2;
+      xpGain = 6;
+      detail = '+1 ✨ Weisheits-Funke, +2 Münzen & +6 XP!';
     } else {
-      coinsGain = 3;
-      xpGain = 10;
+      coinsGain = 2;
+      xpGain = 6;
       voucher = {
         id: `vch-spot-${Date.now()}`,
         rewardId: 'spot-pause-10',
@@ -3272,7 +3595,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         acquiredAt: nowIso,
         redeemedAt: null,
       };
-      detail = '10 Min. Kurz-Pause-Gutschein + 3 Münzen im Rucksack!';
+      detail = '10 Min. Kurz-Pause-Gutschein + 2 Münzen im Rucksack!';
     }
 
     mutateState((prev) => {
@@ -3382,8 +3705,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const sm2 = calculateNextReview(existing, quality);
       const updated: TopicProgress = { ...existing, ...sm2 };
       const rep = computeDailyRepeat(prev, `topic:${topicId}`, 'review');
-      const baseXp = quality >= 4 ? 28 : quality === 3 ? 20 : 10;
-      const baseCoins = quality >= 4 ? 12 : quality === 3 ? 8 : 4;
+      const baseXp = quality >= 4 ? 16 : quality === 3 ? 11 : 5;
+      const baseCoins = quality >= 4 ? 6 : quality === 3 ? 4 : 2;
       const xpGain = Math.max(2, Math.round(baseXp * rep.factor));
       const coinGain = rep.factor < 0.2 ? 0 : Math.max(1, Math.round(baseCoins * rep.factor));
       const finalLabel = rep.isReduced ? `${label} (Wiederholung)` : label;
@@ -3392,7 +3715,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         type === 'teddy' || type === 'curveball' || type === 'voice'
           ? 'quest-active-recall'
           : undefined;
-      const { next, leveledUp, xpEarned, coinsEarned } = applyXpAndQuest(
+      const { next, leveledUp, xpEarned, coinsEarned, isCrit, comboCount } = applyXpAndQuest(
         {
           ...prev,
           topicProgress: { ...prev.topicProgress, [topicId]: updated },
@@ -3409,7 +3732,10 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       );
       if (quality >= 3) soundFx.playCorrect(prev.profile.soundEnabled);
       else soundFx.playWrong(prev.profile.soundEnabled);
-      pushToast(xpEarned, finalLabel, leveledUp, coinsEarned);
+      pushToast(xpEarned, finalLabel, leveledUp, coinsEarned, undefined, undefined, {
+        isCrit,
+        comboCount,
+      });
       return next;
     });
   };
@@ -3521,11 +3847,11 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
       const rep = computeDailyRepeat(prev, `boss:${resolvedSubjectId}`, 'boss');
       const baseXp = passed
-        ? Math.round(score * 8 + (ratio >= 0.8 ? 20 : 10))
-        : Math.round(score * 4);
-      const baseCoins = passed
-        ? Math.round(score * 4 + (ratio >= 0.8 ? 10 : 5))
+        ? Math.round(score * 4 + (ratio >= 0.85 ? 12 : 6))
         : Math.round(score * 2);
+      const baseCoins = passed
+        ? Math.round(score * 2 + (ratio >= 0.85 ? 5 : 2))
+        : Math.round(score * 1);
       const xpGain = Math.max(3, Math.round(baseXp * rep.factor));
       const coinGain = rep.factor <= 0.2 ? 0 : Math.max(1, Math.round(baseCoins * rep.factor));
       const bossLabel = rep.isReduced
@@ -3562,11 +3888,11 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const updatedFields = calculateVerseReview(verse, quality);
       const nextVerses = prev.bibleVerses.map((v) => (v.id === verseId ? { ...v, ...updatedFields } : v));
       const rep = computeDailyRepeat(prev, `verse:${verseId}`, 'review');
-      const baseXp = quality >= 4 ? 14 : quality === 3 ? 10 : 6;
-      const baseCoins = quality >= 4 ? 6 : quality === 3 ? 4 : 2;
+      const baseXp = quality >= 4 ? 9 : quality === 3 ? 6 : 3;
+      const baseCoins = quality >= 4 ? 3 : quality === 3 ? 2 : 1;
       const xpGain = Math.max(2, Math.round(baseXp * rep.factor));
       const coinGain = rep.factor < 0.2 ? 0 : Math.max(1, Math.round(baseCoins * rep.factor));
-      const sparkGain = rep.canEarnWisdom ? (quality >= 4 ? 2 : quality === 3 ? 1 : 0) : 0;
+      const sparkGain = rep.canEarnWisdom ? (quality >= 3 ? 1 : 0) : 0;
       const verseLabel = rep.isReduced
         ? `Bibelvers geübt: ${verse.reference} (Wiederholung)`
         : `Bibelvers geübt: ${verse.reference}`;
@@ -3666,8 +3992,8 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         { ...prev, books: updatedBooks },
         `bookfact:${bookId}:${factId}`,
         nextMastered,
-        7,
-        3,
+        4,
+        1,
         `Buch-Fact gemeistert: ${book.title}`,
         'book',
         undefined,
@@ -4176,6 +4502,338 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     mutateState({ ...fresh, updatedAt: new Date().toISOString() });
   };
 
+  const startFocusSprint = (durationMinutes: 15 | 25 | 45, title?: string) => {
+    const now = new Date();
+    const sprint: ActiveFocusSprint = {
+      id: `sprint-${Date.now()}`,
+      title: title?.trim() || `${durationMinutes} Min. Fokus-Sprint`,
+      durationMinutes,
+      startedAt: now.toISOString(),
+      endsAt: new Date(now.getTime() + durationMinutes * 60 * 1000).toISOString(),
+      pausedRemainingSec: null,
+    };
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        activeFocusSprint: sprint,
+      },
+    }));
+    soundFx.playClick(stateRef.current.profile.soundEnabled);
+  };
+
+  const togglePauseFocusSprint = () => {
+    mutateState((prev) => {
+      const active = prev.profile.activeFocusSprint;
+      if (!active) return prev;
+      if (active.pausedRemainingSec != null) {
+        const nextEnds = new Date(Date.now() + active.pausedRemainingSec * 1000).toISOString();
+        return {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            activeFocusSprint: { ...active, endsAt: nextEnds, pausedRemainingSec: null },
+          },
+        };
+      }
+      const rem = Math.max(1, Math.ceil((new Date(active.endsAt).getTime() - Date.now()) / 1000));
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          activeFocusSprint: { ...active, pausedRemainingSec: rem },
+        },
+      };
+    });
+  };
+
+  const cancelFocusSprint = () => {
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        activeFocusSprint: null,
+      },
+    }));
+  };
+
+  const completeFocusSprint = (isDemoFastForward = false) => {
+    const active = stateRef.current.profile.activeFocusSprint;
+    if (!active) return;
+    if (isDemoFastForward && !isDemoModeRef.current) return;
+
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+    const weekKey = getIsoWeekKey(now);
+
+    mutateState((prev) => {
+      const sprint = prev.profile.activeFocusSprint;
+      if (!sprint) return prev;
+      const bonuses = computeActiveRpgBonuses(prev.profile);
+      const prevDailyCount =
+        prev.profile.dailyFocusSprintCount?.date === todayStr
+          ? prev.profile.dailyFocusSprintCount.count
+          : 0;
+      const dimFactor = prevDailyCount >= 6 ? 0.4 : 1;
+
+      const baseXp =
+        sprint.durationMinutes >= 45 ? 42 : sprint.durationMinutes >= 25 ? 24 : 14;
+      const baseCoins =
+        sprint.durationMinutes >= 45 ? 16 : sprint.durationMinutes >= 25 ? 9 : 5;
+      const xpWithSkill = Math.round(baseXp * (1 + bonuses.focusXpPct / 100) * dimFactor);
+      const coinsFinal = Math.max(2, Math.round(baseCoins * dimFactor));
+
+      const prevWeekly: WeeklyActionTracker =
+        prev.profile.weeklyActionTracker?.weekKey === weekKey
+          ? prev.profile.weeklyActionTracker
+          : {
+              weekKey,
+              workflowSteps: 0,
+              bossWins: 0,
+              focusSprints: 0,
+              pendenzenDone: 0,
+              totalActions: 0,
+            };
+
+      const res = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            activeFocusSprint: null,
+            focusSprintsCompleted: (prev.profile.focusSprintsCompleted ?? 0) + 1,
+            dailyFocusSprintCount: { date: todayStr, count: prevDailyCount + 1 },
+            weeklyActionTracker: {
+              ...prevWeekly,
+              focusSprints: prevWeekly.focusSprints + 1,
+            },
+          },
+        },
+        xpWithSkill,
+        `Fokus-Sprint (${sprint.durationMinutes}m): ${sprint.title}`,
+        'workflow',
+        'quest-workflow',
+        coinsFinal
+      );
+
+      soundFx.playFocusComplete(prev.profile.soundEnabled);
+      pushToast(
+        res.xpEarned,
+        `Fokus-Sprint gemeistert (${sprint.durationMinutes} Min.)!`,
+        res.leveledUp,
+        res.coinsEarned,
+        undefined,
+        undefined,
+        { isCrit: res.isCrit, comboCount: res.comboCount }
+      );
+      return res.next;
+    });
+  };
+
+  const claimWeeklyRaid = (): { ok: boolean; message: string } => {
+    const current = stateRef.current;
+    const raid = getWeeklyRaidState(current);
+    if (!raid.completed) {
+      return { ok: false, message: `Noch ${raid.target - raid.current} bis zum Wochen-Raid-Abschluss.` };
+    }
+    if (raid.claimed) {
+      return { ok: false, message: 'Wochen-Raid dieser Woche bereits abgeholt.' };
+    }
+
+    mutateState((prev) => {
+      if ((prev.profile.claimedWeeklyChallengeKeys ?? []).includes(raid.weekKey)) return prev;
+      const bonuses = computeActiveRpgBonuses(prev.profile);
+      const nextShields = Math.min(
+        bonuses.maxStreakFreezes,
+        (prev.profile.streakFreezes ?? 0) + raid.rewardStreakShields
+      );
+      const res = applyXpAndQuest(
+        {
+          ...prev,
+          profile: {
+            ...prev.profile,
+            streakFreezes: nextShields,
+            claimedWeeklyChallengeKeys: [
+              ...(prev.profile.claimedWeeklyChallengeKeys ?? []),
+              raid.weekKey,
+            ].slice(-12),
+          },
+        },
+        raid.rewardXp,
+        `Wochen-Raid geschafft: ${raid.title}`,
+        'milestone',
+        undefined,
+        raid.rewardCoins,
+        0,
+        false,
+        false
+      );
+      soundFx.playBossVictory(prev.profile.soundEnabled);
+      pushToast(
+        res.xpEarned,
+        `Wochen-Raid Belohnung abgeholt!`,
+        res.leveledUp,
+        res.coinsEarned,
+        undefined,
+        undefined,
+        { streakShields: raid.rewardStreakShields }
+      );
+      return res.next;
+    });
+
+    return { ok: true, message: 'Wochen-Raid Belohnung (+35 XP, +20 M, +1 🛡️) erhalten!' };
+  };
+
+  const petCompanion = (companion: 'fynn' | 'ollie'): boolean => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const already = stateRef.current.profile.lastFynnPetDate === todayStr;
+    soundFx.playCompanionHop(stateRef.current.profile.soundEnabled);
+    if (already) {
+      pushToast(
+        0,
+        companion === 'fynn'
+          ? 'Fynn wedelt fröhlich mit dem Schweif! 🦊💛'
+          : 'Ollie zwinkert dir weise zu! 🦉✨',
+        undefined,
+        0
+      );
+      return false;
+    }
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        lastFynnPetDate: todayStr,
+        fynnBondXp: (prev.profile.fynnBondXp ?? 0) + 5,
+      },
+    }));
+    pushToast(
+      0,
+      companion === 'fynn'
+        ? 'Fynn freut sich! (+5 Gefährten-Bindung) 🦊💛'
+        : 'Ollie plustert sich stolz auf! (+5 Gefährten-Bindung) 🦉✨',
+      undefined,
+      0
+    );
+    return true;
+  };
+
+  const recalibrateEconomyWallet = () => {
+    mutateState((prev) => {
+      const nextCoins = Math.round((prev.profile.coins ?? 0) * 0.55);
+      const nextXp = Math.round((prev.profile.xp ?? 0) * 0.65);
+      const nextLvl = getLevelInfo(nextXp).level;
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          coins: nextCoins,
+          xp: nextXp,
+          level: nextLvl,
+        },
+      };
+    });
+    pushToast(0, 'Ökonomie-Guthaben auf neue v4-Balance kalibriert', undefined, 0);
+  };
+
+  const enterDemoMode = (scenario: DemoScenarioId = 'midgame') => {
+    if (!isDemoModeRef.current) {
+      realStateBackupRef.current = stateRef.current;
+    }
+    isDemoModeRef.current = true;
+    setIsDemoMode(true);
+    setDemoScenario(scenario);
+    setDemoDayOffset(0);
+    setState(buildDemoState(scenario, 0));
+    soundFx.playDiscovery(stateRef.current.profile.soundEnabled);
+    pushToast(0, `Demo-Sandbox gestartet (${scenario}) — echte Daten geschützt`, undefined, 0);
+  };
+
+  const exitDemoMode = () => {
+    if (!isDemoModeRef.current) return;
+    isDemoModeRef.current = false;
+    setIsDemoMode(false);
+    setDemoDayOffset(0);
+    const restored = realStateBackupRef.current ?? loadStoredState();
+    setState(restored);
+    realStateBackupRef.current = null;
+    if (typeof window !== 'undefined' && window.location.search.includes('demo=')) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('demo');
+      window.history.replaceState({}, '', url.toString());
+    }
+    soundFx.playClick(restored.profile.soundEnabled);
+    pushToast(0, 'Demo beendet · Zurück bei deinen echten Daten', undefined, 0);
+  };
+
+  const switchDemoScenario = (scenario: DemoScenarioId) => {
+    if (!isDemoModeRef.current) {
+      enterDemoMode(scenario);
+      return;
+    }
+    setDemoScenario(scenario);
+    setDemoDayOffset(0);
+    setState(buildDemoState(scenario, 0));
+    soundFx.playClick(stateRef.current.profile.soundEnabled);
+  };
+
+  const demoSimulateStudyHour = () => {
+    if (!isDemoModeRef.current) return;
+    mutateState((prev) => {
+      const res = applyXpAndQuest(
+        prev,
+        62,
+        'Demo-Simulation: 1 Std. fokussiertes Lernen',
+        'workflow',
+        'quest-workflow',
+        21
+      );
+      soundFx.playFocusComplete(prev.profile.soundEnabled);
+      pushToast(
+        res.xpEarned,
+        '1 Lernstunde simuliert (ausbalancierte Ausbeute)',
+        res.leveledUp,
+        res.coinsEarned,
+        undefined,
+        undefined,
+        { isCrit: res.isCrit, comboCount: res.comboCount }
+      );
+      return res.next;
+    });
+  };
+
+  const demoAdvanceDay = () => {
+    if (!isDemoModeRef.current) return;
+    const nextOffset = demoDayOffset + 1;
+    setDemoDayOffset(nextOffset);
+    const future = new Date();
+    future.setDate(future.getDate() + nextOffset);
+    const futureStr = future.toISOString().slice(0, 10);
+    const { quests, date } = buildDefaultDailyQuests(futureStr);
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        lastActiveDate: futureStr,
+        questsDate: date,
+        dailyQuests: quests,
+        streakDays: (prev.profile.streakDays ?? 0) + 1,
+        dailyCombo: { date: futureStr, count: 0 },
+        dailyActionTracker: {
+          date: futureStr,
+          workflowSteps: 0,
+          pendenzenDone: 0,
+          arenaDone: 0,
+          personalDone: 0,
+          chestCharge: 0,
+        },
+        dailyShopCoupon: null,
+      },
+    }));
+    soundFx.playDiscovery(stateRef.current.profile.soundEnabled);
+    pushToast(0, `Demo: Tag +${nextOffset} (${futureStr}) — neue Quests & Streak!`, undefined, 0);
+  };
+
   const driveSync = useMemo<DriveSyncController>(
     () => ({
       status: driveStatus,
@@ -4299,6 +4957,21 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         importGeminiSessions,
         markQuestionMastered,
         resetAllData,
+        startFocusSprint,
+        togglePauseFocusSprint,
+        cancelFocusSprint,
+        completeFocusSprint,
+        claimWeeklyRaid,
+        petCompanion,
+        recalibrateEconomyWallet,
+        isDemoMode,
+        demoScenario,
+        demoDayOffset,
+        enterDemoMode,
+        exitDemoMode,
+        switchDemoScenario,
+        demoSimulateStudyHour,
+        demoAdvanceDay,
         driveSync,
       },
     },

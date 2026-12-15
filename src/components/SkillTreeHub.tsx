@@ -1091,6 +1091,9 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                 { label: 'Insel-Shop Rabatt', val: `-${bonuses.worldDiscountPct}%`, cap: `max. ${RPG_BONUS_CAPS.worldDiscountPct}%`, color: 'text-emerald-200' },
                 { label: 'Real-Life Shop Rabatt', val: `-${bonuses.realLifeDiscountPct}%`, cap: `max. ${RPG_BONUS_CAPS.realLifeDiscountPct}%`, color: 'text-amber-300' },
                 { label: 'Überraschungs-Glück', val: `+${bonuses.surpriseLuckPct}%`, cap: `max. ${RPG_BONUS_CAPS.surpriseLuckPct}%`, color: 'text-teal-300' },
+                { label: 'Kritische Treffer', val: `${8 + bonuses.critChancePct}% Chance`, cap: `max. ${8 + RPG_BONUS_CAPS.critChancePct}%`, color: 'text-fuchsia-300' },
+                { label: 'Fokus-Sprint XP', val: `+${bonuses.focusXpPct}%`, cap: `max. ${RPG_BONUS_CAPS.focusXpPct}%`, color: 'text-violet-300' },
+                { label: 'Boss-Combo-Schild', val: `${bonuses.bossComboShield}× pro Fight`, cap: `max. ${RPG_BONUS_CAPS.bossComboShield}×`, color: 'text-sky-300' },
               ].map((stat) => (
                 <div
                   key={stat.label}
@@ -1228,10 +1231,10 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                 <li className="flex items-start gap-2">
                   <span className="mt-1 h-2 w-2 shrink-0 rounded-full bg-emerald-400" />
                   <span>
-                    <strong className="text-emerald-200">Tages-Harmonie (+10% Studiums-XP):</strong>{' '}
+                    <strong className="text-emerald-200">Tages-Harmonie (+8% Studiums-XP):</strong>{' '}
                     {bonuses.harmonyBoostActive
-                      ? 'Heute AKTIV! Jede Studiums-Aktion gibt heute +10% Bonus-XP.'
-                      : 'Noch inaktiv — 1 Bibelvers oder Buch-Fact heute schaltet +10% Studiums-XP frei.'}
+                      ? 'Heute AKTIV! Jede Studiums-Aktion gibt heute +8% Bonus-XP.'
+                      : 'Noch inaktiv — 1 Bibelvers oder Buch-Fact heute schaltet +8% Studiums-XP frei.'}
                   </span>
                 </li>
               </ul>

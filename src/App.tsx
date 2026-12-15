@@ -5,6 +5,7 @@ import { CompanionDock } from './components/CompanionDock';
 import { CurveballArena } from './components/CurveballArena';
 import { DailyCompass } from './components/DailyCompass';
 import { DeadlinesHub } from './components/DeadlinesHub';
+import { DemoControlBar } from './components/DemoControlBar';
 import { ExamReadinessTracker } from './components/ExamReadinessTracker';
 import { GameJuiceOverlay } from './components/GameJuiceOverlay';
 import { MyWorld } from './components/MyWorld';
@@ -121,6 +122,7 @@ const CockpitShell: React.FC = () => {
     <div
       className={`min-h-screen text-[var(--text-primary)] transition-colors duration-500 ${realmBgClass}`}
     >
+      <DemoControlBar />
       <TopHud
         activeSubjectId={activeSubjectId}
         focusRealm={focusRealm}

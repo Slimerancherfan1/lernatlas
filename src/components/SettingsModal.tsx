@@ -55,6 +55,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     exportBackupJson,
     importBackupJson,
     resetAllData,
+    enterDemoMode,
+    recalibrateEconomyWallet,
     driveSync,
   } = useLearningStore();
 
@@ -997,7 +999,37 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
 
-                <div className="pt-2">
+                <div className="flex flex-wrap gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      enterDemoMode('midgame');
+                      onClose();
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Demo-Sandbox starten (gefahrlos testen)</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        confirm(
+                          'Münzen & XP auf die neue ausbalancierte v4-Ökonomie neu kalibrieren? Alle deine Themen, Pendenzen & Insel-Bauwerke bleiben 100% erhalten!'
+                        )
+                      ) {
+                        recalibrateEconomyWallet();
+                        onClose();
+                      }
+                    }}
+                    className="flex items-center gap-1.5 rounded-xl border border-sky-400/50 bg-sky-500/15 px-3 py-2 text-xs font-bold text-sky-200 hover:bg-sky-500/25"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span>Ökonomie-Guthaben neu kalibrieren</span>
+                  </button>
+
                   <button
                     onClick={() => {
                       if (confirm('Wirklich deinen gesamten Lernstand zurücksetzen?')) {

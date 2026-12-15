@@ -50,6 +50,7 @@ export const BossFight: React.FC<BossFightProps> = ({
   const [combo, setCombo] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(180);
   const [jokersLeft, setJokersLeft] = useState(0);
+  const [comboShieldsLeft, setComboShieldsLeft] = useState(0);
   const [eliminatedByQ, setEliminatedByQ] = useState<Record<number, number[]>>({});
   const [showImportBox, setShowImportBox] = useState(false);
   const [bossJsonInput, setBossJsonInput] = useState('');
@@ -119,6 +120,7 @@ export const BossFight: React.FC<BossFightProps> = ({
     setCombo(0);
     setEliminatedByQ({});
     setJokersLeft(rpgBonuses.bossFiftyFiftyCharges);
+    setComboShieldsLeft(rpgBonuses.bossComboShield);
     setSecondsLeft((scope === 'all' ? 300 : 120) + rpgBonuses.bossExtraSeconds);
     setPhase('fighting');
   };
@@ -161,6 +163,7 @@ export const BossFight: React.FC<BossFightProps> = ({
     setCombo(0);
     setEliminatedByQ({});
     setJokersLeft(rpgBonuses.bossFiftyFiftyCharges);
+    setComboShieldsLeft(rpgBonuses.bossComboShield);
     setSecondsLeft(Math.max(90, imported.length * 30) + rpgBonuses.bossExtraSeconds);
     setBossJsonInput('');
     setShowImportBox(false);
@@ -200,6 +203,9 @@ export const BossFight: React.FC<BossFightProps> = ({
     if (isCorrect) {
       setCombo((c) => c + 1);
       soundFx.playCorrect(state.profile.soundEnabled);
+    } else if (comboShieldsLeft > 0 && combo > 0) {
+      setComboShieldsLeft((s) => Math.max(0, s - 1));
+      soundFx.playClick(state.profile.soundEnabled);
     } else {
       setCombo(0);
       soundFx.playWrong(state.profile.soundEnabled);

@@ -8,6 +8,7 @@ import {
   Compass,
   ExternalLink,
   Flame,
+  FlaskConical,
   Gift,
   GraduationCap,
   Headphones,
@@ -85,11 +86,23 @@ export const TopHud: React.FC<TopHudProps> = ({
   onOpenShop,
   onOpenSkills,
 }) => {
-  const { state, toggleSound, driveSync, themeMode, toggleThemeMode } = useLearningStore();
+  const {
+    state,
+    toggleSound,
+    driveSync,
+    themeMode,
+    toggleThemeMode,
+    isDemoMode,
+    enterDemoMode,
+    exitDemoMode,
+  } = useLearningStore();
   const lvl = getLevelInfo(state.profile.xp);
   const rpg = computeActiveRpgBonuses(state.profile);
   const notebookUrl = resolveNotebookUrl(state.profile.geminiLinks, activeSubjectId);
   const todayStr = new Date().toISOString().slice(0, 10);
+  const dailyComboCount =
+    state.profile.dailyCombo?.date === todayStr ? state.profile.dailyCombo.count : 0;
+  const streakFreezes = state.profile.streakFreezes ?? 0;
   const dailyBounty = getDailyDirectBounty(state, todayStr);
   const chestCharge =
     state.profile.dailyActionTracker?.date === todayStr
@@ -319,11 +332,32 @@ export const TopHud: React.FC<TopHudProps> = ({
 
           <div
             className="flex items-center gap-1 rounded-xl border border-orange-300/80 bg-gradient-to-b from-amber-50 to-orange-50 px-2.5 py-2 text-xs font-extrabold text-orange-700 shadow-xs dark:border-orange-500/35 dark:from-orange-500/15 dark:to-amber-500/10 dark:text-orange-300"
-            title="Lernstreak in Tagen"
+            title={
+              streakFreezes > 0
+                ? `Lernstreak in Tagen · ${streakFreezes}× 🛡️ Streak-Schild aktiv`
+                : 'Lernstreak in Tagen'
+            }
           >
             <Flame className="animate-flame h-4 w-4 text-orange-500" />
             <span className="font-mono-code">{state.profile.streakDays}d</span>
+            {streakFreezes > 0 && (
+              <span className="ml-0.5 rounded bg-sky-100 px-1 py-0.2 font-mono-code text-[10px] font-black text-sky-800 dark:bg-sky-500/25 dark:text-sky-200">
+                🛡️{streakFreezes}
+              </span>
+            )}
           </div>
+
+          {dailyComboCount >= 2 && (
+            <div
+              className="flex items-center gap-1 rounded-xl border border-fuchsia-300 bg-gradient-to-r from-fuchsia-50 to-amber-50 px-2.5 py-2 text-xs font-black text-fuchsia-800 shadow-xs dark:border-fuchsia-400/50 dark:from-fuchsia-500/20 dark:to-amber-500/15 dark:text-amber-200"
+              title={`Tages-Flow-Combo: ${dailyComboCount} Aktionen heute (${
+                dailyComboCount >= 6 ? '+10% Flow-XP' : dailyComboCount >= 3 ? '+5% Flow-XP' : 'Ab 3× +5% Flow-XP'
+              })`}
+            >
+              <span>🔥</span>
+              <span className="font-mono-code">×{dailyComboCount}</span>
+            </div>
+          )}
 
           <button
             type="button"
@@ -361,8 +395,8 @@ export const TopHud: React.FC<TopHudProps> = ({
             }`}
             title={
               rpg.harmonyBoostActive
-                ? 'Weisheits-Funken (Bibel & Bücher) · Tages-Harmonie AKTIV (+10% Studiums-XP heute!)'
-                : 'Weisheits-Funken (Bibel & Bücher) · 1 Bibelvers/Buch-Fact heute aktiviert +10% Studiums-XP'
+                ? 'Weisheits-Funken (Bibel & Bücher) · Tages-Harmonie AKTIV (+8% Studiums-XP heute!)'
+                : 'Weisheits-Funken (Bibel & Bücher) · 1 Bibelvers/Buch-Fact heute aktiviert +8% Studiums-XP'
             }
           >
             <span className="font-mono-code">{state.profile.wisdomSparks ?? 0}</span>
@@ -453,6 +487,24 @@ export const TopHud: React.FC<TopHudProps> = ({
             ) : (
               <VolumeX className="h-4 w-4 text-slate-400" />
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => (isDemoMode ? exitDemoMode() : enterDemoMode('midgame'))}
+            title={
+              isDemoMode
+                ? 'Demo-Sandbox beenden und zu deinen echten Daten zurückkehren'
+                : 'Sandboxed Demo-Modus starten zum gefahrlosen Testen'
+            }
+            className={`flex items-center gap-1.5 rounded-xl border px-2.5 py-2 text-xs font-extrabold transition ${
+              isDemoMode
+                ? 'border-amber-400 bg-amber-400 text-amber-950 shadow-sm hover:bg-amber-300'
+                : 'border-violet-200 bg-white text-violet-700 hover:border-amber-400 hover:bg-amber-50 dark:border-violet-500/30 dark:bg-[#1d1436] dark:text-amber-200'
+            }`}
+          >
+            <FlaskConical className="h-4 w-4" />
+            <span className="hidden xl:inline">{isDemoMode ? 'Demo aktiv' : 'Demo'}</span>
           </button>
 
           {renderDrivePill()}

@@ -217,7 +217,7 @@ export function computeDailyMission(
 export function getXpRequiredForLevelStep(level: number): number {
   const safeLevel = Math.max(1, Math.floor(level));
   const idx = safeLevel - 1;
-  return 180 + 65 * idx + 15 * idx * idx;
+  return 240 + 95 * idx + 25 * idx * idx;
 }
 
 export function getTotalXpForLevel(targetLevel: number): number {

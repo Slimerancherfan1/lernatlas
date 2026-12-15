@@ -9,9 +9,9 @@ import {
   RealLifeRewardDef,
 } from '../types/learning';
 
-export const MAX_COMBINED_REAL_LIFE_DISCOUNT_PCT = 35;
-export const MIN_REAL_LIFE_COIN_PRICE = 8;
-export const CHEST_TARGET_ACTIONS = 5;
+export const MAX_COMBINED_REAL_LIFE_DISCOUNT_PCT = 20;
+export const MIN_REAL_LIFE_COIN_PRICE = 12;
+export const CHEST_TARGET_ACTIONS = 6;
 
 export const REAL_LIFE_CATEGORY_META: Record<
   RealLifeRewardCategory,
@@ -57,7 +57,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Starte nach dem Lernblock ohne schlechtes Gewissen eine knackige 20-Minuten-Gaming-Session.',
     category: 'gaming',
     icon: '🎮',
-    coinCost: 35,
+    coinCost: 45,
     durationMinutes: 20,
     limitPeriod: 'day',
     limitCount: 2,
@@ -69,7 +69,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Perfekt nach zwei starken Lerneinheiten: 45 Minuten am Stück eintauchen und abschalten.',
     category: 'gaming',
     icon: '🕹️',
-    coinCost: 70,
+    coinCost: 95,
     durationMinutes: 45,
     limitPeriod: 'day',
     limitCount: 1,
@@ -81,7 +81,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Eine Folge, ein spannendes Video oder entspannt Podcast hören zwischen zwei Lernblöcken.',
     category: 'gaming',
     icon: '📺',
-    coinCost: 24,
+    coinCost: 35,
     durationMinutes: 20,
     limitPeriod: 'day',
     limitCount: 2,
@@ -93,7 +93,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Ein ganzer Film oder ein richtiger Gaming-Abend als Belohnung für echte Wochenkonstanz.',
     category: 'epic',
     icon: '🎬',
-    coinCost: 135,
+    coinCost: 190,
     durationMinutes: 90,
     limitPeriod: 'week',
     limitCount: 1,
@@ -102,10 +102,10 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     id: 'rl-barista-pause',
     title: 'Barista-Pause',
     subtitle: 'Spezial-Kaffee, Tee oder Kakao',
-    description: 'Mach dir ganz bewusst dein Lieblingsgetränk (Cappuccino, Chai, heisse Schoggi) und geniesse 10 Min. Ruhe.',
+    description: 'Mach dir ganz bewusst dein Lieblingsgetränk (Cappuccino, Chai, heisse Schoggi) und geniesse 15 Min. Ruhe.',
     category: 'treat',
     icon: '☕',
-    coinCost: 22,
+    coinCost: 30,
     durationMinutes: 15,
     limitPeriod: 'day',
     limitCount: 2,
@@ -117,7 +117,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Gönn dir deinen Lieblingssnack, ein Stück gute Schoggi oder ein feines Gebäck.',
     category: 'treat',
     icon: '🍫',
-    coinCost: 30,
+    coinCost: 40,
     limitPeriod: 'day',
     limitCount: 1,
   },
@@ -128,7 +128,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Bestell dein Lieblingsessen, hol dir etwas Feines oder geh gemütlich ins Café.',
     category: 'epic',
     icon: '🍕',
-    coinCost: 125,
+    coinCost: 180,
     limitPeriod: 'week',
     limitCount: 1,
   },
@@ -139,7 +139,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: '25 Minuten Kopfhörer auf oder Power-Nap — wissenschaftlich top für Gedächtniskonsolidierung.',
     category: 'lifestyle',
     icon: '🎧',
-    coinCost: 18,
+    coinCost: 25,
     durationMinutes: 25,
     limitPeriod: 'day',
     limitCount: 2,
@@ -151,11 +151,22 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Zeit für ein privates Buch, Zeichnen, Musik oder Basteln — vergünstigt dank Weisheits-Funken.',
     category: 'lifestyle',
     icon: '🎨',
-    coinCost: 16,
+    coinCost: 24,
     wisdomCost: 2,
     durationMinutes: 30,
     limitPeriod: 'day',
     limitCount: 2,
+  },
+  {
+    id: 'rl-streak-shield',
+    title: 'Streak-Schild (Schutz-Amulett)',
+    subtitle: 'Rettet deinen Tages-Streak automatisch 1×',
+    description: 'Falls du einen Tag pausieren musst, springt dein Streak-Schild automatisch ein und bewahrt deine Serie (max. 2–3 gleichzeitig).',
+    category: 'lifestyle',
+    icon: '🛡️',
+    coinCost: 55,
+    limitPeriod: 'week',
+    limitCount: 1,
   },
   {
     id: 'rl-sleep-in',
@@ -164,7 +175,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Einmal pro Woche bewusst ausschlafen oder ganz langsam mit Kaffee in den Tag starten.',
     category: 'lifestyle',
     icon: '🛌',
-    coinCost: 65,
+    coinCost: 90,
     limitPeriod: 'week',
     limitCount: 1,
   },
@@ -175,7 +186,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Ab 18:00 oder nach deinem Lernblock ist heute komplett Schluss mit Studium — 100% erlaubt.',
     category: 'lifestyle',
     icon: '🌙',
-    coinCost: 85,
+    coinCost: 120,
     limitPeriod: 'week',
     limitCount: 2,
   },
@@ -186,7 +197,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Ein kleines Spiel, Buch, Gadget oder Deko-Teil im echten Leben — verdient durch Ausdauer.',
     category: 'epic',
     icon: '🛍️',
-    coinCost: 180,
+    coinCost: 260,
     limitPeriod: 'week',
     limitCount: 1,
   },
@@ -197,7 +208,7 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     description: 'Einen halben Tag komplett raus in die Natur, Ausflug, Freunde treffen oder einfach leben.',
     category: 'epic',
     icon: '🏔️',
-    coinCost: 260,
+    coinCost: 380,
     limitPeriod: 'week',
     limitCount: 1,
   },
@@ -205,10 +216,10 @@ export const REAL_LIFE_REWARD_CATALOG: RealLifeRewardDef[] = [
     id: 'rl-mystery-bag',
     title: 'Fynns Überraschungs-Beutel',
     subtitle: 'Wundertüte mit garantiertem fairem Wert',
-    description: 'Was steckt heute drin? Von 15–20 Min. Gaming-Pass über Barista-Pause + Bonus-Münzen bis zum Tages-Coupon!',
+    description: 'Was steckt heute drin? Von 15–20 Min. Gaming-Pass über Barista-Pause + kleine Bonus-Münzen bis zum Tages-Coupon!',
     category: 'surprise',
     icon: '🎁',
-    coinCost: 26,
+    coinCost: 42,
     limitPeriod: 'day',
     limitCount: 1,
   },
@@ -337,7 +348,7 @@ export function getDailyMerchantState(dateStr: string): DailyMerchantState {
     (item) => item.category !== 'epic' && item.category !== 'surprise'
   );
   const dealItem = eligibleDeals[(seed >>> 3) % eligibleDeals.length] ?? eligibleDeals[0];
-  const dealDiscountPct = (seed % 2 === 0) ? 15 : 20;
+  const dealDiscountPct = (seed % 2 === 0) ? 10 : 15;
 
   return {
     date: dateStr,
@@ -456,7 +467,7 @@ export function getRealLifePurchaseUsage(
 }
 
 export function estimateStudyMinutesForCost(coinCost: number): number {
-  return Math.max(10, Math.round((coinCost / 30) * 60));
+  return Math.max(15, Math.round((coinCost / 20) * 60));
 }
 
 export interface DailyBountyState {
@@ -513,7 +524,7 @@ export function getDailyDirectBounty(state: LearningState, dateStr: string): Dai
       description: 'Schliesse heute 2 echte Schritte im 5-Schritte-Lernablauf ab und kassiere sofort Gaming-Zeit.',
       metricKey: 'workflowSteps',
       target: 2,
-      rewardPreview: 'Direkt: 15 Min. Gaming-Pass + 8 Münzen',
+      rewardPreview: 'Direkt: 15 Min. Gaming-Pass + 4 Münzen',
       rewardVoucherTemplate: {
         rewardId: 'bounty-gaming-15',
         title: '15 Min. Direkt-Gaming-Pass',
@@ -522,18 +533,18 @@ export function getDailyDirectBounty(state: LearningState, dateStr: string): Dai
         icon: '🎮',
         durationMinutes: 15,
       },
-      bonusCoins: 8,
-      bonusXp: 15,
+      bonusCoins: 4,
+      bonusXp: 10,
       bonusWisdomSparks: 0,
     });
 
     candidates.push({
       id: `bounty-${dateStr}-arena`,
-      title: '1 Arena-Gefecht oder Recall bestehen',
-      description: 'Absolviere heute 1 Boss-Fight, Curveball-Transfer, Teddy-Coach oder Spaced-Rep-Review.',
+      title: '2 Arena-Gefechte oder Recalls bestehen',
+      description: 'Absolviere heute 2 Boss-Fights, Curveball-Transfers, Teddy-Coach oder Spaced-Rep-Reviews.',
       metricKey: 'arenaDone',
-      target: 1,
-      rewardPreview: 'Direkt: Barista-Pause-Gutschein + 10 Münzen',
+      target: 2,
+      rewardPreview: 'Direkt: Barista-Pause-Gutschein + 5 Münzen',
       rewardVoucherTemplate: {
         rewardId: 'bounty-barista',
         title: 'Barista-Pause (Direkt-Belohnung)',
@@ -542,8 +553,8 @@ export function getDailyDirectBounty(state: LearningState, dateStr: string): Dai
         icon: '☕',
         durationMinutes: 15,
       },
-      bonusCoins: 10,
-      bonusXp: 16,
+      bonusCoins: 5,
+      bonusXp: 12,
       bonusWisdomSparks: 0,
     });
 
@@ -554,17 +565,17 @@ export function getDailyDirectBounty(state: LearningState, dateStr: string): Dai
         description: 'Schliesse eine deiner fälligen Abgaben, Vorträge oder Aufgaben ab → sofort Gaming-Pass!',
         metricKey: 'pendenzenDone',
         target: 1,
-        rewardPreview: 'Direkt: 20 Min. Gaming-Pass + 6 Münzen',
+        rewardPreview: 'Direkt: 15 Min. Gaming-Pass + 4 Münzen',
         rewardVoucherTemplate: {
-          rewardId: 'bounty-gaming-20',
-          title: '20 Min. Direkt-Gaming-Pass',
+          rewardId: 'bounty-gaming-15-pend',
+          title: '15 Min. Direkt-Gaming-Pass',
           subtitle: 'Direkt verdient durch erledigte Pendenz',
           category: 'gaming',
           icon: '🕹️',
-          durationMinutes: 20,
+          durationMinutes: 15,
         },
-        bonusCoins: 6,
-        bonusXp: 18,
+        bonusCoins: 4,
+        bonusXp: 12,
         bonusWisdomSparks: 0,
       });
     }
@@ -577,18 +588,18 @@ export function getDailyDirectBounty(state: LearningState, dateStr: string): Dai
       description: 'Übe heute 2 Bibelverse oder Buch-Facts für Ruhe, Tiefgang & direkte Freizeit-Belohnung.',
       metricKey: 'personalDone',
       target: 2,
-      rewardPreview: 'Direkt: 20 Min. Freizeit-Auszeit + 2 ✨',
+      rewardPreview: 'Direkt: 15 Min. Freizeit-Auszeit + 1 ✨',
       rewardVoucherTemplate: {
-        rewardId: 'bounty-chill-20',
-        title: '20 Min. Freizeit-Auszeit',
+        rewardId: 'bounty-chill-15',
+        title: '15 Min. Freizeit-Auszeit',
         subtitle: 'Direkt verdient durch Bibel & Bücher',
         category: 'lifestyle',
         icon: '🌿',
-        durationMinutes: 20,
+        durationMinutes: 15,
       },
-      bonusCoins: 6,
-      bonusXp: 14,
-      bonusWisdomSparks: 2,
+      bonusCoins: 3,
+      bonusXp: 10,
+      bonusWisdomSparks: 1,
     });
   }
 
@@ -638,28 +649,28 @@ export function rollMysteryChestReward(
     if (seed % 2 === 0) {
       return {
         rarity: 'rare',
-        title: 'Seltener Fund: 30 Min. Wunsch-Auszeit + 10 Münzen!',
-        detail: 'Du wählst frei: 30 Min. Gaming, Serie oder Hobby — plus 10 Bonus-Münzen.',
+        title: 'Seltener Fund: 25 Min. Wunsch-Auszeit + 6 Münzen!',
+        detail: 'Du wählst frei: 25 Min. Gaming, Serie oder Hobby — plus 6 Bonus-Münzen.',
         voucherTemplate: {
-          rewardId: 'chest-wish-30',
-          title: '30 Min. Wunsch-Auszeit (Truhen-Fund)',
+          rewardId: 'chest-wish-25',
+          title: '25 Min. Wunsch-Auszeit (Truhen-Fund)',
           subtitle: 'Gaming, Serie oder Kreativ-Pause — frei wählbar',
           category: 'gaming',
           icon: '👑',
-          durationMinutes: 30,
+          durationMinutes: 25,
         },
-        coins: 10,
-        xp: 24,
+        coins: 6,
+        xp: 16,
         wisdomSparks: 0,
       };
     }
     return {
       rarity: 'rare',
-      title: 'Schatz-Jackpot: +26 Münzen & +3 ✨ Weisheits-Funken!',
+      title: 'Schatz-Jackpot: +14 Münzen & +2 ✨ Weisheits-Funken!',
       detail: 'Starker Beutezug für deine Insel und den Real-Life Shop.',
-      coins: 26,
-      xp: 28,
-      wisdomSparks: 3,
+      coins: 14,
+      xp: 18,
+      wisdomSparks: 2,
     };
   }
 
@@ -668,18 +679,18 @@ export function rollMysteryChestReward(
     if (pick === 0) {
       return {
         rarity: 'uncommon',
-        title: '20 Min. Gaming-Pass gefunden!',
+        title: '15 Min. Gaming-Pass gefunden!',
         detail: 'Liegt ab sofort direkt in deinem Gutschein-Rucksack bereit.',
         voucherTemplate: {
-          rewardId: 'chest-gaming-20',
-          title: '20 Min. Gaming-Pass (Schatztruhe)',
-          subtitle: 'Verdient durch 5 echte Lernaktionen',
+          rewardId: 'chest-gaming-15-u',
+          title: '15 Min. Gaming-Pass (Schatztruhe)',
+          subtitle: 'Verdient durch 6 echte Lernaktionen',
           category: 'gaming',
           icon: '🎮',
-          durationMinutes: 20,
+          durationMinutes: 15,
         },
-        coins: 4,
-        xp: 16,
+        coins: 3,
+        xp: 10,
         wisdomSparks: 0,
       };
     }
@@ -695,19 +706,19 @@ export function rollMysteryChestReward(
           category: 'treat',
           icon: '🍫',
         },
-        coins: 4,
-        xp: 16,
+        coins: 2,
+        xp: 10,
         wisdomSparks: 0,
       };
     }
     return {
       rarity: 'uncommon',
-      title: '15% Tages-Shop-Coupon + 12 Münzen!',
+      title: '10% Tages-Shop-Coupon + 7 Münzen!',
       detail: 'Gilt heute auf deinen nächsten Kauf im Real-Life Shop.',
-      coins: 12,
-      xp: 16,
+      coins: 7,
+      xp: 10,
       wisdomSparks: 1,
-      coupon: { discountPct: 15, label: 'Truhen-Coupon (-15% heute)' },
+      coupon: { discountPct: 10, label: 'Truhen-Coupon (-10% heute)' },
     };
   }
 
@@ -715,18 +726,18 @@ export function rollMysteryChestReward(
   if (commonPick === 0) {
     return {
       rarity: 'common',
-      title: '15 Min. Mini-Gaming-Pass!',
-      detail: 'Eine knackige Viertelstunde Zocken als verdiente Pause.',
+      title: '10 Min. Mini-Gaming-Pass!',
+      detail: 'Eine knackige kurze Spielrunde als verdiente Pause.',
       voucherTemplate: {
-        rewardId: 'chest-gaming-15',
-        title: '15 Min. Mini-Gaming-Pass',
+        rewardId: 'chest-gaming-10',
+        title: '10 Min. Mini-Gaming-Pass',
         subtitle: 'Aus deiner täglichen Schatztruhe',
         category: 'gaming',
         icon: '🎮',
-        durationMinutes: 15,
+        durationMinutes: 10,
       },
-      coins: 3,
-      xp: 12,
+      coins: 2,
+      xp: 8,
       wisdomSparks: 0,
     };
   }
@@ -743,17 +754,17 @@ export function rollMysteryChestReward(
         icon: '☕',
         durationMinutes: 15,
       },
-      coins: 3,
-      xp: 12,
+      coins: 2,
+      xp: 8,
       wisdomSparks: 0,
     };
   }
   return {
     rarity: 'common',
-    title: 'Münz-Beutel: +16 Münzen & +22 XP!',
+    title: 'Münz-Beutel: +9 Münzen & +14 XP!',
     detail: 'Solider Nachschub für deine Insel oder den nächsten Shop-Wunsch.',
-    coins: 16,
-    xp: 22,
+    coins: 9,
+    xp: 14,
     wisdomSparks: 1,
   };
 }
@@ -761,13 +772,13 @@ export function rollMysteryChestReward(
 export function rollMysteryBagReward(luckPct: number): MysteryRewardRoll {
   const seed = hashDateSeed(`bag:${Date.now()}:${Math.random()}`);
   const roll = (seed % 1000) / 10;
-  const jackThreshold = Math.min(35, 18 + luckPct * 0.7);
+  const jackThreshold = Math.min(30, 16 + luckPct * 0.6);
 
   if (roll < jackThreshold) {
     if (seed % 2 === 0) {
       return {
         rarity: 'rare',
-        title: 'Volltreffer: 25 Min. Gaming-Pass + 8 Münzen Cashback!',
+        title: 'Volltreffer: 25 Min. Gaming-Pass + 4 Münzen Cashback!',
         detail: 'Fynns Überraschungs-Beutel war heute richtig grosszügig!',
         voucherTemplate: {
           rewardId: 'bag-gaming-25',
@@ -777,15 +788,15 @@ export function rollMysteryBagReward(luckPct: number): MysteryRewardRoll {
           icon: '🎮',
           durationMinutes: 25,
         },
-        coins: 8,
-        xp: 12,
+        coins: 4,
+        xp: 8,
         wisdomSparks: 0,
       };
     }
     return {
       rarity: 'rare',
-      title: 'Genuss-Treffer: Lieblings-Snack + 15% Tages-Coupon!',
-      detail: 'Ein leckerer Snack plus 15% Rabatt auf deinen nächsten Shop-Kauf heute.',
+      title: 'Genuss-Treffer: Lieblings-Snack + 10% Tages-Coupon!',
+      detail: 'Ein leckerer Snack plus 10% Rabatt auf deinen nächsten Shop-Kauf heute.',
       voucherTemplate: {
         rewardId: 'bag-snack',
         title: 'Lieblings-Snack (Wundertüte)',
@@ -793,10 +804,10 @@ export function rollMysteryBagReward(luckPct: number): MysteryRewardRoll {
         category: 'treat',
         icon: '🍫',
       },
-      coins: 4,
-      xp: 12,
+      coins: 2,
+      xp: 8,
       wisdomSparks: 1,
-      coupon: { discountPct: 15, label: 'Wundertüten-Coupon (-15% heute)' },
+      coupon: { discountPct: 10, label: 'Wundertüten-Coupon (-10% heute)' },
     };
   }
 
@@ -815,15 +826,15 @@ export function rollMysteryBagReward(luckPct: number): MysteryRewardRoll {
         durationMinutes: 20,
       },
       coins: 0,
-      xp: 10,
+      xp: 6,
       wisdomSparks: 0,
     };
   }
   if (pick === 1) {
     return {
       rarity: 'uncommon',
-      title: 'Barista-Pause + 8 Münzen Bonus!',
-      detail: 'Dein Lieblingsgetränk plus 8 Münzen zurück in die Kasse.',
+      title: 'Barista-Pause + 4 Münzen Bonus!',
+      detail: 'Dein Lieblingsgetränk plus 4 Münzen zurück in die Kasse.',
       voucherTemplate: {
         rewardId: 'bag-barista',
         title: 'Barista-Pause (Wundertüte)',
@@ -832,15 +843,15 @@ export function rollMysteryBagReward(luckPct: number): MysteryRewardRoll {
         icon: '☕',
         durationMinutes: 15,
       },
-      coins: 8,
-      xp: 10,
+      coins: 4,
+      xp: 6,
       wisdomSparks: 0,
     };
   }
   if (pick === 2) {
     return {
       rarity: 'common',
-      title: '15 Min. Gaming-Pass + 5 Münzen!',
+      title: '15 Min. Gaming-Pass + 3 Münzen!',
       detail: 'Eine knackige Spielrunde plus kleines Münz-Extra.',
       voucherTemplate: {
         rewardId: 'bag-gaming-15',
@@ -850,8 +861,8 @@ export function rollMysteryBagReward(luckPct: number): MysteryRewardRoll {
         icon: '🎮',
         durationMinutes: 15,
       },
-      coins: 5,
-      xp: 10,
+      coins: 3,
+      xp: 6,
       wisdomSparks: 0,
     };
   }
@@ -867,8 +878,8 @@ export function rollMysteryBagReward(luckPct: number): MysteryRewardRoll {
       icon: '🎧',
       durationMinutes: 25,
     },
-    coins: 4,
-    xp: 10,
+    coins: 2,
+    xp: 6,
     wisdomSparks: 0,
     coupon: { discountPct: 10, label: 'Wundertüten-Coupon (-10% heute)' },
   };
@@ -937,5 +948,85 @@ export function getDailyDiscoverySpot(dateStr: string, focusRealm: FocusRealm): 
   return {
     ...picked,
     date: dateStr,
+  };
+}
+
+export function getIsoWeekKey(date = new Date()): string {
+  const d = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const weekNo = Math.ceil(((d.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+  return `${d.getUTCFullYear()}-W${String(weekNo).padStart(2, '0')}`;
+}
+
+export interface WeeklyRaidState {
+  weekKey: string;
+  title: string;
+  description: string;
+  icon: string;
+  current: number;
+  target: number;
+  progressPct: number;
+  completed: boolean;
+  claimed: boolean;
+  rewardXp: number;
+  rewardCoins: number;
+  rewardStreakShields: number;
+}
+
+export function getWeeklyRaidState(state: LearningState, date = new Date()): WeeklyRaidState {
+  const weekKey = getIsoWeekKey(date);
+  const tracker =
+    state.profile.weeklyActionTracker?.weekKey === weekKey
+      ? state.profile.weeklyActionTracker
+      : {
+          weekKey,
+          workflowSteps: 0,
+          bossWins: 0,
+          focusSprints: 0,
+          pendenzenDone: 0,
+          totalActions: 0,
+        };
+  const claimed = (state.profile.claimedWeeklyChallengeKeys ?? []).includes(weekKey);
+  const pool = [
+    {
+      title: 'Wochen-Raid: 8 echte Lernaktionen',
+      description: 'Schliesse diese Woche 8 echte Lernschritte, Fokus-Sprints, Pendenzen oder Arena-Runden ab.',
+      icon: '⚔️',
+      current: tracker.totalActions,
+      target: 8,
+    },
+    {
+      title: 'Deep-Work-Raid: 3 Fokus-Sprints',
+      description: 'Absolviere diese Woche 3 konzentrierte Fokus-Sprints (15, 25 oder 45 Min.).',
+      icon: '⏱️',
+      current: tracker.focusSprints,
+      target: 3,
+    },
+    {
+      title: 'Struktur-Raid: 6 Workflow-Schritte',
+      description: 'Hake diese Woche 6 Schritte im 5-Schritte-Lernablauf ab.',
+      icon: '🗺️',
+      current: tracker.workflowSteps,
+      target: 6,
+    },
+  ];
+  const seed = hashDateSeed(`weekly:${weekKey}`);
+  const picked = pool[seed % pool.length] ?? pool[0];
+  const current = Math.min(picked.target, picked.current);
+  return {
+    weekKey,
+    title: picked.title,
+    description: picked.description,
+    icon: picked.icon,
+    current,
+    target: picked.target,
+    progressPct: Math.round((current / Math.max(1, picked.target)) * 100),
+    completed: current >= picked.target,
+    claimed,
+    rewardXp: 35,
+    rewardCoins: 20,
+    rewardStreakShields: 1,
   };
 }

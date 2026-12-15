@@ -392,6 +392,37 @@ export interface ActiveRewardTimer {
   endsAt: string;
 }
 
+export interface ClaimedRewardGrant {
+  xp: number;
+  coins: number;
+  sparks: number;
+  date?: string;
+  trackerKind?: 'workflow' | 'pendenz' | 'arena' | 'personal';
+}
+
+export interface ActiveFocusSprint {
+  id: string;
+  title: string;
+  durationMinutes: number;
+  startedAt: string;
+  endsAt: string;
+  pausedRemainingSec?: number | null;
+}
+
+export interface WeeklyActionTracker {
+  weekKey: string;
+  workflowSteps: number;
+  bossWins: number;
+  focusSprints: number;
+  pendenzenDone: number;
+  totalActions: number;
+}
+
+export interface DailyComboState {
+  date: string;
+  count: number;
+}
+
 export interface UserProfile {
   xp: number;
   coins: number;
@@ -440,6 +471,16 @@ export interface UserProfile {
   dailyShopCoupon?: DailyShopCoupon | null;
   surpriseEventsCompleted?: number;
   activeRewardTimer?: ActiveRewardTimer | null;
+  claimedRewardGrants?: Record<string, ClaimedRewardGrant>;
+  streakFreezes?: number;
+  dailyCombo?: DailyComboState;
+  focusSprintsCompleted?: number;
+  dailyFocusSprintCount?: { date: string; count: number };
+  activeFocusSprint?: ActiveFocusSprint | null;
+  weeklyActionTracker?: WeeklyActionTracker;
+  claimedWeeklyChallengeKeys?: string[];
+  lastFynnPetDate?: string;
+  fynnBondXp?: number;
 }
 
 export interface LearningState {

@@ -55,7 +55,7 @@ const PERSONAL_ITEM_IDS = new Set([
 ]);
 
 export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenShop }) => {
-  const { state, unlockWorldItem, themeMode } = useLearningStore();
+  const { state, unlockWorldItem, petCompanion, themeMode } = useLearningStore();
   const isDark = themeMode === 'dark';
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const [islandNote, setIslandNote] = useState<string | null>(null);
@@ -530,11 +530,12 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenSho
           <g
             transform="translate(422, 224)"
             className="cursor-pointer"
-            onClick={() =>
+            onClick={() => {
+              petCompanion('fynn');
               setIslandNote(
-                'Fynn: „Jeder abgehakte Schritt lädt unsere Überraschungs-Truhe — schau ab und zu im Real-Life Shop vorbei!“'
-              )
-            }
+                `Fynn (Bindung ${state.profile.fynnBondXp ?? 0}): „Jeder abgehakte Schritt lädt unsere Überraschungs-Truhe — schau ab und zu im Real-Life Shop vorbei!“`
+              );
+            }}
           >
             <ellipse cx="22" cy="40" rx="14" ry="4" fill="#000000" opacity="0.2" />
             <g transform="scale(0.68)">

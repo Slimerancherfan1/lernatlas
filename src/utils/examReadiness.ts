@@ -1015,8 +1015,8 @@ export function computeSubjectMilestones(
         foundationApplicable.length > 0
           ? `${foundationTopicsDone}/${foundationApplicable.length} Themen`
           : 'Abgewählt',
-      rewardXp: 35,
-      rewardCoins: 20,
+      rewardXp: 20,
+      rewardCoins: 10,
       rewardSp: 0,
       actionLabel: 'Zur Weltkarte & Themen',
       actionView: 'map',
@@ -1037,8 +1037,8 @@ export function computeSubjectMilestones(
         skinningApplicable.length > 0
           ? `${perfectSkinningCount}/${skinningApplicable.length} perfekt (${skinningPct}%)`
           : 'Abgewählt',
-      rewardXp: 45,
-      rewardCoins: 25,
+      rewardXp: 25,
+      rewardCoins: 12,
       rewardSp: 0,
       actionLabel: 'GRINDE-Checkliste öffnen',
       actionView: 'explorer',
@@ -1052,8 +1052,8 @@ export function computeSubjectMilestones(
       isDone: srDone,
       progressPct: srDone ? 100 : Math.min(95, Math.round((srPct / 70) * 100)),
       progressText: overdueCount > 0 ? `${overdueCount} überfällig` : `${freshOrDueSoonCount}/${totalTopics} frisch`,
-      rewardXp: 45,
-      rewardCoins: 25,
+      rewardXp: 25,
+      rewardCoins: 12,
       rewardSp: 0,
       actionLabel: 'Wiederholung starten',
       actionView: 'curveball',
@@ -1075,8 +1075,8 @@ export function computeSubjectMilestones(
       progressText: report.config.spickerAllowed
         ? `${recallPct}% · Spicker ${spickerReady ? 'ready' : 'offen'}`
         : `${recallPct}% Abruf`,
-      rewardXp: 55,
-      rewardCoins: 30,
+      rewardXp: 30,
+      rewardCoins: 15,
       rewardSp: 0,
       actionLabel: 'In die Curveball-Arena',
       actionView: 'curveball',
@@ -1092,8 +1092,8 @@ export function computeSubjectMilestones(
       progressText: report.bossSummary.lastAttempt
         ? `Letzter: ${Math.round(report.bossSummary.lastAttempt.ratio * 100)}%`
         : 'Noch 0 Läufe',
-      rewardXp: 65,
-      rewardCoins: 35,
+      rewardXp: 35,
+      rewardCoins: 18,
       rewardSp: 0,
       actionLabel: 'Boss-Fight starten',
       actionView: 'boss',
@@ -1107,8 +1107,8 @@ export function computeSubjectMilestones(
       isDone: readyDone,
       progressPct: readyProgressPct,
       progressText: `${report.overallScore}% / 80%`,
-      rewardXp: 90,
-      rewardCoins: 50,
+      rewardXp: 50,
+      rewardCoins: 25,
       rewardSp: 1,
       actionLabel: 'Blocker unten prüfen',
       actionView: 'tracker',
@@ -1144,8 +1144,8 @@ export function computeSubjectMilestones(
           : examOutcome === 'taken_waiting'
           ? 'Wartet auf Note'
           : report.examCountdownLabel ?? 'Offen',
-      rewardXp: 150,
-      rewardCoins: 80,
+      rewardXp: 85,
+      rewardCoins: 45,
       rewardSp: 1,
       actionLabel: 'Ergebnis eintragen',
       actionView: 'tracker',

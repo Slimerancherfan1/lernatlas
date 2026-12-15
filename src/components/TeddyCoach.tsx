@@ -252,6 +252,17 @@ export const TeddyCoach: React.FC<TeddyCoachProps> = ({
   };
 
   const handleCompleteSession = () => {
+    const hasUserExplanation = history.some((m) => m.role === 'user');
+    if (!hasUserExplanation) {
+      setHistory((prev) => [
+        ...prev,
+        {
+          role: 'teddy',
+          text: 'Erkläre mir zuerst kurz in eigenen Worten, worum es geht — danach haken wir die Session gemeinsam ab!',
+        },
+      ]);
+      return;
+    }
     const score = Math.round(
       (offlineChecked.length / Math.max(1, resolvedItem.keyConcepts.length)) * 100
     );

@@ -36,6 +36,7 @@ import {
   getDailyDirectBounty,
   getDailyDiscoverySpot,
   getDailyMerchantState,
+  getWeeklyRaidState,
 } from '../data/realLifeShop';
 import { computeActiveRpgBonuses, evaluateAchievements, SKILL_TREE_NODES } from '../data/rpgSystem';
 import {
@@ -71,6 +72,7 @@ import {
   WORLD_ITEMS,
 } from '../utils/workflow';
 import { FoxSvg, OwlSvg } from './CompanionDock';
+import { FocusSprintWidget } from './FocusSprintWidget';
 import { SurpriseSpotWidget } from './SurpriseSpotWidget';
 
 interface DailyCompassProps {
@@ -105,6 +107,7 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
     toggleWorkflowStep,
     markQuestionMastered,
     claimDailyBounty,
+    claimWeeklyRaid,
     driveSync,
   } = useLearningStore();
 
@@ -258,6 +261,17 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
 
   const todayStr = new Date().toISOString().slice(0, 10);
   const dailyBounty = useMemo(() => getDailyDirectBounty(state, todayStr), [state, todayStr]);
+  const weeklyRaid = useMemo(() => getWeeklyRaidState(state), [state]);
+  const dailyComboCount =
+    state.profile.dailyCombo?.date === todayStr ? state.profile.dailyCombo.count : 0;
+  const fynnMood =
+    dailyComboCount >= 6
+      ? '🔥 Legendärer Flow!'
+      : dailyComboCount >= 3
+      ? '⚡ Im Lern-Flow'
+      : dailyComboCount >= 1
+      ? '✨ Motiviert'
+      : '🦊 Bereit zum Start';
   const dailyMerchant = useMemo(() => getDailyMerchantState(todayStr), [todayStr]);
   const dailyDiscovery = useMemo(
     () => getDailyDiscoverySpot(todayStr, focusRealm),
@@ -342,6 +356,62 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
   return (
     <div className="mx-auto max-w-[1360px] space-y-8 p-4 sm:p-6">
       {/* ================================================================= */}
+      {/* 1B. DEEP-WORK FOKUS-SPRINT & WOCHEN-RAID                          */}
+      {/* ================================================================= */}
+      <section className="grid gap-5 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <FocusSprintWidget />
+        </div>
+        <div className="glass-panel flex flex-col justify-between rounded-3xl border border-amber-300/80 p-5 shadow-lg lg:col-span-5 dark:border-amber-400/35">
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+                {weeklyRaid.icon} Wochen-Raid ({weeklyRaid.weekKey})
+              </span>
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 font-mono-code text-[11px] font-extrabold text-amber-900 dark:bg-amber-500/20 dark:text-amber-200">
+                {weeklyRaid.current}/{weeklyRaid.target}
+              </span>
+            </div>
+            <h3 className="mt-1 font-display text-base font-black text-slate-900 dark:text-white">
+              {weeklyRaid.title}
+            </h3>
+            <p className="mt-1 text-xs leading-relaxed text-slate-600 dark:text-violet-200/85">
+              {weeklyRaid.description}
+            </p>
+            <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-amber-100 dark:bg-violet-950">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-amber-400 via-orange-400 to-violet-500 transition-all duration-500"
+                style={{ width: `${Math.max(4, weeklyRaid.progressPct)}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+            <span className="font-mono-code text-[11px] font-bold text-violet-700 dark:text-amber-200">
+              Beute: +{weeklyRaid.rewardXp} XP · +{weeklyRaid.rewardCoins} M · +{weeklyRaid.rewardStreakShields} 🛡️
+            </span>
+            {weeklyRaid.claimed ? (
+              <span className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-extrabold text-emerald-700 dark:border-emerald-400/40 dark:bg-emerald-500/15 dark:text-emerald-200">
+                Abgeholt ✓
+              </span>
+            ) : weeklyRaid.completed ? (
+              <button
+                type="button"
+                onClick={() => claimWeeklyRaid()}
+                className="game-btn-gold animate-shimmer rounded-xl px-3.5 py-1.5 text-xs font-extrabold"
+              >
+                Raid-Beute abholen!
+              </button>
+            ) : (
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-violet-300/75">
+                Noch {weeklyRaid.target - weeklyRaid.current} offen
+              </span>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* ================================================================= */}
       {/* 1. ROYAL VIOLET & GOLD HERO QUEST STAGE                           */}
       {/* ================================================================= */}
       <section className="animate-glow-breathe relative overflow-hidden rounded-3xl border border-violet-200 bg-gradient-to-br from-white via-[#faf6ff] to-[#fffbeb] p-5 shadow-xl shadow-violet-900/10 sm:p-7 dark:border-violet-500/35 dark:from-[#1d1436] dark:via-[#17102c] dark:to-[#24192b] dark:shadow-black/50">
@@ -363,6 +433,10 @@ export const DailyCompass: React.FC<DailyCompassProps> = ({
               <span>
                 Lv.{lvl.level} · {rpgBonuses.activeTitle}
               </span>
+            </span>
+
+            <span className="inline-flex items-center rounded-full border border-violet-200 bg-violet-50 px-2.5 py-0.5 text-[11px] font-bold text-violet-800 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-200">
+              {fynnMood}
             </span>
 
             <span className="text-xs font-semibold text-slate-600 dark:text-violet-200/90">

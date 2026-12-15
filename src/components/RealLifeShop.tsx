@@ -716,8 +716,8 @@ export const RealLifeShop: React.FC<RealLifeShopProps> = ({ onNavigate }) => {
               Real-Life Shop ({filteredCatalog.length} Angebote)
             </h2>
             <p className="text-xs text-slate-500 dark:text-violet-300/80">
-              Ausbalanciert auf ca. 3:1 (Lernen zu Freizeit) · Rabatt-Cap max.{' '}
-              {MAX_COMBINED_REAL_LIFE_DISCOUNT_PCT}%
+              Ausbalanciert auf ca. 3,5:1 – 4:1 (Lernen zu Freizeit) · Rabatt-Cap max.{' '}
+              {MAX_COMBINED_REAL_LIFE_DISCOUNT_PCT}% · 🛡️ {state.profile.streakFreezes ?? 0}/{bonuses.maxStreakFreezes} Streak-Schilde
             </p>
           </div>
 
