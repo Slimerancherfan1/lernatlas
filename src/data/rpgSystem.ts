@@ -1,6 +1,11 @@
 import {
+  HeaderCrestId,
   HeroClassId,
+  IslandWeatherId,
+  KnightAbilityId,
   LearningState,
+  ProfileFrameId,
+  ThemeMode,
   TopicRegion,
   UserProfile,
 } from '../types/learning';
@@ -8,6 +13,7 @@ import { getSkinningProgress } from '../utils/examReadiness';
 import { getLevelInfo } from '../utils/spacedRepetition';
 import { getWorkflowProgressCounts, WORLD_ITEMS } from '../utils/workflow';
 import { getHeroClassShopAffinity } from './realLifeShop';
+import { STARTER_THEMES } from './skillUnlocks';
 
 export interface HeroClassDef {
   id: HeroClassId;
@@ -219,6 +225,12 @@ export interface SkillNodeEffects {
   focusXpPct?: number;
   streakFreezeBonus?: number;
   specialTitle?: string;
+  unlockAbilityId?: KnightAbilityId;
+  unlockGearId?: string;
+  unlockThemeId?: ThemeMode;
+  unlockFrameId?: ProfileFrameId;
+  unlockCrestId?: HeaderCrestId;
+  unlockWeatherId?: IslandWeatherId;
 }
 
 export interface SkillNodeDef {
@@ -314,7 +326,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Du beginnst jedes Thema zuerst mit klarem Pre-Study statt im Detail zu ertrinken.',
       effectLabel: '+3% Münzen bei Workflow-Schritten',
       requiresKeys: ['core'],
-      effects: { workflowCoinsPct: 3 },
+      effects: { workflowCoinsPct: 3, unlockGearId: 'shield_guardian', unlockFrameId: 'ember_pulse' },
     },
     {
       key: 't2a',
@@ -325,7 +337,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Pendenzen und Abgaben werden frühzeitig geplant — plus +1 Max. Streak-Schild!',
       effectLabel: '+3% Pendenzen-Münzen & +1 Max. Streak-Schild',
       requiresKeys: ['t1', 'reallife-t2b'],
-      effects: { pendenzCoinsPct: 3, streakFreezeBonus: 1 },
+      effects: {
+        pendenzCoinsPct: 3,
+        streakFreezeBonus: 1,
+        unlockGearId: 'shield_bulwark',
+        unlockAbilityId: 'iron_shield',
+      },
     },
     {
       key: 't2b',
@@ -391,7 +408,13 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Apex-Meisterschaft der Struktur: Jedes Modul steht auf festem Boden.',
       effectLabel: '+3% globale Münzen, +3% Crit & Titel «Struktur-Grossmeister»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { globalCoinsPct: 3, critChancePct: 3, specialTitle: 'Struktur-Grossmeister' },
+      effects: {
+        globalCoinsPct: 3,
+        critChancePct: 3,
+        specialTitle: 'Struktur-Grossmeister',
+        unlockGearId: 'shield_radiant',
+        unlockCrestId: 'dragon_crown',
+      },
     },
   ]),
 
@@ -406,7 +429,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Du erkennst in jedem Skript sofort die tragenden Hauptäste.',
       effectLabel: '+3% Münzen im Workflow',
       requiresKeys: ['core'],
-      effects: { workflowCoinsPct: 3 },
+      effects: { workflowCoinsPct: 3, unlockGearId: 'sword_quill' },
     },
     {
       key: 't2a',
@@ -417,7 +440,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'GRINDE G+I: Gruppen & Querverbindungen machen aus Einzelinfos ein Netz.',
       effectLabel: '+2% globale XP & +3% Kritische Treffer',
       requiresKeys: ['t1', 'foundation-t2b'],
-      effects: { globalXpPct: 2, critChancePct: 3 },
+      effects: {
+        globalXpPct: 2,
+        critChancePct: 3,
+        unlockGearId: 'boots_feather',
+        unlockAbilityId: 'feather_boots',
+      },
     },
     {
       key: 't2b',
@@ -428,7 +456,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'GRINDE N: Symbole, Skizzen & Icons ersetzen trockene Sätze.',
       effectLabel: '+3% Münzen im Workflow',
       requiresKeys: ['t1', 'memory-t2a'],
-      effects: { workflowCoinsPct: 3 },
+      effects: { workflowCoinsPct: 3, unlockFrameId: 'rune_orbit' },
     },
     {
       key: 't3a',
@@ -439,7 +467,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'GRINDE D: Startpunkt und Lesefluss springen sofort ins Auge.',
       effectLabel: '+2% globale Münzen & +5% Fokus-Sprint XP',
       requiresKeys: ['t2a', 'foundation-t3c'],
-      effects: { globalCoinsPct: 2, focusXpPct: 5 },
+      effects: { globalCoinsPct: 2, focusXpPct: 5, unlockThemeId: 'astral' },
     },
     {
       key: 't3b',
@@ -498,7 +526,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Regelmässige kleine Wiederholungen schlagen spätes Pauken um Längen.',
       effectLabel: '+3% Münzen bei Spaced Rep & Versen',
       requiresKeys: ['core'],
-      effects: { memoryCoinsPct: 3 },
+      effects: { memoryCoinsPct: 3, unlockCrestId: 'owl_quill' },
     },
     {
       key: 't2a',
@@ -509,7 +537,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Aktives Umdrehen und lautes Abrufen verankert Fachbegriffe dauerhaft.',
       effectLabel: '+4% Gedächtnis-Münzen',
       requiresKeys: ['t1', 'mindmap-t2b'],
-      effects: { memoryCoinsPct: 4 },
+      effects: { memoryCoinsPct: 4, unlockGearId: 'lantern_soul', unlockAbilityId: 'soul_lantern' },
     },
     {
       key: 't2b',
@@ -520,7 +548,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Bibelverse und Kernzitate sitzen Wort für Wort bis in die Tiefe.',
       effectLabel: '+2% globale XP & +3% Kritische Treffer',
       requiresKeys: ['t1', 'arena-t2a'],
-      effects: { globalXpPct: 2, critChancePct: 3 },
+      effects: { globalXpPct: 2, critChancePct: 3, unlockFrameId: 'soul_halo' },
     },
     {
       key: 't3a',
@@ -531,7 +559,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Du fängst Themen ab, genau bevor sie ins Überfällig kippen.',
       effectLabel: '+4% Gedächtnis-Münzen & +2% globale XP',
       requiresKeys: ['t2a', 'mindmap-t3c'],
-      effects: { memoryCoinsPct: 4, globalXpPct: 2 },
+      effects: { memoryCoinsPct: 4, globalXpPct: 2, unlockWeatherId: 'fireflies' },
     },
     {
       key: 't3b',
@@ -590,7 +618,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Du stellst dich gezielt fiesen Fragen statt nur Wohlfühl-Stoff zu lesen.',
       effectLabel: '+3% Münzen bei Curveballs & +2% Crit',
       requiresKeys: ['core'],
-      effects: { curveballCoinsPct: 3, critChancePct: 2 },
+      effects: {
+        curveballCoinsPct: 3,
+        critChancePct: 2,
+        unlockGearId: 'sword_crimson',
+        unlockCrestId: 'crimson_blades',
+      },
     },
     {
       key: 't2a',
@@ -601,7 +634,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Typische Prüfungsfallen und Verwechslungen erkennst du nach Sekunden.',
       effectLabel: '+4% Curveball-Münzen',
       requiresKeys: ['t1', 'memory-t2b'],
-      effects: { curveballCoinsPct: 4 },
+      effects: { curveballCoinsPct: 4, unlockThemeId: 'hollow' },
     },
     {
       key: 't2b',
@@ -612,7 +645,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Der Countdown treibt dich nicht in Hektik, sondern schärft deinen Fokus.',
       effectLabel: '+15 Sek. Boss-Fight-Zeit',
       requiresKeys: ['t1', 'world-t2a'],
-      effects: { bossExtraSeconds: 15 },
+      effects: { bossExtraSeconds: 15, unlockGearId: 'boots_dash', unlockAbilityId: 'shadow_dash' },
     },
     {
       key: 't3a',
@@ -634,7 +667,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Jeder bestandene Bosskampf bringt dir spürbar mehr Beute — plus 1× Combo-Schild!',
       effectLabel: '+5% Boss-Münzen & 1× Boss-Combo-Schild',
       requiresKeys: ['t2a', 't2b'],
-      effects: { bossCoinsPct: 5, bossComboShield: 1 },
+      effects: {
+        bossCoinsPct: 5,
+        bossComboShield: 1,
+        unlockGearId: 'sword_runeblade',
+        unlockAbilityId: 'rune_sword',
+      },
     },
     {
       key: 't3c',
@@ -667,7 +705,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Apex-Meisterschaft der Arena: Du dominierst jeden Bosskampf.',
       effectLabel: '+5% Boss-Münzen, +4% Crit & Titel «Prüfungs-Bezwinger»',
       requiresKeys: ['t3b', 't3c'],
-      effects: { bossCoinsPct: 5, critChancePct: 4, specialTitle: 'Prüfungs-Bezwinger' },
+      effects: {
+        bossCoinsPct: 5,
+        critChancePct: 4,
+        specialTitle: 'Prüfungs-Bezwinger',
+        unlockFrameId: 'champion_crown',
+      },
     },
   ]),
 
@@ -682,7 +725,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Dein Cockpit belohnt echte Arbeit spürbar effizienter.',
       effectLabel: '+2% globale Münzen',
       requiresKeys: ['core'],
-      effects: { globalCoinsPct: 2 },
+      effects: { globalCoinsPct: 2, unlockGearId: 'boots_strider', unlockCrestId: 'iron_shield' },
     },
     {
       key: 't2a',
@@ -693,7 +736,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Fynns Baumeister arbeiten günstiger für deine 2D-Lerninsel und deinen Real-Life Shop.',
       effectLabel: '5% Insel- & 3% Real-Life-Shop Rabatt',
       requiresKeys: ['t1', 'arena-t2b'],
-      effects: { worldDiscountPct: 5, realLifeDiscountPct: 3 },
+      effects: { worldDiscountPct: 5, realLifeDiscountPct: 3, unlockWeatherId: 'aurora' },
     },
     {
       key: 't2b',
@@ -737,7 +780,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       description: 'Steigert Achievement- & globale Münzgewinne sowie dein Glück in der Überraschungswelt.',
       effectLabel: '+6% Achievement-, +2% globale Münzen & +5% Schatz-Glück',
       requiresKeys: ['t2b', 'reallife-t3a'],
-      effects: { achievementCoinsPct: 6, globalCoinsPct: 2, surpriseLuckPct: 5 },
+      effects: {
+        achievementCoinsPct: 6,
+        globalCoinsPct: 2,
+        surpriseLuckPct: 5,
+        unlockWeatherId: 'starfall',
+      },
     },
     {
       key: 't4a',
@@ -775,7 +823,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       effectLabel: '+6% Fokus-Sprint XP & 3% Real-Life-Shop Rabatt',
       realLifeHabit: '25 Min. Deep Work ohne Handy in Reichweite',
       requiresKeys: ['core'],
-      effects: { focusXpPct: 6, realLifeDiscountPct: 3 },
+      effects: { focusXpPct: 6, realLifeDiscountPct: 3, unlockThemeId: 'emerald' },
     },
     {
       key: 't2a',
@@ -799,7 +847,12 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       effectLabel: '+3% Pendenzen-Münzen & +5% Fokus-Sprint XP',
       realLifeHabit: 'Erste 45 Min. des Tages für Schritt #1 nutzen',
       requiresKeys: ['t1', 'foundation-t2a'],
-      effects: { pendenzCoinsPct: 3, focusXpPct: 5 },
+      effects: {
+        pendenzCoinsPct: 3,
+        focusXpPct: 5,
+        unlockGearId: 'cape_crimson',
+        unlockAbilityId: 'focus_aura',
+      },
     },
     {
       key: 't3a',
@@ -811,7 +864,7 @@ export const SKILL_TREE_NODES: SkillNodeDef[] = [
       effectLabel: '+2% globale Münzen & +6% Überraschungs-Glück',
       realLifeHabit: 'Nach jedem 60-Min.-Block 10 Min. an die frische Luft',
       requiresKeys: ['t2a', 'world-t3c'],
-      effects: { globalCoinsPct: 2, surpriseLuckPct: 6 },
+      effects: { globalCoinsPct: 2, surpriseLuckPct: 6, unlockWeatherId: 'golden_hour' },
     },
     {
       key: 't3b',
@@ -910,6 +963,25 @@ export interface ActiveRpgBonuses {
   harmonyBoostActive: boolean;
   harmonyStudyXpPct: number;
   activeTitle: string;
+  unlockedAbilityIds: KnightAbilityId[];
+  unlockedSkillGearIds: string[];
+  unlockedThemeIds: ThemeMode[];
+  unlockedFrameIds: ProfileFrameId[];
+  unlockedCrestIds: HeaderCrestId[];
+  unlockedWeatherIds: IslandWeatherId[];
+}
+
+export function hasSkillNodeUnlock(node: SkillNodeDef): {
+  hasGearOrAbility: boolean;
+  hasUiUpgrade: boolean;
+  hasAny: boolean;
+} {
+  const e = node.effects;
+  const hasGearOrAbility = Boolean(e.unlockAbilityId || e.unlockGearId);
+  const hasUiUpgrade = Boolean(
+    e.unlockThemeId || e.unlockFrameId || e.unlockCrestId || e.unlockWeatherId
+  );
+  return { hasGearOrAbility, hasUiUpgrade, hasAny: hasGearOrAbility || hasUiUpgrade };
 }
 
 export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses {
@@ -935,6 +1007,12 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
   let focusXpPct = heroClass?.bonuses.focusXpPct ?? 0;
   let streakFreezeBonus = 0;
   let activeTitle = heroClass ? heroClass.name : 'Abenteurer';
+  const unlockedAbilitySet = new Set<KnightAbilityId>();
+  const unlockedSkillGearSet = new Set<string>();
+  const unlockedThemeSet = new Set<ThemeMode>(STARTER_THEMES);
+  const unlockedFrameSet = new Set<ProfileFrameId>(['classic']);
+  const unlockedCrestSet = new Set<HeaderCrestId>(['standard']);
+  const unlockedWeatherSet = new Set<IslandWeatherId>(['auto']);
 
   for (const node of SKILL_TREE_NODES) {
     if (!unlockedIds.has(node.id)) continue;
@@ -957,6 +1035,12 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
     focusXpPct += e.focusXpPct ?? 0;
     streakFreezeBonus += e.streakFreezeBonus ?? 0;
     if (e.specialTitle) activeTitle = e.specialTitle;
+    if (e.unlockAbilityId) unlockedAbilitySet.add(e.unlockAbilityId);
+    if (e.unlockGearId) unlockedSkillGearSet.add(e.unlockGearId);
+    if (e.unlockThemeId) unlockedThemeSet.add(e.unlockThemeId);
+    if (e.unlockFrameId) unlockedFrameSet.add(e.unlockFrameId);
+    if (e.unlockCrestId) unlockedCrestSet.add(e.unlockCrestId);
+    if (e.unlockWeatherId) unlockedWeatherSet.add(e.unlockWeatherId);
   }
 
   globalXpPct = Math.min(RPG_BONUS_CAPS.globalXpPct, globalXpPct);
@@ -1014,6 +1098,12 @@ export function computeActiveRpgBonuses(profile: UserProfile): ActiveRpgBonuses 
     harmonyBoostActive,
     harmonyStudyXpPct,
     activeTitle,
+    unlockedAbilityIds: Array.from(unlockedAbilitySet),
+    unlockedSkillGearIds: Array.from(unlockedSkillGearSet),
+    unlockedThemeIds: Array.from(unlockedThemeSet),
+    unlockedFrameIds: Array.from(unlockedFrameSet),
+    unlockedCrestIds: Array.from(unlockedCrestSet),
+    unlockedWeatherIds: Array.from(unlockedWeatherSet),
   };
 }
 

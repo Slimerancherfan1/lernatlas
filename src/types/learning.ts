@@ -2,16 +2,46 @@ export type WorldId = 'ph-nms' | 'bible' | 'books' | string;
 
 export type FocusRealm = 'study' | 'both' | 'personal';
 
-export type ThemeMode = 'crimson' | 'gold' | 'light';
+export type ThemeMode = 'crimson' | 'gold' | 'light' | 'hollow' | 'emerald' | 'astral';
 
-export type KnightGearSlot = 'shield' | 'sword' | 'cape' | 'lantern';
+export type KnightGearSlot = 'shield' | 'sword' | 'cape' | 'lantern' | 'boots';
 
 export interface EquippedKnightGear {
   shield: string;
   sword: string;
   cape: string;
   lantern: string;
+  boots: string;
 }
+
+export type KnightAbilityId =
+  | 'iron_shield'
+  | 'rune_sword'
+  | 'feather_boots'
+  | 'shadow_dash'
+  | 'soul_lantern'
+  | 'focus_aura';
+
+export type ProfileFrameId =
+  | 'classic'
+  | 'ember_pulse'
+  | 'rune_orbit'
+  | 'soul_halo'
+  | 'champion_crown';
+
+export type HeaderCrestId =
+  | 'standard'
+  | 'iron_shield'
+  | 'owl_quill'
+  | 'crimson_blades'
+  | 'dragon_crown';
+
+export type IslandWeatherId =
+  | 'auto'
+  | 'aurora'
+  | 'golden_hour'
+  | 'fireflies'
+  | 'starfall';
 
 export type CampfireAmbientId = 'campfire' | 'rain' | 'wind' | 'lofi' | 'silence';
 
@@ -498,6 +528,9 @@ export interface UserProfile {
   equippedKnightGear?: Partial<EquippedKnightGear>;
   campfireAmbient?: CampfireAmbientId;
   campfireVolume?: number;
+  activeProfileFrame?: ProfileFrameId;
+  activeHeaderCrest?: HeaderCrestId;
+  activeIslandWeather?: IslandWeatherId;
 }
 
 export interface LearningState {

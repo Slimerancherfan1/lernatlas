@@ -55,7 +55,7 @@
 | :--- | :--- | :--- |
 | **Etappe 1** | Kritische Bugfixes & Balancing-Fundament | Abgeschlossen |
 | **Etappe 2** | Design-Relaunch «Ritter-Atelier» & Lagerfeuer-Fokus | Abgeschlossen |
-| **Etappe 3** | Echter RPG-Skilltree (Fähigkeiten, Gear & UI-Unlocks) | Offen |
+| **Etappe 3** | Echter RPG-Skilltree (Fähigkeiten, Gear & UI-Unlocks) | Abgeschlossen |
 | **Etappe 4** | Lebendige Lern-Insel & Bauernhof | Offen |
 | **Etappe 5** | Abenteuer-Gilde mit mehreren modularen Minigames | Offen |
 | **Etappe 6** | Real-Life-Belohnungs-Upgrade & Balancierte Brücke zum Lehrer-Cockpit | Offen |
@@ -80,8 +80,8 @@
 - [x] Trophäenhalle / Bestiarium für abgeschlossene Module und besiegte Prüfungs-Bosse.
 
 ### Etappe 3: Echter RPG-Skilltree (Fähigkeiten, Gear & UI-Unlocks)
-- [ ] Skilltree ausbauen, sodass Knoten spürbare Ausrüstung und Spiel-Fähigkeiten freischalten (z. B. Eisenschild, Runenschwert, Federstiefel/Doppelsprung, Laterne, Dash).
-- [ ] Visuelle Website-Upgrades direkt über den Skilltree freischaltbar machen: zusätzliche UI-Themes, animierte Profil-Rahmen, Header-Wappen und Insel-Wetter/Beleuchtung.
+- [x] Skilltree ausbauen, sodass Knoten spürbare Ausrüstung und Spiel-Fähigkeiten freischalten (z. B. Eisenschild, Runenschwert, Federstiefel/Doppelsprung, Laterne, Dash).
+- [x] Visuelle Website-Upgrades direkt über den Skilltree freischaltbar machen: zusätzliche UI-Themes, animierte Profil-Rahmen, Header-Wappen und Insel-Wetter/Beleuchtung.
 
 ### Etappe 4: Lebendige Lern-Insel & Bauernhof
 - [ ] Lern-Insel zu einer interaktiven Ritter-Siedlung mit Bauernhof ausbauen.

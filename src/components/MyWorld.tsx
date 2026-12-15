@@ -10,6 +10,7 @@ import {
   Trees,
 } from 'lucide-react';
 import { computeActiveRpgBonuses, getDiscountedWorldCost } from '../data/rpgSystem';
+import { ISLAND_WEATHER_CATALOG, normalizeIslandWeather } from '../data/skillUnlocks';
 import { useLearningStore } from '../store/useLearningStore';
 import { FocusRealm } from '../types/learning';
 import { SHOP_GEAR_ITEMS, WORLD_ITEMS, WorldItemDef } from '../utils/workflow';
@@ -55,7 +56,7 @@ const PERSONAL_ITEM_IDS = new Set([
 ]);
 
 export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenShop }) => {
-  const { state, unlockWorldItem, petCompanion, themeMode } = useLearningStore();
+  const { state, unlockWorldItem, petCompanion, setIslandWeather, themeMode } = useLearningStore();
   const isDark = themeMode !== 'light';
   const [hoveredItemId, setHoveredItemId] = useState<string | null>(null);
   const [islandNote, setIslandNote] = useState<string | null>(null);
@@ -65,6 +66,9 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenSho
   const wisdomSparks = state.profile.wisdomSparks ?? 0;
   const unlocked = state.profile.unlockedWorldItems ?? [];
   const rpg = computeActiveRpgBonuses(state.profile);
+  const rawWeather = normalizeIslandWeather(state.profile.activeIslandWeather);
+  const activeWeather = rpg.unlockedWeatherIds.includes(rawWeather) ? rawWeather : 'auto';
+  const useDarkSky = activeWeather === 'auto' ? isDark : activeWeather !== 'golden_hour';
 
   const has = (id: string) => unlocked.includes(id);
   const showOllieOnIsland =
@@ -279,17 +283,41 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenSho
               />
             </div>
           </div>
-          <span className="text-[11px] font-medium text-slate-500 dark:text-violet-300/80">
-            {showOllieOnIsland
-              ? 'Fynn & Ollie wachen über deine Insel'
-              : 'Fynn bewacht dein Basislager'}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {ISLAND_WEATHER_CATALOG.map((w) => {
+              const isUnlocked = rpg.unlockedWeatherIds.includes(w.id);
+              const isActive = activeWeather === w.id;
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  disabled={!isUnlocked}
+                  onClick={() => setIslandWeather(w.id)}
+                  title={
+                    isUnlocked
+                      ? `${w.name}: ${w.tagline}`
+                      : `Gesperrt — Skilltree-Knoten «${w.requiredSkillName ?? w.requiredSkillId}»`
+                  }
+                  className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                    isActive
+                      ? 'border-amber-400 bg-amber-400/20 text-amber-700 dark:text-amber-200'
+                      : isUnlocked
+                      ? 'border-violet-200 bg-white/80 text-slate-600 hover:border-amber-400/60 dark:border-violet-500/25 dark:bg-[#1a1330] dark:text-violet-200'
+                      : 'cursor-not-allowed border-slate-200/70 bg-slate-100/60 text-slate-400 opacity-65 dark:border-slate-800 dark:bg-slate-900/50 dark:text-slate-500'
+                  }`}
+                >
+                  {!isUnlocked && <Lock className="h-2.5 w-2.5" />}
+                  <span>{w.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         <svg
           viewBox="0 0 900 380"
           className={`h-auto w-full rounded-2xl ${
-            isDark ? 'bg-[#120b24]' : 'bg-[#f4f0ff]'
+            useDarkSky ? 'bg-[#120b24]' : 'bg-[#f4f0ff]'
           }`}
         >
           <defs>
@@ -298,23 +326,87 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenSho
               <stop offset="55%" stopColor="#fef9e7" />
               <stop offset="100%" stopColor="#fef3c7" />
             </linearGradient>
+            <linearGradient id="goldenSkyGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="#1e1b4b" />
+              <stop offset="45%" stopColor="#be123c" />
+              <stop offset="82%" stopColor="#f59e0b" />
+              <stop offset="100%" stopColor="#fde68a" />
+            </linearGradient>
+            <linearGradient id="auroraRibbonA" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#10b981" stopOpacity="0" />
+              <stop offset="35%" stopColor="#34d399" stopOpacity="0.65" />
+              <stop offset="65%" stopColor="#22d3ee" stopOpacity="0.58" />
+              <stop offset="100%" stopColor="#a855f7" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id="auroraRibbonB" x1="0" y1="0" x2="1" y2="0">
+              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0" />
+              <stop offset="50%" stopColor="#a855f7" stopOpacity="0.55" />
+              <stop offset="100%" stopColor="#34d399" stopOpacity="0" />
+            </linearGradient>
             <radialGradient id="skyGlow" cx="50%" cy="25%" r="60%">
-              <stop offset="0%" stopColor="#a855f7" stopOpacity="0.24" />
+              <stop offset="0%" stopColor={activeWeather === 'fireflies' ? '#10b981' : '#a855f7'} stopOpacity="0.24" />
               <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.10" />
               <stop offset="100%" stopColor="#120b24" stopOpacity="0" />
             </radialGradient>
             <linearGradient id="oceanGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={isDark ? '#25184a' : '#7dd3fc'} />
-              <stop offset="100%" stopColor={isDark ? '#140c2b' : '#38bdf8'} />
+              <stop
+                offset="0%"
+                stopColor={
+                  activeWeather === 'golden_hour'
+                    ? '#b45309'
+                    : activeWeather === 'aurora'
+                    ? '#0f3d4c'
+                    : useDarkSky
+                    ? '#25184a'
+                    : '#7dd3fc'
+                }
+              />
+              <stop
+                offset="100%"
+                stopColor={
+                  activeWeather === 'golden_hour'
+                    ? '#451a03'
+                    : activeWeather === 'aurora'
+                    ? '#0b192c'
+                    : useDarkSky
+                    ? '#140c2b'
+                    : '#38bdf8'
+                }
+              />
             </linearGradient>
             <linearGradient id="islandGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={isDark ? '#2e7d5b' : '#4ade80'} />
-              <stop offset="100%" stopColor={isDark ? '#1b4d3e' : '#16a34a'} />
+              <stop
+                offset="0%"
+                stopColor={
+                  activeWeather === 'golden_hour'
+                    ? '#3f7d46'
+                    : useDarkSky
+                    ? '#2e7d5b'
+                    : '#4ade80'
+                }
+              />
+              <stop
+                offset="100%"
+                stopColor={
+                  activeWeather === 'golden_hour'
+                    ? '#244f2c'
+                    : useDarkSky
+                    ? '#1b4d3e'
+                    : '#16a34a'
+                }
+              />
             </linearGradient>
           </defs>
 
           {/* Sky */}
-          {isDark ? (
+          {activeWeather === 'golden_hour' ? (
+            <>
+              <rect width="900" height="255" fill="url(#goldenSkyGrad)" />
+              <circle cx="710" cy="195" r="72" fill="#fde68a" opacity="0.26" />
+              <circle cx="710" cy="195" r="40" fill="#fbbf24" opacity="0.88" />
+              <circle cx="710" cy="195" r="24" fill="#fef9c3" opacity="0.95" />
+            </>
+          ) : useDarkSky ? (
             <>
               <rect width="900" height="380" fill="url(#skyGlow)" />
               <circle cx="110" cy="55" r="2" fill="#fde68a" className="animate-twinkle" />
@@ -339,6 +431,51 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenSho
                 <ellipse cx="546" cy="47" rx="24" ry="12" fill="#ffffff" />
               </g>
             </>
+          )}
+
+          {/* Weather Overlay: Aurora Borealis */}
+          {activeWeather === 'aurora' && (
+            <g className="pointer-events-none">
+              <path
+                d="M40 96 Q210 26 420 84 T860 66 L860 128 Q640 148 420 120 T40 144 Z"
+                fill="url(#auroraRibbonA)"
+                className="animate-aurora-wave"
+              />
+              <path
+                d="M110 62 Q330 14 560 72 T880 42 L880 96 Q610 118 350 86 T110 108 Z"
+                fill="url(#auroraRibbonB)"
+                className="animate-aurora-wave"
+                style={{ animationDelay: '2.2s' }}
+              />
+            </g>
+          )}
+
+          {/* Weather Overlay: Starfall Shooting Stars */}
+          {activeWeather === 'starfall' && (
+            <g className="pointer-events-none">
+              {[
+                { x: 260, y: 28, delay: '0s' },
+                { x: 560, y: 18, delay: '2.1s' },
+                { x: 790, y: 42, delay: '4.2s' },
+              ].map((st, idx) => (
+                <g
+                  key={`shoot-${idx}`}
+                  className="animate-shooting-star"
+                  style={{ animationDelay: st.delay }}
+                >
+                  <line
+                    x1={st.x}
+                    y1={st.y}
+                    x2={st.x + 48}
+                    y2={st.y - 24}
+                    stroke="#e0f2fe"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                  />
+                  <circle cx={st.x} cy={st.y} r="2.6" fill="#fef08a" />
+                </g>
+              ))}
+            </g>
           )}
 
           {/* Ocean + Animated Waves */}
@@ -587,6 +724,25 @@ export const MyWorld: React.FC<MyWorldProps> = ({ focusRealm = 'both', onOpenSho
                 <circle cx="41" cy="30" r="4" fill="#1e1633" />
                 <path d="M29 35 L35 35 L32 41 Z" fill="#fbbf24" />
               </g>
+            </g>
+          )}
+          {/* Weather Overlay: Fireflies */}
+          {activeWeather === 'fireflies' && (
+            <g className="pointer-events-none">
+              {[
+                [210, 210, '0s'], [265, 240, '0.8s'], [320, 195, '1.5s'], [375, 245, '0.4s'],
+                [440, 200, '2.1s'], [515, 232, '1.1s'], [580, 198, '2.8s'], [650, 224, '0.6s'],
+                [705, 196, '1.9s'], [395, 165, '3.2s'], [485, 178, '2.4s'], [625, 250, '1.3s'],
+              ].map(([fx, fy, delay], idx) => (
+                <g
+                  key={`ff-${idx}`}
+                  className="animate-firefly"
+                  style={{ animationDelay: String(delay) }}
+                >
+                  <circle cx={Number(fx)} cy={Number(fy)} r="6" fill="#bef264" opacity="0.24" />
+                  <circle cx={Number(fx)} cy={Number(fy)} r="2.2" fill="#fef08a" />
+                </g>
+              ))}
             </g>
           )}
         </svg>

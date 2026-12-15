@@ -68,6 +68,16 @@ import {
   resolveEquippedKnightGear,
 } from '../data/knightGear';
 import {
+  getAbilityDef,
+  getHeaderCrestDef,
+  getIslandWeatherDef,
+  getProfileFrameDef,
+  getThemeDef,
+  normalizeHeaderCrest,
+  normalizeIslandWeather,
+  normalizeProfileFrame,
+} from '../data/skillUnlocks';
+import {
   ActiveFocusSprint,
   ActiveRewardTimer,
   ActivityEntry,
@@ -86,7 +96,9 @@ import {
   FocusRealm,
   GeminiLinksConfig,
   GeminiSessionRecord,
+  HeaderCrestId,
   HeroClassId,
+  IslandWeatherId,
   KnightGearSlot,
   LearningState,
   MindmapBranch,
@@ -94,6 +106,7 @@ import {
   PendenzItem,
   PendenzStatus,
   PrimitiveCard,
+  ProfileFrameId,
   QuizQuestionRecord,
   RealLifeRewardDef,
   RealLifeVoucher,
@@ -133,6 +146,9 @@ const CURRENT_STATE_VERSION = 2;
 export function normalizeThemeMode(raw?: string | null): ThemeMode {
   if (raw === 'light') return 'light';
   if (raw === 'gold') return 'gold';
+  if (raw === 'hollow') return 'hollow';
+  if (raw === 'emerald') return 'emerald';
+  if (raw === 'astral') return 'astral';
   if (raw === 'crimson' || raw === 'dark') return 'crimson';
   return 'crimson';
 }
@@ -284,6 +300,9 @@ interface LearningContextValue {
   setThemeMode: (mode: ThemeMode) => void;
   toggleThemeMode: () => void;
   equipKnightGear: (slot: KnightGearSlot, itemId: string) => boolean;
+  setProfileFrame: (frameId: ProfileFrameId) => boolean;
+  setHeaderCrest: (crestId: HeaderCrestId) => boolean;
+  setIslandWeather: (weatherId: IslandWeatherId) => boolean;
   setCampfirePreferences: (prefs: { ambient?: CampfireAmbientId; volume?: number }) => void;
   unlockSkillNode: (nodeId: string) => boolean;
   claimAchievement: (achievementId: string) => boolean;
@@ -1052,6 +1071,15 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   }
   if (parsed.profile.equippedKnightGear && typeof parsed.profile.equippedKnightGear === 'object') {
     parsed.profile.equippedKnightGear = resolveEquippedKnightGear(parsed.profile);
+  }
+  if (parsed.profile.activeProfileFrame) {
+    parsed.profile.activeProfileFrame = normalizeProfileFrame(parsed.profile.activeProfileFrame);
+  }
+  if (parsed.profile.activeHeaderCrest) {
+    parsed.profile.activeHeaderCrest = normalizeHeaderCrest(parsed.profile.activeHeaderCrest);
+  }
+  if (parsed.profile.activeIslandWeather) {
+    parsed.profile.activeIslandWeather = normalizeIslandWeather(parsed.profile.activeIslandWeather);
   }
   if (!Array.isArray(parsed.profile.unlockedSkillIds)) {
     parsed.profile.unlockedSkillIds = [];
@@ -2967,10 +2995,12 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     soundFx.playCompanionHop(stateRef.current.profile.soundEnabled);
   };
 
-  const themeMode: ThemeMode = normalizeThemeMode(
+  const rawThemeMode: ThemeMode = normalizeThemeMode(
     state.profile.themeMode ??
       (typeof window !== 'undefined' ? localStorage.getItem('lernatlas_theme') : null)
   );
+  const unlockedThemeList = computeActiveRpgBonuses(state.profile).unlockedThemeIds;
+  const themeMode: ThemeMode = unlockedThemeList.includes(rawThemeMode) ? rawThemeMode : 'crimson';
 
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -2982,15 +3012,22 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const meta = document.querySelector('meta[name="theme-color"]');
     if (meta) {
-      meta.setAttribute(
-        'content',
-        themeMode === 'light' ? '#faf8ff' : themeMode === 'gold' ? '#08080a' : '#09080c'
-      );
+      const themeColors: Record<ThemeMode, string> = {
+        light: '#faf8ff',
+        gold: '#08080a',
+        hollow: '#070b11',
+        emerald: '#070d0a',
+        astral: '#0b0814',
+        crimson: '#09080c',
+      };
+      meta.setAttribute('content', themeColors[themeMode] ?? '#09080c');
     }
   }, [themeMode]);
 
   const setThemeMode = (mode: ThemeMode) => {
     const normalized = normalizeThemeMode(mode);
+    const unlocked = computeActiveRpgBonuses(stateRef.current.profile).unlockedThemeIds;
+    if (!unlocked.includes(normalized)) return;
     soundFx.playClick(stateRef.current.profile.soundEnabled);
     mutateState((prev) => ({
       ...prev,
@@ -3002,9 +3039,61 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   };
 
   const toggleThemeMode = () => {
-    const next: ThemeMode =
-      themeMode === 'crimson' ? 'gold' : themeMode === 'gold' ? 'light' : 'crimson';
+    const unlocked = computeActiveRpgBonuses(stateRef.current.profile).unlockedThemeIds;
+    const idx = unlocked.indexOf(themeMode);
+    const next = unlocked[(idx + 1) % unlocked.length] ?? 'crimson';
     setThemeMode(next);
+  };
+
+  const setProfileFrame = (frameId: ProfileFrameId): boolean => {
+    const normalized = normalizeProfileFrame(frameId);
+    const unlocked = computeActiveRpgBonuses(stateRef.current.profile).unlockedFrameIds;
+    if (!unlocked.includes(normalized)) return false;
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        activeProfileFrame: normalized,
+      },
+    }));
+    soundFx.playEquip(stateRef.current.profile.soundEnabled);
+    const def = getProfileFrameDef(normalized);
+    pushToast(0, `Profil-Rahmen aktiv: ${def?.name ?? normalized}`, undefined, 0);
+    return true;
+  };
+
+  const setHeaderCrest = (crestId: HeaderCrestId): boolean => {
+    const normalized = normalizeHeaderCrest(crestId);
+    const unlocked = computeActiveRpgBonuses(stateRef.current.profile).unlockedCrestIds;
+    if (!unlocked.includes(normalized)) return false;
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        activeHeaderCrest: normalized,
+      },
+    }));
+    soundFx.playEquip(stateRef.current.profile.soundEnabled);
+    const def = getHeaderCrestDef(normalized);
+    pushToast(0, `Header-Wappen aktiv: ${def?.name ?? normalized}`, undefined, 0);
+    return true;
+  };
+
+  const setIslandWeather = (weatherId: IslandWeatherId): boolean => {
+    const normalized = normalizeIslandWeather(weatherId);
+    const unlocked = computeActiveRpgBonuses(stateRef.current.profile).unlockedWeatherIds;
+    if (!unlocked.includes(normalized)) return false;
+    mutateState((prev) => ({
+      ...prev,
+      profile: {
+        ...prev.profile,
+        activeIslandWeather: normalized,
+      },
+    }));
+    soundFx.playEquip(stateRef.current.profile.soundEnabled);
+    const def = getIslandWeatherDef(normalized);
+    pushToast(0, `Insel-Beleuchtung: ${def?.name ?? normalized}`, undefined, 0);
+    return true;
   };
 
   const equipKnightGear = (slot: KnightGearSlot, itemId: string): boolean => {
@@ -3087,7 +3176,33 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       };
     });
     soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
-    pushToast(0, `Skill aktiv: ${node.name}`, undefined, 0);
+    const unlockLabels: string[] = [];
+    if (node.effects.unlockAbilityId) {
+      const ab = getAbilityDef(node.effects.unlockAbilityId);
+      if (ab) unlockLabels.push(`Fähigkeit «${ab.name}»`);
+    }
+    if (node.effects.unlockGearId) {
+      const g = getKnightGearItem(node.effects.unlockGearId);
+      if (g) unlockLabels.push(`Gear «${g.name}»`);
+    }
+    if (node.effects.unlockThemeId) {
+      const th = getThemeDef(node.effects.unlockThemeId);
+      if (th) unlockLabels.push(`Theme «${th.name}»`);
+    }
+    if (node.effects.unlockFrameId) {
+      const fr = getProfileFrameDef(node.effects.unlockFrameId);
+      if (fr) unlockLabels.push(`Rahmen «${fr.name}»`);
+    }
+    if (node.effects.unlockCrestId) {
+      const cr = getHeaderCrestDef(node.effects.unlockCrestId);
+      if (cr) unlockLabels.push(`Wappen «${cr.name}»`);
+    }
+    if (node.effects.unlockWeatherId) {
+      const wt = getIslandWeatherDef(node.effects.unlockWeatherId);
+      if (wt) unlockLabels.push(`Insel-Licht «${wt.name}»`);
+    }
+    const suffix = unlockLabels.length > 0 ? ` · Neu: ${unlockLabels.join(', ')}` : '';
+    pushToast(0, `Skill aktiv: ${node.name}${suffix}`, undefined, 0);
     return true;
   };
 
@@ -5073,6 +5188,9 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setThemeMode,
         toggleThemeMode,
         equipKnightGear,
+        setProfileFrame,
+        setHeaderCrest,
+        setIslandWeather,
         setCampfirePreferences,
         unlockSkillNode,
         claimAchievement,

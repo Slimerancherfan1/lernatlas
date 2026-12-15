@@ -35,7 +35,7 @@ export const KnightAvatar: React.FC<KnightAvatarProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const eyeColor = getEyeColor(heroClass);
-  const { shield, sword, cape, lantern } = equippedGear;
+  const { shield, sword, cape, lantern, boots } = equippedGear;
 
   const lanternPalette =
     lantern === 'lantern_wisdom'
@@ -192,16 +192,55 @@ export const KnightAvatar: React.FC<KnightAvatarProps> = ({
         {/* Chest emblem */}
         <path d="M90 95 L96 104 L90 113 L84 104 Z" fill={eyeColor} opacity="0.85" />
 
-        {/* Legs */}
+        {/* Legs & Boots */}
         {pose === 'campfire' ? (
           <g fill="#1c1622" stroke="#475569" strokeWidth="1.3">
             <rect x="72" y="128" width="16" height="14" rx="6" />
             <rect x="92" y="128" width="16" height="14" rx="6" />
+            {boots === 'boots_feather' && (
+              <g fill="#fef3c7" stroke="#38bdf8" strokeWidth="1">
+                <path d="M72 135 L63 130 L67 139 Z" />
+                <path d="M108 135 L117 130 L113 139 Z" />
+              </g>
+            )}
+            {boots === 'boots_dash' && (
+              <g stroke="#f43f5e" strokeWidth="1.8" strokeLinecap="round">
+                <line x1="74" y1="136" x2="86" y2="136" />
+                <line x1="94" y1="136" x2="106" y2="136" />
+              </g>
+            )}
           </g>
         ) : (
-          <g fill="#1c1622" stroke="#475569" strokeWidth="1.3">
-            <rect x="76" y="130" width="11" height="24" rx="4" />
-            <rect x="93" y="130" width="11" height="24" rx="4" />
+          <g>
+            <g fill="#1c1622" stroke="#475569" strokeWidth="1.3">
+              <rect x="76" y="130" width="11" height="24" rx="4" />
+              <rect x="93" y="130" width="11" height="24" rx="4" />
+            </g>
+            {boots === 'boots_feather' ? (
+              <g>
+                <rect x="75" y="143" width="13" height="12" rx="3" fill="#e2e8f0" stroke="#38bdf8" strokeWidth="1.4" />
+                <rect x="92" y="143" width="13" height="12" rx="3" fill="#e2e8f0" stroke="#38bdf8" strokeWidth="1.4" />
+                <path d="M75 147 L65 141 L69 151 Z" fill="#fef08a" stroke="#f59e0b" strokeWidth="1" />
+                <path d="M105 147 L115 141 L111 151 Z" fill="#fef08a" stroke="#f59e0b" strokeWidth="1" />
+              </g>
+            ) : boots === 'boots_dash' ? (
+              <g>
+                <rect x="75" y="142" width="13" height="13" rx="3" fill="#18101c" stroke="#f43f5e" strokeWidth="1.6" />
+                <rect x="92" y="142" width="13" height="13" rx="3" fill="#18101c" stroke="#f43f5e" strokeWidth="1.6" />
+                <line x1="68" y1="148" x2="74" y2="148" stroke="#fb7185" strokeWidth="1.8" strokeLinecap="round" />
+                <line x1="106" y1="148" x2="112" y2="148" stroke="#fb7185" strokeWidth="1.8" strokeLinecap="round" />
+              </g>
+            ) : boots === 'boots_strider' ? (
+              <g>
+                <rect x="75" y="144" width="13" height="11" rx="3" fill="#065f46" stroke="#fbbf24" strokeWidth="1.3" />
+                <rect x="92" y="144" width="13" height="11" rx="3" fill="#065f46" stroke="#fbbf24" strokeWidth="1.3" />
+              </g>
+            ) : (
+              <g>
+                <rect x="75" y="145" width="13" height="10" rx="3" fill="#334155" stroke="#92400e" strokeWidth="1.2" />
+                <rect x="92" y="145" width="13" height="10" rx="3" fill="#334155" stroke="#92400e" strokeWidth="1.2" />
+              </g>
+            )}
           </g>
         )}
 
@@ -262,6 +301,17 @@ export const KnightAvatar: React.FC<KnightAvatarProps> = ({
               strokeWidth="2.4"
             />
             <path d="M0 -16 L0 20 M-12 -4 L12 -4" stroke="#fde68a" strokeWidth="2.2" />
+          </g>
+        ) : shield === 'shield_bulwark' ? (
+          <g>
+            <path
+              d="M-19 -22 L19 -22 L17 12 L0 28 L-17 12 Z"
+              fill="#334155"
+              stroke="#94a3b8"
+              strokeWidth="2.8"
+            />
+            <path d="M0 -15 L0 20" stroke="#38bdf8" strokeWidth="2.8" strokeLinecap="round" />
+            <circle cx="0" cy="0" r="5" fill="#0ea5e9" stroke="#e0f2fe" strokeWidth="1.4" />
           </g>
         ) : shield === 'shield_guardian' ? (
           <g>

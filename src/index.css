@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="crimson"], [data-theme="crimson"] *, [data-theme="gold"], [data-theme="gold"] *));
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, [data-theme="crimson"], [data-theme="crimson"] *, [data-theme="gold"], [data-theme="gold"] *, [data-theme="hollow"], [data-theme="hollow"] *, [data-theme="emerald"], [data-theme="emerald"] *, [data-theme="astral"], [data-theme="astral"] *));
 
 @layer base {
   :root,
@@ -80,6 +80,81 @@
     color-scheme: dark;
   }
 
+  [data-theme="hollow"] {
+    --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-rpg: 'Cinzel', 'Outfit', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --bg-canvas: #070b11;
+    --bg-surface: #0e1520;
+    --bg-soft: #141f2e;
+    --bg-header: rgba(8, 13, 21, 0.94);
+    --bg-gold-soft: #10202e;
+    --text-primary: #eef6ff;
+    --text-secondary: #c7d9ec;
+    --text-muted: #869cb5;
+    --accent-primary: #06b6d4;
+    --accent-primary-bright: #67e8f9;
+    --accent-violet: #0891b2;
+    --accent-violet-deep: #155e75;
+    --accent-gold: #38bdf8;
+    --accent-gold-bright: #bae6fd;
+    --border-subtle: rgba(56, 189, 248, 0.28);
+    --border-crimson: rgba(34, 211, 238, 0.42);
+    color-scheme: dark;
+  }
+
+  [data-theme="emerald"] {
+    --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-rpg: 'Cinzel', 'Outfit', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --bg-canvas: #070d0a;
+    --bg-surface: #0f1914;
+    --bg-soft: #16241d;
+    --bg-header: rgba(8, 15, 11, 0.94);
+    --bg-gold-soft: #15251a;
+    --text-primary: #effaf3;
+    --text-secondary: #c8e3d2;
+    --text-muted: #85a693;
+    --accent-primary: #10b981;
+    --accent-primary-bright: #34d399;
+    --accent-violet: #059669;
+    --accent-violet-deep: #065f46;
+    --accent-gold: #fbbf24;
+    --accent-gold-bright: #fde68a;
+    --border-subtle: rgba(16, 185, 129, 0.28);
+    --border-crimson: rgba(52, 211, 153, 0.40);
+    color-scheme: dark;
+  }
+
+  [data-theme="astral"] {
+    --font-display: 'Outfit', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-rpg: 'Cinzel', 'Outfit', Georgia, serif;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --bg-canvas: #0b0814;
+    --bg-surface: #140f24;
+    --bg-soft: #1d1533;
+    --bg-header: rgba(12, 9, 22, 0.94);
+    --bg-gold-soft: #1f1730;
+    --text-primary: #f6f2ff;
+    --text-secondary: #d7ccf2;
+    --text-muted: #988ab8;
+    --accent-primary: #a855f7;
+    --accent-primary-bright: #c084fc;
+    --accent-violet: #9333ea;
+    --accent-violet-deep: #6b21a8;
+    --accent-gold: #fbbf24;
+    --accent-gold-bright: #fde68a;
+    --border-subtle: rgba(168, 85, 247, 0.30);
+    --border-crimson: rgba(192, 132, 252, 0.42);
+    color-scheme: dark;
+  }
+
   body {
     font-family: var(--font-sans);
     background-color: var(--bg-canvas);
@@ -126,6 +201,30 @@
     radial-gradient(circle at 80% 75%, rgba(251, 191, 36, 0.09), transparent 45%),
     linear-gradient(rgba(251, 191, 36, 0.055) 1px, transparent 1px),
     linear-gradient(90deg, rgba(251, 191, 36, 0.055) 1px, transparent 1px);
+}
+
+[data-theme="hollow"] .atlas-grid-bg {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(6, 182, 212, 0.14), transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(186, 230, 253, 0.08), transparent 45%),
+    linear-gradient(rgba(56, 189, 248, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(56, 189, 248, 0.055) 1px, transparent 1px);
+}
+
+[data-theme="emerald"] .atlas-grid-bg {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(16, 185, 129, 0.14), transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(251, 191, 36, 0.09), transparent 45%),
+    linear-gradient(rgba(52, 211, 153, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(52, 211, 153, 0.05) 1px, transparent 1px);
+}
+
+[data-theme="astral"] .atlas-grid-bg {
+  background-image:
+    radial-gradient(circle at 20% 25%, rgba(168, 85, 247, 0.16), transparent 45%),
+    radial-gradient(circle at 80% 75%, rgba(251, 191, 36, 0.10), transparent 45%),
+    linear-gradient(rgba(192, 132, 252, 0.055) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(192, 132, 252, 0.055) 1px, transparent 1px);
 }
 
 /* ===================================================================== */
@@ -192,6 +291,36 @@
     radial-gradient(ellipse 65% 45% at 50% 100%, rgba(180, 83, 9, 0.10), transparent 62%);
 }
 
+[data-theme="hollow"] .realm-bg-study,
+[data-theme="hollow"] .realm-bg-personal,
+[data-theme="hollow"] .realm-bg-both {
+  background-color: #070b11;
+  background-image:
+    radial-gradient(ellipse 75% 48% at 15% 0%, rgba(6, 182, 212, 0.19), transparent 60%),
+    radial-gradient(ellipse 70% 48% at 85% 8%, rgba(186, 230, 253, 0.11), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 50% 100%, rgba(14, 116, 144, 0.12), transparent 62%);
+}
+
+[data-theme="emerald"] .realm-bg-study,
+[data-theme="emerald"] .realm-bg-personal,
+[data-theme="emerald"] .realm-bg-both {
+  background-color: #070d0a;
+  background-image:
+    radial-gradient(ellipse 75% 48% at 15% 0%, rgba(16, 185, 129, 0.19), transparent 60%),
+    radial-gradient(ellipse 70% 48% at 85% 8%, rgba(251, 191, 36, 0.12), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 50% 100%, rgba(5, 150, 105, 0.11), transparent 62%);
+}
+
+[data-theme="astral"] .realm-bg-study,
+[data-theme="astral"] .realm-bg-personal,
+[data-theme="astral"] .realm-bg-both {
+  background-color: #0b0814;
+  background-image:
+    radial-gradient(ellipse 75% 48% at 15% 0%, rgba(168, 85, 247, 0.22), transparent 60%),
+    radial-gradient(ellipse 70% 48% at 85% 8%, rgba(251, 191, 36, 0.13), transparent 60%),
+    radial-gradient(ellipse 65% 45% at 50% 100%, rgba(124, 58, 237, 0.12), transparent 62%);
+}
+
 /* ===================================================================== */
 /* ELEVATED GLASS PANELS & TACTILE 3D GAME CARDS / BUTTONS               */
 /* ===================================================================== */
@@ -222,6 +351,36 @@
     inset 0 1px 0 rgba(253, 230, 138, 0.14),
     0 20px 44px -18px rgba(0, 0, 0, 0.88),
     0 0 26px -12px rgba(245, 158, 11, 0.24);
+  backdrop-filter: blur(16px);
+}
+
+[data-theme="hollow"] .glass-panel {
+  background: linear-gradient(155deg, rgba(16, 25, 38, 0.94), rgba(9, 14, 22, 0.96));
+  border-color: rgba(56, 189, 248, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.14),
+    0 20px 44px -18px rgba(0, 0, 0, 0.88),
+    0 0 26px -12px rgba(6, 182, 212, 0.26);
+  backdrop-filter: blur(16px);
+}
+
+[data-theme="emerald"] .glass-panel {
+  background: linear-gradient(155deg, rgba(16, 28, 22, 0.94), rgba(9, 16, 12, 0.96));
+  border-color: rgba(16, 185, 129, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.13),
+    0 20px 44px -18px rgba(0, 0, 0, 0.88),
+    0 0 26px -12px rgba(16, 185, 129, 0.25);
+  backdrop-filter: blur(16px);
+}
+
+[data-theme="astral"] .glass-panel {
+  background: linear-gradient(155deg, rgba(24, 17, 42, 0.94), rgba(13, 10, 24, 0.96));
+  border-color: rgba(168, 85, 247, 0.30);
+  box-shadow:
+    inset 0 1px 0 rgba(233, 213, 255, 0.14),
+    0 20px 44px -18px rgba(0, 0, 0, 0.88),
+    0 0 28px -12px rgba(168, 85, 247, 0.28);
   backdrop-filter: blur(16px);
 }
 
@@ -294,10 +453,34 @@
 
 [data-theme="crimson"] .portal-card,
 [data-theme="gold"] .portal-card,
+[data-theme="hollow"] .portal-card,
+[data-theme="emerald"] .portal-card,
+[data-theme="astral"] .portal-card,
 [data-theme="dark"] .portal-card {
   box-shadow:
     inset 0 1px 0 rgba(251, 191, 36, 0.08),
     0 14px 30px -16px rgba(0, 0, 0, 0.82);
+}
+
+[data-theme="hollow"] .portal-card:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(186, 230, 253, 0.20),
+    0 22px 40px -16px rgba(0, 0, 0, 0.94),
+    0 0 26px -8px rgba(6, 182, 212, 0.34);
+}
+
+[data-theme="emerald"] .portal-card:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, 0.20),
+    0 22px 40px -16px rgba(0, 0, 0, 0.94),
+    0 0 26px -8px rgba(16, 185, 129, 0.34);
+}
+
+[data-theme="astral"] .portal-card:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(233, 213, 255, 0.20),
+    0 22px 40px -16px rgba(0, 0, 0, 0.94),
+    0 0 26px -8px rgba(168, 85, 247, 0.36);
 }
 
 [data-theme="crimson"] .portal-card:hover,
@@ -405,6 +588,24 @@
   box-shadow:
     0 4px 0 #5c2805,
     0 10px 22px -8px rgba(245, 158, 11, 0.5);
+}
+
+[data-theme="hollow"] .game-btn-violet {
+  background: linear-gradient(135deg, #22d3ee 0%, #0891b2 55%, #155e75 100%);
+  color: #04131c !important;
+  border-color: rgba(186, 230, 253, 0.65);
+  box-shadow:
+    0 4px 0 #083344,
+    0 10px 22px -8px rgba(6, 182, 212, 0.52);
+}
+
+[data-theme="emerald"] .game-btn-violet {
+  background: linear-gradient(135deg, #34d399 0%, #059669 55%, #065f46 100%);
+  color: #022c22 !important;
+  border-color: rgba(167, 243, 208, 0.65);
+  box-shadow:
+    0 4px 0 #022c22,
+    0 10px 22px -8px rgba(16, 185, 129, 0.52);
 }
 
 .game-btn-emerald {
@@ -759,6 +960,155 @@
   animation: rune-spin-slow 28s linear infinite;
 }
 
+/* ===================================================================== */
+/* ETAPPE 3: ANIMIERTE PROFIL-RAHMEN & INSEL-WETTER-ANIMATIONEN          */
+/* ===================================================================== */
+@keyframes frame-ember-pulse {
+  0%, 100% {
+    box-shadow:
+      0 0 0 1px rgba(244, 63, 94, 0.45),
+      0 0 22px -4px rgba(225, 29, 72, 0.45),
+      inset 0 0 18px -6px rgba(251, 191, 36, 0.25);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(251, 191, 36, 0.72),
+      0 0 32px 0 rgba(244, 63, 94, 0.65),
+      inset 0 0 24px -4px rgba(251, 191, 36, 0.42);
+  }
+}
+
+@keyframes frame-orbit-glow {
+  0%, 100% {
+    border-color: rgba(251, 191, 36, 0.75);
+    box-shadow:
+      0 0 24px -4px rgba(245, 158, 11, 0.55),
+      inset 0 0 20px -6px rgba(253, 230, 138, 0.28);
+  }
+  50% {
+    border-color: rgba(254, 240, 138, 0.95);
+    box-shadow:
+      0 0 34px 2px rgba(251, 191, 36, 0.72),
+      inset 0 0 28px -4px rgba(245, 158, 11, 0.36);
+  }
+}
+
+@keyframes frame-soul-halo {
+  0%, 100% {
+    border-color: rgba(56, 189, 248, 0.68);
+    box-shadow:
+      0 0 22px -4px rgba(6, 182, 212, 0.5),
+      inset 0 0 20px -6px rgba(103, 232, 249, 0.25);
+  }
+  50% {
+    border-color: rgba(186, 230, 253, 0.95);
+    box-shadow:
+      0 0 34px 2px rgba(34, 211, 238, 0.72),
+      inset 0 0 28px -4px rgba(186, 230, 253, 0.38);
+  }
+}
+
+@keyframes frame-champion-sheen {
+  0%, 100% {
+    border-color: rgba(251, 191, 36, 0.9);
+    box-shadow:
+      0 0 0 1px rgba(225, 29, 72, 0.55),
+      0 0 30px 0 rgba(251, 191, 36, 0.55),
+      inset 0 0 24px -4px rgba(244, 63, 94, 0.35);
+  }
+  50% {
+    border-color: rgba(254, 240, 138, 1);
+    box-shadow:
+      0 0 0 2px rgba(251, 191, 36, 0.85),
+      0 0 42px 4px rgba(225, 29, 72, 0.62),
+      inset 0 0 30px -2px rgba(251, 191, 36, 0.45);
+  }
+}
+
+.profile-frame-classic {
+  border-color: rgba(245, 158, 11, 0.25);
+}
+
+.profile-frame-ember_pulse {
+  border-color: rgba(244, 63, 94, 0.7);
+  animation: frame-ember-pulse 3.2s ease-in-out infinite;
+}
+
+.profile-frame-rune_orbit {
+  border-color: rgba(251, 191, 36, 0.8);
+  animation: frame-orbit-glow 3.6s ease-in-out infinite;
+}
+
+.profile-frame-soul_halo {
+  border-color: rgba(56, 189, 248, 0.75);
+  animation: frame-soul-halo 3.4s ease-in-out infinite;
+}
+
+.profile-frame-champion_crown {
+  border-color: rgba(251, 191, 36, 0.95);
+  animation: frame-champion-sheen 3s ease-in-out infinite;
+}
+
+@keyframes aurora-wave {
+  0%, 100% {
+    transform: translateX(0px) scaleY(1);
+    opacity: 0.42;
+  }
+  50% {
+    transform: translateX(18px) scaleY(1.12);
+    opacity: 0.72;
+  }
+}
+
+.animate-aurora-wave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: aurora-wave 7s ease-in-out infinite;
+}
+
+@keyframes firefly-float {
+  0%, 100% {
+    transform: translate(0px, 0px) scale(0.85);
+    opacity: 0.25;
+  }
+  45% {
+    transform: translate(8px, -10px) scale(1.25);
+    opacity: 0.95;
+  }
+  75% {
+    transform: translate(-5px, -4px) scale(1);
+    opacity: 0.65;
+  }
+}
+
+.animate-firefly {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: firefly-float 4.5s ease-in-out infinite;
+}
+
+@keyframes shooting-star {
+  0% {
+    transform: translate(0px, 0px);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.95;
+  }
+  40% {
+    transform: translate(-110px, 55px);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-110px, 55px);
+    opacity: 0;
+  }
+}
+
+.animate-shooting-star {
+  animation: shooting-star 6.5s ease-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .rpg-atmosphere-layer {
     display: none !important;
@@ -780,7 +1130,14 @@
   .animate-cape-sway,
   .animate-lantern-bob,
   .animate-rain-fall,
-  .animate-rune-spin {
+  .animate-rune-spin,
+  .animate-aurora-wave,
+  .animate-firefly,
+  .animate-shooting-star,
+  .profile-frame-ember_pulse,
+  .profile-frame-rune_orbit,
+  .profile-frame-soul_halo,
+  .profile-frame-champion_crown {
     animation: none !important;
   }
   .portal-card:hover,
@@ -1011,6 +1368,21 @@
   background-color: #151311 !important;
 }
 
+[data-theme="hollow"] .theme-adapt [class*="bg-[#1"],
+[data-theme="hollow"] .theme-adapt [class*="bg-[#2"] {
+  background-color: #101926 !important;
+}
+
+[data-theme="emerald"] .theme-adapt [class*="bg-[#1"],
+[data-theme="emerald"] .theme-adapt [class*="bg-[#2"] {
+  background-color: #101c16 !important;
+}
+
+[data-theme="astral"] .theme-adapt [class*="bg-[#1"],
+[data-theme="astral"] .theme-adapt [class*="bg-[#2"] {
+  background-color: #171129 !important;
+}
+
 [data-theme="crimson"] .theme-adapt [class*="bg-[#0"],
 [data-theme="dark"] .theme-adapt [class*="bg-[#0"] {
   background-color: #0e0b11 !important;
@@ -1018,6 +1390,18 @@
 
 [data-theme="gold"] .theme-adapt [class*="bg-[#0"] {
   background-color: #0d0c0b !important;
+}
+
+[data-theme="hollow"] .theme-adapt [class*="bg-[#0"] {
+  background-color: #09101a !important;
+}
+
+[data-theme="emerald"] .theme-adapt [class*="bg-[#0"] {
+  background-color: #09120e !important;
+}
+
+[data-theme="astral"] .theme-adapt [class*="bg-[#0"] {
+  background-color: #0e0a1c !important;
 }
 
 [data-theme="crimson"] .theme-adapt [class*="from-[#1"],
@@ -1108,4 +1492,34 @@
 }
 [data-theme="gold"] ::-webkit-scrollbar-thumb:hover {
   background: #d97706;
+}
+
+[data-theme="hollow"] ::-webkit-scrollbar-track {
+  background: #070b11;
+}
+[data-theme="hollow"] ::-webkit-scrollbar-thumb {
+  background: #164e63;
+}
+[data-theme="hollow"] ::-webkit-scrollbar-thumb:hover {
+  background: #06b6d4;
+}
+
+[data-theme="emerald"] ::-webkit-scrollbar-track {
+  background: #070d0a;
+}
+[data-theme="emerald"] ::-webkit-scrollbar-thumb {
+  background: #065f46;
+}
+[data-theme="emerald"] ::-webkit-scrollbar-thumb:hover {
+  background: #10b981;
+}
+
+[data-theme="astral"] ::-webkit-scrollbar-track {
+  background: #0b0814;
+}
+[data-theme="astral"] ::-webkit-scrollbar-thumb {
+  background: #581c87;
+}
+[data-theme="astral"] ::-webkit-scrollbar-thumb:hover {
+  background: #a855f7;
 }

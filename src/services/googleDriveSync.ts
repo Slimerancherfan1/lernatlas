@@ -784,6 +784,9 @@ export function prepareStateForDrive(state: LearningState): LearningState {
       equippedKnightGear: state.profile.equippedKnightGear,
       campfireAmbient: state.profile.campfireAmbient,
       campfireVolume: state.profile.campfireVolume,
+      activeProfileFrame: state.profile.activeProfileFrame,
+      activeHeaderCrest: state.profile.activeHeaderCrest,
+      activeIslandWeather: state.profile.activeIslandWeather,
       unlockedSkillIds: Array.isArray(state.profile.unlockedSkillIds)
         ? state.profile.unlockedSkillIds
         : [],
@@ -900,6 +903,10 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
       equippedKnightGear: remote.profile?.equippedKnightGear ?? local.profile?.equippedKnightGear,
       campfireAmbient: remote.profile?.campfireAmbient ?? local.profile?.campfireAmbient,
       campfireVolume: remote.profile?.campfireVolume ?? local.profile?.campfireVolume,
+      activeProfileFrame: remote.profile?.activeProfileFrame ?? local.profile?.activeProfileFrame,
+      activeHeaderCrest: remote.profile?.activeHeaderCrest ?? local.profile?.activeHeaderCrest,
+      activeIslandWeather:
+        remote.profile?.activeIslandWeather ?? local.profile?.activeIslandWeather,
       unlockedSkillIds: Array.from(
         new Set([
           ...(local.profile?.unlockedSkillIds ?? []),

@@ -20,7 +20,36 @@ export const RpgAtmosphereLayer: React.FC = () => {
   const { themeMode } = useLearningStore();
   if (themeMode === 'light') return null;
 
-  const isGold = themeMode === 'gold';
+  const palette =
+    themeMode === 'gold'
+      ? {
+          vignette: 'rgba(245, 158, 11, 0.11)',
+          primary: 'rgba(251, 191, 36, 0.68)',
+          secondary: 'rgba(253, 230, 138, 0.62)',
+        }
+      : themeMode === 'hollow'
+      ? {
+          vignette: 'rgba(6, 182, 212, 0.14)',
+          primary: 'rgba(103, 232, 249, 0.70)',
+          secondary: 'rgba(186, 230, 253, 0.60)',
+        }
+      : themeMode === 'emerald'
+      ? {
+          vignette: 'rgba(16, 185, 129, 0.13)',
+          primary: 'rgba(52, 211, 153, 0.68)',
+          secondary: 'rgba(251, 191, 36, 0.62)',
+        }
+      : themeMode === 'astral'
+      ? {
+          vignette: 'rgba(168, 85, 247, 0.15)',
+          primary: 'rgba(192, 132, 252, 0.72)',
+          secondary: 'rgba(251, 191, 36, 0.65)',
+        }
+      : {
+          vignette: 'rgba(190, 18, 60, 0.13)',
+          primary: 'rgba(244, 63, 94, 0.72)',
+          secondary: 'rgba(251, 191, 36, 0.68)',
+        };
 
   return (
     <div
@@ -31,34 +60,29 @@ export const RpgAtmosphereLayer: React.FC = () => {
       <div
         className="absolute inset-x-0 top-0 h-56 opacity-70"
         style={{
-          background: isGold
-            ? 'radial-gradient(ellipse 75% 100% at 50% 0%, rgba(245, 158, 11, 0.11), transparent 72%)'
-            : 'radial-gradient(ellipse 75% 100% at 50% 0%, rgba(190, 18, 60, 0.13), transparent 72%)',
+          background: `radial-gradient(ellipse 75% 100% at 50% 0%, ${palette.vignette}, transparent 72%)`,
         }}
       />
 
-      {/* Rising ember motes */}
-      {EMBER_SPECS.map((spec, idx) => (
-        <span
-          key={idx}
-          className="animate-ember-rise absolute -bottom-3 rounded-full"
-          style={{
-            left: spec.left,
-            width: `${spec.size}px`,
-            height: `${spec.size}px`,
-            animationDelay: spec.delay,
-            animationDuration: spec.duration,
-            backgroundColor:
-              idx % 3 === 0 && !isGold
-                ? 'rgba(244, 63, 94, 0.72)'
-                : 'rgba(251, 191, 36, 0.68)',
-            boxShadow:
-              idx % 3 === 0 && !isGold
-                ? '0 0 8px rgba(244, 63, 94, 0.65)'
-                : '0 0 8px rgba(251, 191, 36, 0.65)',
-          }}
-        />
-      ))}
+      {/* Rising ember / wisp motes */}
+      {EMBER_SPECS.map((spec, idx) => {
+        const color = idx % 3 === 0 ? palette.primary : palette.secondary;
+        return (
+          <span
+            key={idx}
+            className="animate-ember-rise absolute -bottom-3 rounded-full"
+            style={{
+              left: spec.left,
+              width: `${spec.size}px`,
+              height: `${spec.size}px`,
+              animationDelay: spec.delay,
+              animationDuration: spec.duration,
+              backgroundColor: color,
+              boxShadow: `0 0 8px ${color}`,
+            }}
+          />
+        );
+      })}
     </div>
   );
 };

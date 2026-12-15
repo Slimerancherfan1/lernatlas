@@ -10,6 +10,11 @@ import {
   resolveEquippedKnightGear,
 } from '../data/knightGear';
 import { computeActiveRpgBonuses } from '../data/rpgSystem';
+import {
+  getProfileFrameDef,
+  KNIGHT_ABILITIES,
+  normalizeProfileFrame,
+} from '../data/skillUnlocks';
 import { useLearningStore } from '../store/useLearningStore';
 import { KnightGearSlot } from '../types/learning';
 import { getLevelInfo } from '../utils/spacedRepetition';
@@ -17,6 +22,7 @@ import { KnightAvatar } from './KnightAvatar';
 
 interface KnightArmoryPanelProps {
   onOpenCampfire?: () => void;
+  onJumpToSkillNode?: (nodeId: string) => void;
 }
 
 const RARITY_BADGE: Record<KnightGearRarity, { label: string; cls: string }> = {
@@ -38,7 +44,10 @@ const RARITY_BADGE: Record<KnightGearRarity, { label: string; cls: string }> = {
   },
 };
 
-export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({ onOpenCampfire }) => {
+export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({
+  onOpenCampfire,
+  onJumpToSkillNode,
+}) => {
   const { state, allTopics, equipKnightGear } = useLearningStore();
   const [activeSlot, setActiveSlot] = useState<KnightGearSlot>('shield');
 
@@ -47,6 +56,9 @@ export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({ onOpenCamp
     [state.profile]
   );
   const rpg = useMemo(() => computeActiveRpgBonuses(state.profile), [state.profile]);
+  const rawFrame = normalizeProfileFrame(state.profile.activeProfileFrame);
+  const activeFrame = rpg.unlockedFrameIds.includes(rawFrame) ? rawFrame : 'classic';
+  const activeFrameDef = getProfileFrameDef(activeFrame);
   const lvl = useMemo(() => getLevelInfo(state.profile.xp ?? 0), [state.profile.xp]);
   const gearCounts = useMemo(
     () => countUnlockedKnightGear(state, allTopics),
@@ -59,11 +71,13 @@ export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({ onOpenCamp
     <div className="rpg-frame rounded-3xl bg-gradient-to-br from-[#1b121b] via-[#130f18] to-[#1a1312] p-5 shadow-2xl sm:p-6">
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Left: Ritter-Avatar Stage */}
-        <div className="flex flex-col items-center justify-between rounded-2xl border border-amber-500/25 bg-black/35 p-5 text-center lg:col-span-5">
+        <div
+          className={`flex flex-col items-center justify-between rounded-2xl border bg-black/35 p-5 text-center transition lg:col-span-5 profile-frame-${activeFrame}`}
+        >
           <div className="flex w-full items-center justify-between text-xs">
             <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-400/35 bg-amber-500/15 px-2.5 py-0.5 font-extrabold text-amber-200">
               <Shield className="h-3.5 w-3.5" />
-              <span>Ritter-Profil</span>
+              <span>{activeFrameDef ? activeFrameDef.name : 'Ritter-Profil'}</span>
             </span>
             <span className="font-mono-code text-[11px] font-bold text-amber-300/90">
               {gearCounts.unlocked}/{gearCounts.total} Ausrüstung
@@ -86,8 +100,8 @@ export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({ onOpenCamp
             </p>
           </div>
 
-          {/* Currently equipped 4 slots summary */}
-          <div className="grid w-full grid-cols-2 gap-2 text-left">
+          {/* Currently equipped 5 slots summary */}
+          <div className="grid w-full grid-cols-2 gap-2 text-left sm:grid-cols-3">
             {KNIGHT_GEAR_SLOTS.map((slot) => {
               const item = getKnightGearItem(equipped[slot.id]);
               const isSelected = activeSlot === slot.id;
@@ -113,6 +127,41 @@ export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({ onOpenCamp
             })}
           </div>
 
+          {/* Unlocked RPG Abilities Strip */}
+          <div className="mt-3 w-full rounded-xl border border-white/10 bg-black/30 p-2.5 text-left">
+            <div className="mb-1.5 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-amber-300/85">
+              <span>Spiel-Fähigkeiten</span>
+              <span className="font-mono-code text-slate-300">
+                {rpg.unlockedAbilityIds.length}/{KNIGHT_ABILITIES.length}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {KNIGHT_ABILITIES.map((ab) => {
+                const isUnlocked = rpg.unlockedAbilityIds.includes(ab.id);
+                return (
+                  <button
+                    key={ab.id}
+                    type="button"
+                    onClick={() => onJumpToSkillNode?.(ab.requiredSkillId)}
+                    title={
+                      isUnlocked
+                        ? `${ab.name}: ${ab.tagline}`
+                        : `Gesperrt — Skilltree-Knoten «${ab.requiredSkillName}» freischalten`
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10px] font-bold transition ${
+                      isUnlocked
+                        ? 'border-emerald-400/45 bg-emerald-500/15 text-emerald-200 hover:brightness-110'
+                        : 'border-slate-700/70 bg-slate-900/60 text-slate-400 hover:border-amber-400/40'
+                    }`}
+                  >
+                    {!isUnlocked && <Lock className="h-2.5 w-2.5 opacity-70" />}
+                    <span>{ab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {onOpenCampfire && (
             <button
               type="button"
@@ -135,7 +184,7 @@ export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({ onOpenCamp
                   <span>Rüstkammer des Ateliers</span>
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-300">
-                  Schalte Schild, Schwert, Umhang und Laterne durch echten Lernfortschritt frei und rüste deinen Ritter aus.
+                  Schalte Schild, Schwert, Umhang, Laterne und Stiefel über den Skilltree und Lernfortschritt frei.
                 </p>
               </div>
             </div>
@@ -217,6 +266,20 @@ export const KnightArmoryPanel: React.FC<KnightArmoryPanelProps> = ({ onOpenCamp
                           className="game-btn-gold w-full rounded-xl py-2 text-xs font-extrabold"
                         >
                           Ausrüsten
+                        </button>
+                      ) : item.skillNodeId && onJumpToSkillNode ? (
+                        <button
+                          type="button"
+                          onClick={() => onJumpToSkillNode(item.skillNodeId!)}
+                          className="flex w-full items-center justify-between gap-1.5 rounded-xl border border-amber-400/35 bg-black/40 px-2.5 py-2 text-left text-[11px] font-semibold text-amber-200/90 transition hover:border-amber-400 hover:bg-amber-500/10"
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <Lock className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
+                            <span>{item.unlockLabel}</span>
+                          </span>
+                          <span className="shrink-0 text-[10px] font-extrabold text-sky-300">
+                            Zeigen →
+                          </span>
                         </button>
                       ) : (
                         <div className="flex items-center gap-1.5 rounded-xl border border-slate-700/80 bg-black/40 px-2.5 py-2 text-[11px] font-semibold text-slate-400">

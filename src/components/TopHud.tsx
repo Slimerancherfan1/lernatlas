@@ -24,10 +24,17 @@ import {
 import { resolveEquippedKnightGear } from '../data/knightGear';
 import { CHEST_TARGET_ACTIONS, getDailyDirectBounty } from '../data/realLifeShop';
 import { computeActiveRpgBonuses } from '../data/rpgSystem';
+import {
+  getHeaderCrestDef,
+  getThemeDef,
+  normalizeHeaderCrest,
+  normalizeProfileFrame,
+} from '../data/skillUnlocks';
 import { resolveNotebookUrl } from '../services/geminiBridge';
 import { useLearningStore } from '../store/useLearningStore';
 import { FocusRealm } from '../types/learning';
 import { getLevelInfo } from '../utils/spacedRepetition';
+import { HeaderCrestBadge } from './HeaderCrestBadge';
 import { KnightAvatar } from './KnightAvatar';
 
 interface TopHudProps {
@@ -103,6 +110,12 @@ export const TopHud: React.FC<TopHudProps> = ({
   const lvl = getLevelInfo(state.profile.xp);
   const rpg = computeActiveRpgBonuses(state.profile);
   const equippedGear = resolveEquippedKnightGear(state.profile);
+  const rawFrame = normalizeProfileFrame(state.profile.activeProfileFrame);
+  const activeFrame = rpg.unlockedFrameIds.includes(rawFrame) ? rawFrame : 'classic';
+  const rawCrest = normalizeHeaderCrest(state.profile.activeHeaderCrest);
+  const activeCrest = rpg.unlockedCrestIds.includes(rawCrest) ? rawCrest : 'standard';
+  const activeCrestDef = getHeaderCrestDef(activeCrest);
+  const activeThemeDef = getThemeDef(themeMode);
   const activeSprint = state.profile.activeFocusSprint ?? null;
   const notebookUrl = resolveNotebookUrl(state.profile.geminiLinks, activeSubjectId);
   const todayStr = new Date().toISOString().slice(0, 10);
@@ -265,7 +278,9 @@ export const TopHud: React.FC<TopHudProps> = ({
                   </linearGradient>
                 </defs>
               </svg>
-              <div className="absolute inset-1 flex items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-rose-950 via-[#151018] to-amber-950 shadow-inner transition group-hover:scale-105">
+              <div
+                className={`absolute inset-1 flex items-center justify-center overflow-hidden rounded-full border bg-gradient-to-br from-rose-950 via-[#151018] to-amber-950 shadow-inner transition group-hover:scale-105 profile-frame-${activeFrame}`}
+              >
                 <KnightAvatar
                   equippedGear={equippedGear}
                   heroClass={state.profile.heroClass}
@@ -276,7 +291,12 @@ export const TopHud: React.FC<TopHudProps> = ({
             </div>
 
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
+                {activeCrest !== 'standard' && (
+                  <span title={activeCrestDef?.name ?? 'Header-Wappen'}>
+                    <HeaderCrestBadge crestId={activeCrest} size="sm" />
+                  </span>
+                )}
                 <span className="bg-gradient-to-r from-violet-700 via-purple-600 to-amber-500 bg-clip-text font-display text-xl font-extrabold tracking-tight text-transparent dark:from-violet-200 dark:via-amber-200 dark:to-amber-400">
                   LernAtlas
                 </span>
@@ -444,29 +464,29 @@ export const TopHud: React.FC<TopHudProps> = ({
 
         {/* Right Action Controls */}
         <div className="order-2 flex items-center gap-1.5 lg:order-3">
-          {/* 3-Way Theme Switch (Karmesin -> Schwarz-Gold -> Hell) */}
+          {/* Multi-Theme Switch (cycles through all unlocked themes) */}
           <button
             type="button"
             onClick={toggleThemeMode}
             aria-label="Design-Theme wechseln"
-            title={
-              themeMode === 'crimson'
-                ? 'Aktiv: Ritter-Atelier Karmesin (Klick für Schwarz-Gold)'
-                : themeMode === 'gold'
-                ? 'Aktiv: Ritter-Atelier Schwarz-Gold (Klick für Hell)'
-                : 'Aktiv: Tageslicht-Hell (Klick für Ritter-Atelier Karmesin)'
-            }
+            title={`Aktiv: ${activeThemeDef?.name ?? themeMode} (${rpg.unlockedThemeIds.length} Themes freigeschaltet — Klick zum Wechseln)`}
             className="flex items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-50 px-2.5 py-2 text-xs font-bold text-amber-900 transition hover:border-amber-400 dark:border-amber-400/40 dark:bg-[#1d151b] dark:text-amber-200 dark:hover:bg-amber-500/15"
           >
             {themeMode === 'crimson' ? (
               <Flame className="h-4 w-4 text-rose-400" />
             ) : themeMode === 'gold' ? (
               <Crown className="h-4 w-4 text-amber-300" />
-            ) : (
+            ) : themeMode === 'light' ? (
               <Sun className="h-4 w-4 text-amber-500" />
+            ) : themeMode === 'hollow' ? (
+              <Sparkles className="h-4 w-4 text-cyan-300" />
+            ) : themeMode === 'emerald' ? (
+              <Sparkles className="h-4 w-4 text-emerald-300" />
+            ) : (
+              <Sparkles className="h-4 w-4 text-purple-300" />
             )}
             <span className="hidden 2xl:inline">
-              {themeMode === 'crimson' ? 'Karmesin' : themeMode === 'gold' ? 'Gold' : 'Hell'}
+              {activeThemeDef?.shortLabel ?? themeMode}
             </span>
           </button>
 

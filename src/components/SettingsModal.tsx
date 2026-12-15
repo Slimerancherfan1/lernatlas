@@ -22,6 +22,8 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { computeActiveRpgBonuses } from '../data/rpgSystem';
+import { UI_THEME_CATALOG } from '../data/skillUnlocks';
 import {
   buildGemSystemInstruction,
   buildNewSubjectPrompt,
@@ -377,27 +379,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </button>
                 </div>
                 <div className="mt-3 grid gap-2 sm:grid-cols-3">
-                  {(
-                    [
-                      { id: 'crimson', label: 'Karmesin · Gold', desc: 'Schwarz-Rot-Gold (Standard)' },
-                      { id: 'gold', label: 'Schwarz · Gold', desc: 'Obsidian & Bernsteingold' },
-                      { id: 'light', label: 'Tageslicht · Hell', desc: 'Helles Porzellan-Theme' },
-                    ] as const
-                  ).map((opt) => {
+                  {UI_THEME_CATALOG.map((opt) => {
                     const active = themeMode === opt.id;
+                    const unlocked = computeActiveRpgBonuses(state.profile).unlockedThemeIds.includes(
+                      opt.id
+                    );
                     return (
                       <button
                         key={opt.id}
                         type="button"
+                        disabled={!unlocked}
                         onClick={() => setThemeMode(opt.id)}
                         className={`rounded-xl border p-2.5 text-left transition ${
                           active
                             ? 'border-amber-400 bg-amber-500/20 text-amber-100'
-                            : 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/50'
+                            : unlocked
+                            ? 'border-slate-700 bg-slate-900/70 text-slate-300 hover:border-amber-400/50'
+                            : 'cursor-not-allowed border-slate-800 bg-slate-950/60 text-slate-500 opacity-70'
                         }`}
                       >
-                        <div className="text-xs font-extrabold">{opt.label}</div>
-                        <div className="text-[11px] opacity-80">{opt.desc}</div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold">{opt.name}</span>
+                          <span className="flex items-center gap-1">
+                            {opt.swatches.map((hex, i) => (
+                              <span
+                                key={i}
+                                className="h-2.5 w-2.5 rounded-full border border-white/25"
+                                style={{ backgroundColor: hex }}
+                              />
+                            ))}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-[11px] opacity-80">
+                          {unlocked
+                            ? opt.tagline
+                            : `Über Skilltree: «${opt.requiredSkillName ?? opt.requiredSkillId}»`}
+                        </div>
                       </button>
                     );
                   })}

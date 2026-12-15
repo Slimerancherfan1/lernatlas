@@ -22,12 +22,14 @@ import {
   ZoomIn,
   ZoomOut,
 } from 'lucide-react';
+import { getKnightGearItem } from '../data/knightGear';
 import { getHeroClassShopAffinity } from '../data/realLifeShop';
 import {
   AchievementCategory,
   AchievementRarity,
   computeActiveRpgBonuses,
   evaluateAchievements,
+  hasSkillNodeUnlock,
   HERO_CLASSES,
   RPG_BONUS_CAPS,
   SKILL_BRANCHES,
@@ -35,12 +37,28 @@ import {
   SkillBranchId,
   SkillNodeDef,
 } from '../data/rpgSystem';
+import {
+  getAbilityDef,
+  getHeaderCrestDef,
+  getIslandWeatherDef,
+  getProfileFrameDef,
+  getThemeDef,
+  HEADER_CREST_CATALOG,
+  ISLAND_WEATHER_CATALOG,
+  KNIGHT_ABILITIES,
+  normalizeHeaderCrest,
+  normalizeIslandWeather,
+  normalizeProfileFrame,
+  PROFILE_FRAME_CATALOG,
+  UI_THEME_CATALOG,
+} from '../data/skillUnlocks';
 import { useLearningStore } from '../store/useLearningStore';
 import { FocusRealm, HeroClassId } from '../types/learning';
 import {
   getLevelInfo,
   getXpRequiredForLevelStep,
 } from '../utils/spacedRepetition';
+import { HeaderCrestBadge } from './HeaderCrestBadge';
 import { KnightArmoryPanel } from './KnightArmoryPanel';
 import { SurpriseSpotWidget } from './SurpriseSpotWidget';
 
@@ -95,17 +113,29 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
   onOpenTracker,
   onOpenCampfire,
 }) => {
-  const { state, allTopics, selectHeroClass, unlockSkillNode, claimAchievement, themeMode } =
-    useLearningStore();
+  const {
+    state,
+    allTopics,
+    selectHeroClass,
+    unlockSkillNode,
+    claimAchievement,
+    themeMode,
+    setThemeMode,
+    setProfileFrame,
+    setHeaderCrest,
+    setIslandWeather,
+    equipKnightGear,
+  } = useLearningStore();
   const isDark = themeMode !== 'light';
   const shopAffinity = useMemo(
     () => getHeroClassShopAffinity(state.profile.heroClass),
     [state.profile.heroClass]
   );
 
-  const [subTab, setSubTab] = useState<'tree' | 'achievements' | 'effects'>('tree');
+  const [subTab, setSubTab] = useState<'tree' | 'unlocks' | 'achievements' | 'effects'>('tree');
   const [branchFilter, setBranchFilter] = useState<'all' | SkillBranchId>('all');
   const [onlyUnlockable, setOnlyUnlockable] = useState(false);
+  const [onlyWithUnlocks, setOnlyWithUnlocks] = useState(false);
   const [listMode, setListMode] = useState(false);
   const [svgZoom, setSvgZoom] = useState(1);
   const [selectedNodeId, setSelectedNodeId] = useState<string>('core-awakening');
@@ -150,8 +180,56 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
     if (onlyUnlockable && !isNodeUnlockable(node) && !unlockedSet.has(node.id)) {
       return false;
     }
+    if (onlyWithUnlocks && !hasSkillNodeUnlock(node).hasAny) {
+      return false;
+    }
     return true;
   });
+
+  const jumpToSkillNode = (nodeId: string) => {
+    setSubTab('tree');
+    setBranchFilter('all');
+    setOnlyUnlockable(false);
+    setOnlyWithUnlocks(false);
+    setSelectedNodeId(nodeId);
+  };
+
+  const activeFrame = bonuses.unlockedFrameIds.includes(
+    normalizeProfileFrame(state.profile.activeProfileFrame)
+  )
+    ? normalizeProfileFrame(state.profile.activeProfileFrame)
+    : 'classic';
+  const activeCrest = bonuses.unlockedCrestIds.includes(
+    normalizeHeaderCrest(state.profile.activeHeaderCrest)
+  )
+    ? normalizeHeaderCrest(state.profile.activeHeaderCrest)
+    : 'standard';
+  const activeWeather = bonuses.unlockedWeatherIds.includes(
+    normalizeIslandWeather(state.profile.activeIslandWeather)
+  )
+    ? normalizeIslandWeather(state.profile.activeIslandWeather)
+    : 'auto';
+
+  const totalUnlockItems =
+    KNIGHT_ABILITIES.length +
+    UI_THEME_CATALOG.filter((t) => Boolean(t.requiredSkillId)).length +
+    PROFILE_FRAME_CATALOG.filter((f) => Boolean(f.requiredSkillId)).length +
+    HEADER_CREST_CATALOG.filter((c) => Boolean(c.requiredSkillId)).length +
+    ISLAND_WEATHER_CATALOG.filter((w) => Boolean(w.requiredSkillId)).length;
+  const unlockedUpgradeItems =
+    bonuses.unlockedAbilityIds.length +
+    UI_THEME_CATALOG.filter(
+      (t) => Boolean(t.requiredSkillId) && bonuses.unlockedThemeIds.includes(t.id)
+    ).length +
+    PROFILE_FRAME_CATALOG.filter(
+      (f) => Boolean(f.requiredSkillId) && bonuses.unlockedFrameIds.includes(f.id)
+    ).length +
+    HEADER_CREST_CATALOG.filter(
+      (c) => Boolean(c.requiredSkillId) && bonuses.unlockedCrestIds.includes(c.id)
+    ).length +
+    ISLAND_WEATHER_CATALOG.filter(
+      (w) => Boolean(w.requiredSkillId) && bonuses.unlockedWeatherIds.includes(w.id)
+    ).length;
 
   const filteredAchievements = evaluatedAchievements.filter(
     (a) => achievementCat === 'Alle' || a.def.category === achievementCat
@@ -179,7 +257,7 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
     <div className="mx-auto max-w-[1440px] space-y-6 p-4 sm:p-6">
       <SurpriseSpotWidget currentView="skills" onOpenShop={onOpenShop} />
       {/* Ritter-Avatar-Profil & Rüstkammer */}
-      <KnightArmoryPanel onOpenCampfire={onOpenCampfire} />
+      <KnightArmoryPanel onOpenCampfire={onOpenCampfire} onJumpToSkillNode={jumpToSkillNode} />
       {/* Hero Header */}
       <div className="rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#19233d] via-[#121a2e] to-[#0b111e] p-5 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -354,6 +432,20 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setSubTab('unlocks')}
+            className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
+              subTab === 'unlocks'
+                ? 'border border-rose-400/50 bg-rose-500/15 text-amber-200'
+                : 'border border-slate-800 bg-[#121a2d] text-slate-300 hover:text-white'
+            }`}
+          >
+            <Sparkles className="h-4 w-4 text-amber-300" />
+            <span>
+              Fähigkeiten &amp; UI-Upgrades ({unlockedUpgradeItems}/{totalUnlockItems})
+            </span>
+          </button>
+          <button
+            type="button"
             onClick={() => setSubTab('achievements')}
             className={`flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition ${
               subTab === 'achievements'
@@ -451,6 +543,17 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                 }`}
               >
                 Nur freischaltbare
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnlyWithUnlocks((v) => !v)}
+                className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                  onlyWithUnlocks
+                    ? 'border-amber-400/65 bg-amber-500/20 text-amber-200'
+                    : 'border-slate-700 bg-slate-900 text-slate-300'
+                }`}
+              >
+                Mit Gear / UI-Unlock
               </button>
               <button
                 type="button"
@@ -682,11 +785,13 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                       const reachable = isNodeUnlockable(node);
                       const isSel = selectedNode.id === node.id;
                       const color = BRANCH_COLOR_MAP[node.branch];
+                      const nodeUnlocks = hasSkillNodeUnlock(node);
                       const inFilter =
                         (branchFilter === 'all' ||
                           node.branch === branchFilter ||
                           node.branch === 'core') &&
-                        (!onlyUnlockable || reachable || unlocked);
+                        (!onlyUnlockable || reachable || unlocked) &&
+                        (!onlyWithUnlocks || nodeUnlocks.hasAny);
                       const r = node.tier === 0 ? 26 : node.tier === 4 ? 21 : 17;
 
                       return (
@@ -750,6 +855,24 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                               r={5}
                               fill="#2dd4bf"
                               stroke={isDark ? '#110b22' : '#ffffff'}
+                            />
+                          )}
+                          {nodeUnlocks.hasGearOrAbility && (
+                            <polygon
+                              points={`${-r + 2},${-r - 3} ${-r + 7},${-r + 2} ${-r + 2},${-r + 7} ${-r - 3},${-r + 2}`}
+                              fill="#fbbf24"
+                              stroke={isDark ? '#110b22' : '#ffffff'}
+                              strokeWidth="1.2"
+                            />
+                          )}
+                          {nodeUnlocks.hasUiUpgrade && !node.realLifeHabit && (
+                            <circle
+                              cx={r - 2}
+                              cy={-r + 2}
+                              r={4.8}
+                              fill="#c084fc"
+                              stroke={isDark ? '#110b22' : '#ffffff'}
+                              strokeWidth="1.2"
                             />
                           )}
                           <text
@@ -833,6 +956,148 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                 </div>
               </div>
 
+              {/* Skilltree Gear, Ability & UI-Upgrade Highlights */}
+              {(() => {
+                const e = selectedNode.effects;
+                const ab = e.unlockAbilityId ? getAbilityDef(e.unlockAbilityId) : undefined;
+                const gear = e.unlockGearId ? getKnightGearItem(e.unlockGearId) : undefined;
+                const theme = e.unlockThemeId ? getThemeDef(e.unlockThemeId) : undefined;
+                const frame = e.unlockFrameId ? getProfileFrameDef(e.unlockFrameId) : undefined;
+                const crest = e.unlockCrestId ? getHeaderCrestDef(e.unlockCrestId) : undefined;
+                const weather = e.unlockWeatherId ? getIslandWeatherDef(e.unlockWeatherId) : undefined;
+                if (!ab && !gear && !theme && !frame && !crest && !weather) return null;
+
+                return (
+                  <div className="space-y-2">
+                    {ab && (
+                      <div className="rounded-xl border border-amber-400/45 bg-amber-500/12 p-3">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                          Spiel-Fähigkeit
+                        </div>
+                        <div className="mt-0.5 text-xs font-extrabold text-white">{ab.name}</div>
+                        <p className="mt-0.5 text-[11px] text-amber-100/85">{ab.tagline}</p>
+                      </div>
+                    )}
+                    {gear && (
+                      <div className="rounded-xl border border-rose-400/40 bg-rose-500/12 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-rose-300">
+                              Ritter-Ausrüstung
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-white">
+                              {gear.name}
+                            </div>
+                          </div>
+                          {selectedUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => equipKnightGear(gear.slot, gear.id)}
+                              className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-extrabold text-slate-950 hover:bg-amber-300"
+                            >
+                              Ausrüsten
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {theme && (
+                      <div className="rounded-xl border border-purple-400/40 bg-purple-500/12 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-purple-300">
+                              UI-Theme Upgrade
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-white">
+                              {theme.name}
+                            </div>
+                          </div>
+                          {selectedUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => setThemeMode(theme.id)}
+                              className="rounded-lg bg-purple-400 px-2.5 py-1 text-[10px] font-extrabold text-slate-950 hover:bg-purple-300"
+                            >
+                              {themeMode === theme.id ? 'Aktiv ✓' : 'Aktivieren'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {frame && (
+                      <div className="rounded-xl border border-sky-400/40 bg-sky-500/12 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-sky-300">
+                              Animierter Profil-Rahmen
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-white">
+                              {frame.name}
+                            </div>
+                          </div>
+                          {selectedUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => setProfileFrame(frame.id)}
+                              className="rounded-lg bg-sky-400 px-2.5 py-1 text-[10px] font-extrabold text-slate-950 hover:bg-sky-300"
+                            >
+                              {activeFrame === frame.id ? 'Aktiv ✓' : 'Aktivieren'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {crest && (
+                      <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <HeaderCrestBadge crestId={crest.id} size="sm" />
+                            <div>
+                              <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-300">
+                                Header-Wappen
+                              </div>
+                              <div className="text-xs font-extrabold text-white">{crest.name}</div>
+                            </div>
+                          </div>
+                          {selectedUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => setHeaderCrest(crest.id)}
+                              className="rounded-lg bg-amber-400 px-2.5 py-1 text-[10px] font-extrabold text-slate-950 hover:bg-amber-300"
+                            >
+                              {activeCrest === crest.id ? 'Aktiv ✓' : 'Aktivieren'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                    {weather && (
+                      <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/10 p-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-300">
+                              Insel-Wetter &amp; Beleuchtung
+                            </div>
+                            <div className="mt-0.5 text-xs font-extrabold text-white">
+                              {weather.name}
+                            </div>
+                          </div>
+                          {selectedUnlocked && (
+                            <button
+                              type="button"
+                              onClick={() => setIslandWeather(weather.id)}
+                              className="rounded-lg bg-emerald-400 px-2.5 py-1 text-[10px] font-extrabold text-slate-950 hover:bg-emerald-300"
+                            >
+                              {activeWeather === weather.id ? 'Aktiv ✓' : 'Aktivieren'}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               {selectedNode.realLifeHabit && (
                 <div className="rounded-xl border border-teal-400/35 bg-teal-500/10 p-3">
                   <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-teal-300">
@@ -905,6 +1170,323 @@ export const SkillTreeHub: React.FC<SkillTreeHubProps> = ({
                   </div>
                 </div>
               )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 1b: Fähigkeiten & Visuelle UI-Upgrades */}
+      {subTab === 'unlocks' && (
+        <div className="space-y-6">
+          {/* 1. Spiel-Fähigkeiten */}
+          <div className="rounded-3xl border border-amber-400/35 bg-[#121a2d] p-5 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-rpg text-lg font-bold text-amber-100">
+                  Spiel-Fähigkeiten ({bonuses.unlockedAbilityIds.length}/{KNIGHT_ABILITIES.length})
+                </h2>
+                <p className="text-xs text-slate-300">
+                  Über den Skilltree freigeschaltete Ritter-Fähigkeiten — direkt sichtbar im Profil und einsatzbereit für die Abenteuer-Gilde.
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {KNIGHT_ABILITIES.map((ab) => {
+                const isUnlocked = bonuses.unlockedAbilityIds.includes(ab.id);
+                return (
+                  <div
+                    key={ab.id}
+                    className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                      isUnlocked
+                        ? 'border-emerald-400/50 bg-emerald-950/20'
+                        : 'border-slate-800 bg-slate-950/50 opacity-85'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="rounded-full px-2.5 py-0.5 text-[10px] font-extrabold uppercase"
+                          style={{
+                            backgroundColor: `${ab.accentColor}22`,
+                            color: ab.accentColor,
+                          }}
+                        >
+                          {ab.shortLabel}
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-300">
+                          {isUnlocked ? 'Aktiv ✓' : 'Gesperrt'}
+                        </span>
+                      </div>
+                      <h3 className="mt-2 font-display text-sm font-extrabold text-white">
+                        {ab.name}
+                      </h3>
+                      <p className="mt-1 text-xs text-slate-300">{ab.description}</p>
+                      <p className="mt-2 rounded-lg bg-black/25 px-2.5 py-1.5 text-[11px] text-amber-200/90">
+                        {ab.gameUseHint}
+                      </p>
+                    </div>
+                    {!isUnlocked && (
+                      <button
+                        type="button"
+                        onClick={() => jumpToSkillNode(ab.requiredSkillId)}
+                        className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-400/40 bg-amber-500/10 py-2 text-xs font-bold text-amber-200 hover:bg-amber-500/20"
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        <span>Knoten «{ab.requiredSkillName}» zeigen →</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. UI-Themes */}
+          <div className="rounded-3xl border border-purple-400/35 bg-[#121a2d] p-5 shadow-xl">
+            <h2 className="font-rpg text-lg font-bold text-amber-100">
+              UI-Themes ({bonuses.unlockedThemeIds.length}/{UI_THEME_CATALOG.length})
+            </h2>
+            <p className="text-xs text-slate-300">
+              Schalte über den Skilltree exklusive Farb-Atmosphären für dein gesamtes Cockpit frei.
+            </p>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {UI_THEME_CATALOG.map((th) => {
+                const isUnlocked = bonuses.unlockedThemeIds.includes(th.id);
+                const isActive = themeMode === th.id;
+                return (
+                  <div
+                    key={th.id}
+                    className={`flex flex-col justify-between rounded-2xl border p-4 ${
+                      isActive
+                        ? 'border-amber-400 bg-amber-500/15'
+                        : isUnlocked
+                        ? 'border-slate-700 bg-slate-900/70'
+                        : 'border-slate-800 bg-slate-950/50 opacity-80'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-display text-sm font-extrabold text-white">
+                          {th.name}
+                        </span>
+                        <span className="flex items-center gap-1">
+                          {th.swatches.map((hex, i) => (
+                            <span
+                              key={i}
+                              className="h-3.5 w-3.5 rounded-full border border-white/30"
+                              style={{ backgroundColor: hex }}
+                            />
+                          ))}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-300">{th.tagline}</p>
+                    </div>
+                    <div className="mt-3">
+                      {isActive ? (
+                        <div className="rounded-xl border border-emerald-400/40 bg-emerald-500/15 py-2 text-center text-xs font-extrabold text-emerald-200">
+                          Aktiv ✓
+                        </div>
+                      ) : isUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setThemeMode(th.id)}
+                          className="game-btn-gold w-full rounded-xl py-2 text-xs font-extrabold"
+                        >
+                          Theme aktivieren
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => th.requiredSkillId && jumpToSkillNode(th.requiredSkillId)}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-700 bg-black/30 py-2 text-xs font-bold text-slate-300 hover:border-amber-400/50"
+                        >
+                          <Lock className="h-3.5 w-3.5 text-amber-400" />
+                          <span>Knoten «{th.requiredSkillName}» →</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 3. Animierte Profil-Rahmen & 4. Header-Wappen */}
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-3xl border border-sky-400/35 bg-[#121a2d] p-5 shadow-xl">
+              <h2 className="font-rpg text-lg font-bold text-amber-100">
+                Animierte Profil-Rahmen ({bonuses.unlockedFrameIds.length}/
+                {PROFILE_FRAME_CATALOG.length})
+              </h2>
+              <p className="text-xs text-slate-300">
+                Veredelt dein Ritter-Profil in der Rüstkammer und dein Medaillon im Header.
+              </p>
+              <div className="mt-4 space-y-2.5">
+                {PROFILE_FRAME_CATALOG.map((fr) => {
+                  const isUnlocked = bonuses.unlockedFrameIds.includes(fr.id);
+                  const isActive = activeFrame === fr.id;
+                  return (
+                    <div
+                      key={fr.id}
+                      className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 profile-frame-${fr.id} ${
+                        isActive ? 'bg-amber-500/12' : 'bg-slate-950/60'
+                      }`}
+                    >
+                      <div>
+                        <div className="text-xs font-extrabold text-white">{fr.name}</div>
+                        <div className="text-[11px] text-slate-300">{fr.tagline}</div>
+                      </div>
+                      {isActive ? (
+                        <span className="shrink-0 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-extrabold text-emerald-200">
+                          Aktiv ✓
+                        </span>
+                      ) : isUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setProfileFrame(fr.id)}
+                          className="shrink-0 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+                        >
+                          Wählen
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => fr.requiredSkillId && jumpToSkillNode(fr.requiredSkillId)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-black/40 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 hover:border-amber-400/50"
+                        >
+                          <Lock className="h-3 w-3 text-amber-400" />
+                          <span>{fr.requiredSkillName}</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="rounded-3xl border border-amber-400/35 bg-[#121a2d] p-5 shadow-xl">
+              <h2 className="font-rpg text-lg font-bold text-amber-100">
+                Header-Wappen ({bonuses.unlockedCrestIds.length}/{HEADER_CREST_CATALOG.length})
+              </h2>
+              <p className="text-xs text-slate-300">
+                Zeigt dein freigeschaltetes Wappen dauerhaft neben dem LernAtlas-Titel im Header.
+              </p>
+              <div className="mt-4 space-y-2.5">
+                {HEADER_CREST_CATALOG.map((cr) => {
+                  const isUnlocked = bonuses.unlockedCrestIds.includes(cr.id);
+                  const isActive = activeCrest === cr.id;
+                  return (
+                    <div
+                      key={cr.id}
+                      className={`flex items-center justify-between gap-3 rounded-2xl border p-3.5 ${
+                        isActive
+                          ? 'border-amber-400 bg-amber-500/12'
+                          : 'border-slate-800 bg-slate-950/60'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <HeaderCrestBadge crestId={cr.id} size="md" />
+                        <div>
+                          <div className="text-xs font-extrabold text-white">{cr.name}</div>
+                          <div className="text-[11px] text-slate-300">{cr.tagline}</div>
+                        </div>
+                      </div>
+                      {isActive ? (
+                        <span className="shrink-0 rounded-lg bg-emerald-500/20 px-2.5 py-1 text-[11px] font-extrabold text-emerald-200">
+                          Aktiv ✓
+                        </span>
+                      ) : isUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setHeaderCrest(cr.id)}
+                          className="shrink-0 rounded-lg bg-amber-400 px-3 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+                        >
+                          Wählen
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => cr.requiredSkillId && jumpToSkillNode(cr.requiredSkillId)}
+                          className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-black/40 px-2.5 py-1.5 text-[11px] font-bold text-slate-300 hover:border-amber-400/50"
+                        >
+                          <Lock className="h-3 w-3 text-amber-400" />
+                          <span>{cr.requiredSkillName}</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+
+          {/* 5. Insel-Wetter & Beleuchtung */}
+          <div className="rounded-3xl border border-emerald-400/35 bg-[#121a2d] p-5 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="font-rpg text-lg font-bold text-amber-100">
+                  Insel-Wetter &amp; Beleuchtung ({bonuses.unlockedWeatherIds.length}/
+                  {ISLAND_WEATHER_CATALOG.length})
+                </h2>
+                <p className="text-xs text-slate-300">
+                  Verwandle die Stimmung deiner 2D-Lern-Insel mit Polarlichtern, Abendgold, Glühwürmchen oder Sternschnuppen.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenWorld}
+                className="rounded-xl border border-emerald-400/45 bg-emerald-500/15 px-3.5 py-2 text-xs font-bold text-emerald-200 hover:bg-emerald-500/25"
+              >
+                Auf der Lern-Insel ansehen →
+              </button>
+            </div>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+              {ISLAND_WEATHER_CATALOG.map((w) => {
+                const isUnlocked = bonuses.unlockedWeatherIds.includes(w.id);
+                const isActive = activeWeather === w.id;
+                return (
+                  <div
+                    key={w.id}
+                    className={`flex flex-col justify-between rounded-2xl border p-3.5 ${
+                      isActive
+                        ? 'border-amber-400 bg-amber-500/15'
+                        : 'border-slate-800 bg-slate-950/60'
+                    }`}
+                  >
+                    <div>
+                      <div
+                        className={`mb-2.5 h-10 w-full rounded-xl bg-gradient-to-r ${w.previewGradient}`}
+                      />
+                      <div className="text-xs font-extrabold text-white">{w.name}</div>
+                      <p className="mt-1 text-[11px] text-slate-300">{w.tagline}</p>
+                    </div>
+                    <div className="mt-3">
+                      {isActive ? (
+                        <div className="rounded-lg bg-emerald-500/20 py-1.5 text-center text-[11px] font-extrabold text-emerald-200">
+                          Aktiv ✓
+                        </div>
+                      ) : isUnlocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setIslandWeather(w.id)}
+                          className="w-full rounded-lg bg-amber-400 py-1.5 text-[11px] font-extrabold text-slate-950 hover:bg-amber-300"
+                        >
+                          Aktivieren
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => w.requiredSkillId && jumpToSkillNode(w.requiredSkillId)}
+                          className="flex w-full items-center justify-center gap-1 rounded-lg border border-slate-700 bg-black/40 py-1.5 text-[11px] font-bold text-slate-300 hover:border-amber-400/50"
+                        >
+                          <Lock className="h-3 w-3 text-amber-400" />
+                          <span>{w.requiredSkillName}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
