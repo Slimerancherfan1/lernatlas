@@ -43,6 +43,84 @@ export type IslandWeatherId =
   | 'fireflies'
   | 'starfall';
 
+export type IslandResourceId = 'grain' | 'wood' | 'stone' | 'runes' | 'sparks';
+
+export type IslandCropId =
+  | 'gold_wheat'
+  | 'iron_sapling'
+  | 'star_herb'
+  | 'rune_moss'
+  | 'ember_berry';
+
+export type SettlementBuildingId =
+  | 'homestead'
+  | 'smithy'
+  | 'library'
+  | 'sanctuary'
+  | 'tavern'
+  | 'trading_post';
+
+export type IslandBuffId =
+  | 'tavern_feast_xp'
+  | 'library_ink_growth'
+  | 'smithy_blade_oil'
+  | 'smithy_aegis_plate'
+  | 'sanctuary_calm_sparks';
+
+export type IslandResourceBag = Record<IslandResourceId, number>;
+
+export interface IslandFarmPlot {
+  id: string;
+  cropId: IslandCropId | null;
+  growth: number;
+  maxGrowth: number;
+  plantedAt?: string | null;
+  lastWateredDate?: string | null;
+}
+
+export interface IslandPlacedDecor {
+  slotId: string;
+  decorId: string;
+}
+
+export interface IslandActiveBuff {
+  id: IslandBuffId;
+  label: string;
+  remainingCharges: number;
+  expiresDate?: string | null;
+  minigameBonus?: {
+    attackBonus?: number;
+    shieldBonus?: number;
+    speedBonus?: number;
+  };
+}
+
+export interface IslandFarmState {
+  resources: IslandResourceBag;
+  seeds: Partial<Record<IslandCropId, number>>;
+  plots: IslandFarmPlot[];
+  buildings: Record<SettlementBuildingId, number>;
+  ownedDecorIds: string[];
+  placedDecor: IslandPlacedDecor[];
+  companionSlots?: {
+    fynn?: string;
+    ollie?: string;
+  };
+  activeBuffs: IslandActiveBuff[];
+  expeditionTorches: number;
+  minigameLoadoutBonus?: {
+    bladeOilCharges: number;
+    shieldPolishCharges: number;
+    lanternWickCharges: number;
+  };
+  totalHarvests: number;
+  lastDailyWaterDate?: string | null;
+  dailyWaterCount?: {
+    date: string;
+    count: number;
+  };
+}
+
 export type CampfireAmbientId = 'campfire' | 'rain' | 'wind' | 'lofi' | 'silence';
 
 export type ActiveView =
@@ -531,6 +609,7 @@ export interface UserProfile {
   activeProfileFrame?: ProfileFrameId;
   activeHeaderCrest?: HeaderCrestId;
   activeIslandWeather?: IslandWeatherId;
+  islandFarm?: IslandFarmState;
 }
 
 export interface LearningState {

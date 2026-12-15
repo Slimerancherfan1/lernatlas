@@ -3,6 +3,7 @@ import {
   DEFAULT_GEMINI_LINKS,
   DEFAULT_SUBJECT_EXAM_CONFIGS,
 } from '../data/starterData';
+import { mergeIslandFarmState } from '../data/islandFarm';
 import { GeminiLinksConfig, LearningState } from '../types/learning';
 
 export const DRIVE_SCOPE =
@@ -1028,6 +1029,13 @@ export function mergeRemoteState(remote: LearningState, local: LearningState): L
         local.profile?.surpriseEventsCompleted ?? 0
       ),
       activeRewardTimer: remote.profile?.activeRewardTimer ?? local.profile?.activeRewardTimer ?? null,
+      islandFarm: mergeIslandFarmState(
+        remote.profile?.islandFarm,
+        local.profile?.islandFarm,
+        Array.isArray(remote.profile?.unlockedWorldItems)
+          ? remote.profile.unlockedWorldItems
+          : local.profile?.unlockedWorldItems ?? []
+      ),
     },
   };
 }

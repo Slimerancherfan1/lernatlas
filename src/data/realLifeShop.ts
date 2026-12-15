@@ -373,6 +373,7 @@ export function computeEffectiveRealLifePrice(
   item: RealLifeRewardDef,
   options: {
     skillRealLifeDiscountPct: number;
+    farmShopDiscountPct?: number;
     heroClass?: HeroClassId | null;
     dailyMerchantDeal?: DailyMerchantState | null;
     dailyCoupon?: DailyShopCoupon | null;
@@ -386,6 +387,12 @@ export function computeEffectiveRealLifePrice(
   let rawDiscount = Math.max(0, options.skillRealLifeDiscountPct);
   if (rawDiscount > 0) {
     appliedTags.push(`Skilltree -${rawDiscount}%`);
+  }
+
+  const farmDiscount = Math.max(0, options.farmShopDiscountPct ?? 0);
+  if (farmDiscount > 0) {
+    rawDiscount += farmDiscount;
+    appliedTags.push(`Handelsposten -${farmDiscount}%`);
   }
 
   if (affinity.discountPct > 0 && affinity.discountCategory === item.category) {

@@ -63,6 +63,21 @@ import {
   upsertStatusDoc,
 } from '../services/googleDriveSync';
 import {
+  addResources,
+  applyFarmProgressFromLearning,
+  computeIslandFarmBonuses,
+  computeLearningActionFarmDelta,
+  formatResourceCost,
+  getBuildingDef,
+  getCropDef,
+  getDecorDef,
+  getMaxPlotsForHomestead,
+  getRecipeDef,
+  hasEnoughResources,
+  normalizeIslandFarm,
+  subtractResources,
+} from '../data/islandFarm';
+import {
   getKnightGearItem,
   isKnightGearUnlocked,
   resolveEquippedKnightGear,
@@ -98,6 +113,8 @@ import {
   GeminiSessionRecord,
   HeaderCrestId,
   HeroClassId,
+  IslandActiveBuff,
+  IslandCropId,
   IslandWeatherId,
   KnightGearSlot,
   LearningState,
@@ -110,6 +127,7 @@ import {
   QuizQuestionRecord,
   RealLifeRewardDef,
   RealLifeVoucher,
+  SettlementBuildingId,
   StudyWorkflowStepId,
   SubjectExamConfig,
   ThemeMode,
@@ -312,6 +330,15 @@ interface LearningContextValue {
   deleteTopicResource: (topicId: string, resourceId: string) => void;
   addTopicPrimitive: (topicId: string, term: string, definition: string, example: string) => void;
   unlockWorldItem: (itemId: string) => boolean;
+  plantFarmCrop: (plotId: string, cropId: IslandCropId) => { ok: boolean; message: string };
+  waterFarmPlot: (plotId: string) => { ok: boolean; message: string };
+  harvestFarmPlot: (plotId: string) => { ok: boolean; message: string };
+  harvestAllFarmPlots: () => { ok: boolean; count: number; message: string };
+  upgradeSettlementBuilding: (buildingId: SettlementBuildingId) => { ok: boolean; message: string };
+  buyIslandDecor: (decorId: string) => { ok: boolean; message: string };
+  placeIslandDecor: (slotId: string, decorId: string | null) => { ok: boolean; message: string };
+  moveIslandCompanion: (companion: 'fynn' | 'ollie', slotId: string) => { ok: boolean; message: string };
+  craftFarmRecipe: (recipeId: string) => { ok: boolean; message: string };
   buyRealLifeReward: (rewardId: string) => {
     ok: boolean;
     voucher?: RealLifeVoucher;
@@ -1175,6 +1202,10 @@ function migrateStateToV2(parsed: LearningState): LearningState {
   if (typeof parsed.profile.fynnBondXp !== 'number') {
     parsed.profile.fynnBondXp = 0;
   }
+  parsed.profile.islandFarm = normalizeIslandFarm(
+    parsed.profile.islandFarm,
+    parsed.profile.unlockedWorldItems ?? []
+  );
   parsed.profile.level = getLevelInfo(parsed.profile.xp ?? 0).level;
 
   return parsed;
@@ -2107,8 +2138,23 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       comboXpBonusPct > 0
         ? Math.round(scaled.xp * (1 + comboXpBonusPct / 100))
         : scaled.xp;
-    const finalXp = isCrit ? Math.round(xpWithCombo * 1.5) : xpWithCombo;
+    const currentFarm = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+    const farmBonuses = computeIslandFarmBonuses(currentFarm);
+    const farmXpMult =
+      isGenuineAction && trackDailyAction && isCoreStudyOrPersonal && farmBonuses.xpBuffPct > 0
+        ? 1 + farmBonuses.xpBuffPct / 100
+        : 1;
+    const xpWithFarm = Math.round(xpWithCombo * farmXpMult);
+    const finalXp = isCrit ? Math.round(xpWithFarm * 1.5) : xpWithFarm;
     const coinsEarned = isCrit ? scaled.coins + 2 : scaled.coins;
+
+    const farmDelta =
+      isGenuineAction && trackDailyAction && isCoreStudyOrPersonal
+        ? computeLearningActionFarmDelta(type, { farm: currentFarm })
+        : null;
+    const nextIslandFarm = farmDelta
+      ? applyFarmProgressFromLearning(currentFarm, farmDelta).nextFarm
+      : currentFarm;
 
     const newXp = prev.profile.xp + finalXp;
     const newCoins = (prev.profile.coins ?? 0) + coinsEarned;
@@ -2242,6 +2288,7 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           dailyActionTracker: nextTracker,
           weeklyActionTracker: nextWeekly,
           dailyCombo: { date: todayStr, count: nextComboCount },
+          islandFarm: nextIslandFarm,
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
       },
@@ -3327,19 +3374,528 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         label: `Lern-Welt erweitert: ${item.name} (-${curCost} Münzen${wisdomReq > 0 ? `, -${wisdomReq} ✨` : ''})`,
         xpEarned: 0,
       };
+      const nextUnlocked = [...prevUnlocked, itemId];
+      const syncedFarm = normalizeIslandFarm(prev.profile.islandFarm, nextUnlocked);
       return {
         ...prev,
         profile: {
           ...prev.profile,
           coins: (prev.profile.coins ?? 0) - curCost,
           wisdomSparks: Math.max(0, (prev.profile.wisdomSparks ?? 0) - wisdomReq),
-          unlockedWorldItems: [...prevUnlocked, itemId],
+          unlockedWorldItems: nextUnlocked,
+          islandFarm: syncedFarm,
           activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
         },
       };
     });
     soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
     return true;
+  };
+
+  const plantFarmCrop = (plotId: string, cropId: IslandCropId): { ok: boolean; message: string } => {
+    const crop = getCropDef(cropId);
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    const plot = farm.plots.find((p) => p.id === plotId);
+    if (!plot) return { ok: false, message: 'Parzelle nicht gefunden.' };
+    if (plot.cropId) return { ok: false, message: 'Diese Parzelle ist bereits bepflanzt.' };
+    if ((crop.requiredHomesteadLevel ?? 0) > (farm.buildings.homestead ?? 0)) {
+      return {
+        ok: false,
+        message: `Benötigt Ritter-Hof Stufe ${crop.requiredHomesteadLevel}.`,
+      };
+    }
+
+    const seedCount = farm.seeds[cropId] ?? 0;
+    const useSeed = seedCount > 0;
+    if (!useSeed && !hasEnoughResources(farm.resources, crop.seedCost)) {
+      return {
+        ok: false,
+        message: `Zu wenig Ressourcen (${formatResourceCost(crop.seedCost)}).`,
+      };
+    }
+
+    const nowIso = new Date().toISOString();
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      const sCount = f.seeds[cropId] ?? 0;
+      const nextSeeds = sCount > 0 ? { ...f.seeds, [cropId]: sCount - 1 } : f.seeds;
+      const nextResources = sCount > 0 ? f.resources : subtractResources(f.resources, crop.seedCost);
+      const nextPlots = f.plots.map((p) =>
+        p.id === plotId
+          ? {
+              ...p,
+              cropId,
+              growth: 0,
+              maxGrowth: crop.growthNeeded,
+              plantedAt: nowIso,
+            }
+          : p
+      );
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          islandFarm: {
+            ...f,
+            resources: nextResources,
+            seeds: nextSeeds,
+            plots: nextPlots,
+          },
+        },
+      };
+    });
+    soundFx.playClick(stateRef.current.profile.soundEnabled);
+    return {
+      ok: true,
+      message: `${crop.emoji} ${crop.name} angepflanzt! Wächst durch Fokus-Sprints & Lernaktionen.`,
+    };
+  };
+
+  const waterFarmPlot = (plotId: string): { ok: boolean; message: string } => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    const bonuses = computeIslandFarmBonuses(farm);
+    const usedToday = farm.dailyWaterCount?.date === todayStr ? farm.dailyWaterCount.count : 0;
+    if (usedToday >= bonuses.dailyWaterLimit) {
+      return {
+        ok: false,
+        message: `Tages-Giesslimit erreicht (${usedToday}/${bonuses.dailyWaterLimit}). Fokus & Lernen lassen deine Felder weiter wachsen!`,
+      };
+    }
+    const plot = farm.plots.find((p) => p.id === plotId);
+    if (!plot || !plot.cropId) return { ok: false, message: 'Keine Pflanze auf dieser Parzelle.' };
+    if (plot.growth >= plot.maxGrowth) return { ok: false, message: 'Dieses Feld ist bereits erntereif!' };
+    if (plot.lastWateredDate === todayStr) {
+      return { ok: false, message: 'Dieses Feld wurde heute schon gegossen.' };
+    }
+
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      const prevCount = f.dailyWaterCount?.date === todayStr ? f.dailyWaterCount.count : 0;
+      const nextPlots = f.plots.map((p) =>
+        p.id === plotId
+          ? {
+              ...p,
+              growth: Math.min(p.maxGrowth, p.growth + 1),
+              lastWateredDate: todayStr,
+            }
+          : p
+      );
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          islandFarm: {
+            ...f,
+            plots: nextPlots,
+            lastDailyWaterDate: todayStr,
+            dailyWaterCount: { date: todayStr, count: prevCount + 1 },
+          },
+        },
+      };
+    });
+    soundFx.playDiscovery(stateRef.current.profile.soundEnabled);
+    return { ok: true, message: 'Feld gegossen (+1 Wachstum)!' };
+  };
+
+  const harvestFarmPlot = (plotId: string): { ok: boolean; message: string } => {
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    const plot = farm.plots.find((p) => p.id === plotId);
+    if (!plot || !plot.cropId) return { ok: false, message: 'Parzelle ist leer.' };
+    if (plot.growth < plot.maxGrowth) return { ok: false, message: 'Noch nicht erntereif.' };
+
+    const crop = getCropDef(plot.cropId);
+    const bonuses = computeIslandFarmBonuses(farm);
+    const yieldsWithBonus = { ...crop.yields };
+    if (bonuses.extraHarvestYield > 0) {
+      const firstKey = Object.keys(yieldsWithBonus)[0] as keyof typeof yieldsWithBonus | undefined;
+      if (firstKey) {
+        yieldsWithBonus[firstKey] = (yieldsWithBonus[firstKey] ?? 0) + bonuses.extraHarvestYield;
+      }
+    }
+
+    let wisdomBonus = 0;
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      const nextHarvests = (f.totalHarvests ?? 0) + 1;
+      if ((f.buildings.sanctuary ?? 0) >= 3 && nextHarvests % 3 === 0) {
+        wisdomBonus = 1;
+      }
+      const nextPlots = f.plots.map((p) =>
+        p.id === plotId
+          ? { ...p, cropId: null, growth: 0, maxGrowth: 3, plantedAt: null }
+          : p
+      );
+      const entry: ActivityEntry = {
+        id: `act-harvest-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'world',
+        label: `Ernte auf der Lern-Insel: ${crop.name} (${formatResourceCost(yieldsWithBonus)})`,
+        xpEarned: 0,
+      };
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          wisdomSparks: (prev.profile.wisdomSparks ?? 0) + wisdomBonus,
+          islandFarm: {
+            ...f,
+            resources: addResources(f.resources, yieldsWithBonus),
+            plots: nextPlots,
+            totalHarvests: nextHarvests,
+          },
+          activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
+        },
+      };
+    });
+    soundFx.playQuestComplete(stateRef.current.profile.soundEnabled);
+    return {
+      ok: true,
+      message: `${crop.emoji} ${crop.name} geerntet: ${formatResourceCost(yieldsWithBonus)}${wisdomBonus > 0 ? ' + 1 ✨' : ''}!`,
+    };
+  };
+
+  const harvestAllFarmPlots = (): { ok: boolean; count: number; message: string } => {
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    const ready = farm.plots.filter((p) => p.cropId && p.growth >= p.maxGrowth);
+    if (ready.length === 0) {
+      return { ok: false, count: 0, message: 'Aktuell sind keine Felder erntereif.' };
+    }
+
+    const bonuses = computeIslandFarmBonuses(farm);
+    let combined = { grain: 0, wood: 0, stone: 0, runes: 0, sparks: 0 };
+    let wisdomBonus = 0;
+
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      let nextHarvests = f.totalHarvests ?? 0;
+      const nextPlots = f.plots.map((p) => {
+        if (!p.cropId || p.growth < p.maxGrowth) return p;
+        const crop = getCropDef(p.cropId);
+        const y = { ...crop.yields };
+        if (bonuses.extraHarvestYield > 0) {
+          const firstKey = Object.keys(y)[0] as keyof typeof y | undefined;
+          if (firstKey) y[firstKey] = (y[firstKey] ?? 0) + bonuses.extraHarvestYield;
+        }
+        combined = addResources(combined, y);
+        nextHarvests += 1;
+        if ((f.buildings.sanctuary ?? 0) >= 3 && nextHarvests % 3 === 0) {
+          wisdomBonus += 1;
+        }
+        return { ...p, cropId: null, growth: 0, maxGrowth: 3, plantedAt: null };
+      });
+      const entry: ActivityEntry = {
+        id: `act-harvest-all-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'world',
+        label: `${ready.length} Felder geerntet (${formatResourceCost(combined)})`,
+        xpEarned: 0,
+      };
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          wisdomSparks: (prev.profile.wisdomSparks ?? 0) + wisdomBonus,
+          islandFarm: {
+            ...f,
+            resources: addResources(f.resources, combined),
+            plots: nextPlots,
+            totalHarvests: nextHarvests,
+          },
+          activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
+        },
+      };
+    });
+    soundFx.playQuestComplete(stateRef.current.profile.soundEnabled);
+    return {
+      ok: true,
+      count: ready.length,
+      message: `${ready.length} Felder geerntet: ${formatResourceCost(combined)}${wisdomBonus > 0 ? ` + ${wisdomBonus} ✨` : ''}!`,
+    };
+  };
+
+  const upgradeSettlementBuilding = (
+    buildingId: SettlementBuildingId
+  ): { ok: boolean; message: string } => {
+    const def = getBuildingDef(buildingId);
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    const curLevel = farm.buildings[buildingId] ?? 0;
+    if (curLevel >= 3) {
+      return { ok: false, message: `${def.name} ist bereits auf Maximalstufe 3.` };
+    }
+    const nextLevelDef = def.levels[curLevel];
+    if (!nextLevelDef) return { ok: false, message: 'Ausbaustufe nicht gefunden.' };
+
+    const discountPct = computeActiveRpgBonuses(current.profile).worldDiscountPct;
+    const finalCoins = getDiscountedWorldCost(nextLevelDef.coinCost, discountPct);
+    if ((current.profile.coins ?? 0) < finalCoins) {
+      return { ok: false, message: `Zu wenig Münzen (${finalCoins} M benötigt).` };
+    }
+    if (!hasEnoughResources(farm.resources, nextLevelDef.resourceCost)) {
+      return {
+        ok: false,
+        message: `Zu wenig Ressourcen (${formatResourceCost(nextLevelDef.resourceCost)}).`,
+      };
+    }
+
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      const nextBuildings = { ...f.buildings, [buildingId]: curLevel + 1 };
+      const targetPlotCount = getMaxPlotsForHomestead(nextBuildings.homestead);
+      const nextPlots = [...f.plots];
+      while (nextPlots.length < targetPlotCount) {
+        nextPlots.push({
+          id: `plot-${nextPlots.length + 1}`,
+          cropId: null,
+          growth: 0,
+          maxGrowth: 3,
+          plantedAt: null,
+          lastWateredDate: null,
+        });
+      }
+      const entry: ActivityEntry = {
+        id: `act-bldg-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'world',
+        label: `Siedlung ausgebaut: ${def.name} Stufe ${curLevel + 1} (${nextLevelDef.title})`,
+        xpEarned: 0,
+      };
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          coins: Math.max(0, (prev.profile.coins ?? 0) - finalCoins),
+          islandFarm: {
+            ...f,
+            resources: subtractResources(f.resources, nextLevelDef.resourceCost),
+            buildings: nextBuildings,
+            plots: nextPlots,
+          },
+          activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
+        },
+      };
+    });
+    soundFx.playBossVictory(stateRef.current.profile.soundEnabled);
+    return {
+      ok: true,
+      message: `${def.emoji} ${def.name} auf Stufe ${curLevel + 1} (${nextLevelDef.title}) ausgebaut!`,
+    };
+  };
+
+  const buyIslandDecor = (decorId: string): { ok: boolean; message: string } => {
+    const def = getDecorDef(decorId);
+    if (!def) return { ok: false, message: 'Deko nicht gefunden.' };
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    if (farm.ownedDecorIds.includes(decorId)) {
+      return { ok: false, message: 'Bereits in deinem Insel-Inventar.' };
+    }
+    if (!hasEnoughResources(farm.resources, def.resourceCost)) {
+      return { ok: false, message: `Fehlt: ${formatResourceCost(def.resourceCost)}.` };
+    }
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          islandFarm: {
+            ...f,
+            resources: subtractResources(f.resources, def.resourceCost),
+            ownedDecorIds: Array.from(new Set([...f.ownedDecorIds, decorId])),
+          },
+        },
+      };
+    });
+    soundFx.playEquip(stateRef.current.profile.soundEnabled);
+    return { ok: true, message: `${def.emoji} ${def.name} freigeschaltet! Du kannst es jetzt frei platzieren.` };
+  };
+
+  const placeIslandDecor = (slotId: string, decorId: string | null): { ok: boolean; message: string } => {
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    if (decorId && !farm.ownedDecorIds.includes(decorId)) {
+      return { ok: false, message: 'Diese Deko musst du zuerst freischalten.' };
+    }
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      const filtered = f.placedDecor.filter(
+        (item) => item.slotId !== slotId && (!decorId || item.decorId !== decorId)
+      );
+      const nextPlaced = decorId ? [...filtered, { slotId, decorId }] : filtered;
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          islandFarm: {
+            ...f,
+            placedDecor: nextPlaced,
+          },
+        },
+      };
+    });
+    soundFx.playClick(stateRef.current.profile.soundEnabled);
+    return {
+      ok: true,
+      message: decorId ? 'Auf deiner Lern-Insel platziert!' : 'Platz wieder freigegeben.',
+    };
+  };
+
+  const moveIslandCompanion = (
+    companion: 'fynn' | 'ollie',
+    slotId: string
+  ): { ok: boolean; message: string } => {
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      const filteredDecor = f.placedDecor.filter((item) => item.slotId !== slotId);
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          islandFarm: {
+            ...f,
+            placedDecor: filteredDecor,
+            companionSlots: {
+              ...(f.companionSlots ?? {}),
+              [companion]: slotId,
+            },
+          },
+        },
+      };
+    });
+    soundFx.playCompanionHop(stateRef.current.profile.soundEnabled);
+    return {
+      ok: true,
+      message: `${companion === 'fynn' ? 'Fynn' : 'Ollie'} ist umgezogen!`,
+    };
+  };
+
+  const craftFarmRecipe = (recipeId: string): { ok: boolean; message: string } => {
+    const recipe = getRecipeDef(recipeId);
+    if (!recipe) return { ok: false, message: 'Rezept nicht gefunden.' };
+    const current = stateRef.current;
+    const farm = normalizeIslandFarm(current.profile.islandFarm, current.profile.unlockedWorldItems ?? []);
+    if (recipe.requiredBuilding) {
+      const lv = farm.buildings[recipe.requiredBuilding.id] ?? 0;
+      if (lv < recipe.requiredBuilding.minLevel) {
+        return { ok: false, message: `Benötigt ${recipe.requiredBuilding.label}.` };
+      }
+    }
+    if (!hasEnoughResources(farm.resources, recipe.resourceCost)) {
+      return { ok: false, message: `Zu wenig Ressourcen (${formatResourceCost(recipe.resourceCost)}).` };
+    }
+
+    const todayStr = new Date().toISOString().slice(0, 10);
+    const smithyBonus = (farm.buildings.smithy ?? 0) >= 3 ? 1 : 0;
+    let resultMsg = `${recipe.emoji} ${recipe.name} hergestellt!`;
+
+    mutateState((prev) => {
+      const f = normalizeIslandFarm(prev.profile.islandFarm, prev.profile.unlockedWorldItems ?? []);
+      let nextResources = subtractResources(f.resources, recipe.resourceCost);
+      let nextBuffs: IslandActiveBuff[] = [...(f.activeBuffs ?? [])];
+      let nextTorches = f.expeditionTorches ?? 0;
+      const nextLoadout = {
+        bladeOilCharges: f.minigameLoadoutBonus?.bladeOilCharges ?? 0,
+        shieldPolishCharges: f.minigameLoadoutBonus?.shieldPolishCharges ?? 0,
+        lanternWickCharges: f.minigameLoadoutBonus?.lanternWickCharges ?? 0,
+      };
+      const nextSeeds = { ...f.seeds };
+      let nextWisdomSparks = prev.profile.wisdomSparks ?? 0;
+      let nextCoupon = prev.profile.dailyShopCoupon ?? null;
+
+      const upsertBuff = (buff: IslandActiveBuff) => {
+        nextBuffs = [...nextBuffs.filter((b) => b.id !== buff.id), buff];
+      };
+
+      if (recipe.id === 'tavern_stew') {
+        upsertBuff({
+          id: 'tavern_feast_xp',
+          label: 'Ernte-Eintopf (+12 % XP)',
+          remainingCharges: 4,
+        });
+      } else if (recipe.id === 'tavern_feast') {
+        upsertBuff({
+          id: 'tavern_feast_xp',
+          label: 'Ritter-Festmahl (+15 % XP)',
+          remainingCharges: 5,
+        });
+      } else if (recipe.id === 'library_ink') {
+        upsertBuff({
+          id: 'library_ink_growth',
+          label: 'Runen-Wachstumstinte (+1 Wachstum)',
+          remainingCharges: 5,
+        });
+      } else if (recipe.id === 'sanctuary_incense') {
+        nextWisdomSparks += 1;
+        upsertBuff({
+          id: 'sanctuary_calm_sparks',
+          label: 'Ruhe-Segen des Heiligtums',
+          remainingCharges: 3,
+        });
+      } else if (recipe.id === 'market_coupon_8' || recipe.id === 'market_coupon_12') {
+        const pct = recipe.id === 'market_coupon_12' ? 12 : 8;
+        const existingPct =
+          nextCoupon && nextCoupon.date === todayStr && !nextCoupon.used ? nextCoupon.discountPct : 0;
+        if (pct > existingPct) {
+          nextCoupon = {
+            date: todayStr,
+            discountPct: pct,
+            label: `Handelsposten-Ernte (-${pct} %)`,
+            used: false,
+          };
+        }
+        resultMsg = `${recipe.emoji} Tages-Coupon (-${pct} %) im Real-Life Shop aktiviert (max. 20 % gesamt)!`;
+      } else if (recipe.id === 'forge_torch') {
+        const gain = 2 + smithyBonus;
+        nextTorches += gain;
+        resultMsg = `🔥 +${gain} Expeditions-Fackeln geschmiedet (Vorrat: ${nextTorches})!`;
+      } else if (recipe.id === 'forge_blade_oil') {
+        const gain = 2 + smithyBonus;
+        nextLoadout.bladeOilCharges += gain;
+        resultMsg = `⚔️ +${gain} Ladungen Runen-Klingenöl bereit für die Abenteuer-Gilde!`;
+      } else if (recipe.id === 'forge_shield_polish') {
+        const gain = 2 + smithyBonus;
+        nextLoadout.shieldPolishCharges += gain;
+        resultMsg = `🛡️ +${gain} Ladungen Schild-Politur bereit für die Abenteuer-Gilde!`;
+      } else if (recipe.id === 'forge_rare_seeds') {
+        nextSeeds.ember_berry = (nextSeeds.ember_berry ?? 0) + 2;
+        nextSeeds.star_herb = (nextSeeds.star_herb ?? 0) + 2;
+        resultMsg = '🌱 +2 Glut-Beeren-Samen & +2 Sternenkräuter-Samen erhalten!';
+      }
+
+      const entry: ActivityEntry = {
+        id: `act-craft-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        type: 'world',
+        label: `Insel-Handwerk: ${recipe.name}`,
+        xpEarned: 0,
+      };
+
+      return {
+        ...prev,
+        profile: {
+          ...prev.profile,
+          wisdomSparks: nextWisdomSparks,
+          dailyShopCoupon: nextCoupon,
+          islandFarm: {
+            ...f,
+            resources: nextResources,
+            seeds: nextSeeds,
+            activeBuffs: nextBuffs,
+            expeditionTorches: nextTorches,
+            minigameLoadoutBonus: nextLoadout,
+          },
+          activityLog: [entry, ...prev.profile.activityLog].slice(0, 40),
+        },
+      };
+    });
+    soundFx.playEquip(stateRef.current.profile.soundEnabled);
+    return { ok: true, message: resultMsg };
   };
 
   const buyRealLifeReward = (rewardId: string) => {
@@ -3364,9 +3920,11 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const bonuses = computeActiveRpgBonuses(current.profile);
+    const farmBonuses = computeIslandFarmBonuses(current.profile.islandFarm);
     const merchant = getDailyMerchantState(todayStr);
     const pricing = computeEffectiveRealLifePrice(item, {
       skillRealLifeDiscountPct: bonuses.realLifeDiscountPct,
+      farmShopDiscountPct: farmBonuses.passiveShopDiscountPct,
       heroClass: current.profile.heroClass,
       dailyMerchantDeal: merchant,
       dailyCoupon: current.profile.dailyShopCoupon,
@@ -4894,17 +5452,34 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         coinsFinal
       );
 
+      const sprintFarmBase = normalizeIslandFarm(
+        res.next.profile.islandFarm,
+        res.next.profile.unlockedWorldItems ?? []
+      );
+      const sprintDelta = computeLearningActionFarmDelta('workflow', {
+        isFocusSprint: true,
+        sprintMinutes: sprint.durationMinutes,
+        farm: sprintFarmBase,
+      });
+      const sprintFarmUpdated = applyFarmProgressFromLearning(sprintFarmBase, sprintDelta);
+
       soundFx.playFocusComplete(prev.profile.soundEnabled);
       pushToast(
         res.xpEarned,
-        `Fokus-Sprint gemeistert (${sprint.durationMinutes} Min.)!`,
+        `Fokus-Sprint gemeistert (${sprint.durationMinutes} Min.)! Felder +${sprintDelta.growthTicks} Wachstum`,
         res.leveledUp,
         res.coinsEarned,
         undefined,
         undefined,
         { isCrit: res.isCrit, comboCount: res.comboCount }
       );
-      return res.next;
+      return {
+        ...res.next,
+        profile: {
+          ...res.next.profile,
+          islandFarm: sprintFarmUpdated.nextFarm,
+        },
+      };
     });
   };
 
@@ -5200,6 +5775,15 @@ export const LearningProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteTopicResource,
         addTopicPrimitive,
         unlockWorldItem,
+        plantFarmCrop,
+        waterFarmPlot,
+        harvestFarmPlot,
+        harvestAllFarmPlots,
+        upgradeSettlementBuilding,
+        buyIslandDecor,
+        placeIslandDecor,
+        moveIslandCompanion,
+        craftFarmRecipe,
         buyRealLifeReward,
         redeemRealLifeVoucher,
         clearActiveRewardTimer,

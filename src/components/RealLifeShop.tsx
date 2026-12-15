@@ -37,6 +37,7 @@ import {
   REAL_LIFE_CATEGORY_META,
   REAL_LIFE_REWARD_CATALOG,
 } from '../data/realLifeShop';
+import { computeIslandFarmBonuses } from '../data/islandFarm';
 import { computeActiveRpgBonuses } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
 import { ModalPortal } from './ModalPortal';
@@ -194,6 +195,7 @@ export const RealLifeShop: React.FC<RealLifeShopProps> = ({ onNavigate }) => {
       dealItem
         ? computeEffectiveRealLifePrice(dealItem, {
             skillRealLifeDiscountPct: bonuses.realLifeDiscountPct,
+            farmShopDiscountPct: computeIslandFarmBonuses(state.profile.islandFarm).passiveShopDiscountPct,
             heroClass: state.profile.heroClass,
             dailyMerchantDeal: merchant,
             dailyCoupon: activeCoupon,
@@ -756,6 +758,7 @@ export const RealLifeShop: React.FC<RealLifeShopProps> = ({ onNavigate }) => {
             const catMeta = REAL_LIFE_CATEGORY_META[item.category];
             const pricing = computeEffectiveRealLifePrice(item, {
               skillRealLifeDiscountPct: bonuses.realLifeDiscountPct,
+              farmShopDiscountPct: computeIslandFarmBonuses(state.profile.islandFarm).passiveShopDiscountPct,
               heroClass: state.profile.heroClass,
               dailyMerchantDeal: merchant,
               dailyCoupon: activeCoupon,

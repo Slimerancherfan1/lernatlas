@@ -21,7 +21,7 @@
 - **Git & GitHub Pages Hosting (LIVE):**
   - **Live-URL (HTTPS):** `https://slimerancherfan1.github.io/lernatlas/`
   - **GitHub-Repository:** `https://github.com/Slimerancherfan1/lernatlas` (Branch `main`, GitHub Actions `.github/workflows/deploy.yml`, `base: './'`).
-  - **Publizieren:** `Publish-Lerncockpit.ps1` spiegelt nach `%LOCALAPPDATA%\LernAtlas-git` (damit `.git` nicht auf `G:\` liegt), baut mit `Build-Lerncockpit.ps1`, committet und pusht auf `origin/main`:
+  - **Publizieren (Projekt-Regel):** Nach jeder abgeschlossenen Etappe immer direkt über `Publish-Lerncockpit.ps1` bauen, committen und auf `origin/main` (GitHub Pages) publizieren. Das Skript spiegelt nach `%LOCALAPPDATA%\LernAtlas-git` (damit `.git` nicht auf `G:\` liegt), baut mit `Build-Lerncockpit.ps1`, committet und pusht auf `origin/main`:
     ```powershell
     powershell -ExecutionPolicy Bypass -File "G:\Meine Ablage\Lernressourcen\Lerncockpit\Publish-Lerncockpit.ps1"
     ```
@@ -56,7 +56,7 @@
 | **Etappe 1** | Kritische Bugfixes & Balancing-Fundament | Abgeschlossen |
 | **Etappe 2** | Design-Relaunch «Ritter-Atelier» & Lagerfeuer-Fokus | Abgeschlossen |
 | **Etappe 3** | Echter RPG-Skilltree (Fähigkeiten, Gear & UI-Unlocks) | Abgeschlossen |
-| **Etappe 4** | Lebendige Lern-Insel & Bauernhof | Offen |
+| **Etappe 4** | Lebendige Lern-Insel & Bauernhof | Abgeschlossen |
 | **Etappe 5** | Abenteuer-Gilde mit mehreren modularen Minigames | Offen |
 | **Etappe 6** | Real-Life-Belohnungs-Upgrade & Balancierte Brücke zum Lehrer-Cockpit | Offen |
 
@@ -84,10 +84,10 @@
 - [x] Visuelle Website-Upgrades direkt über den Skilltree freischaltbar machen: zusätzliche UI-Themes, animierte Profil-Rahmen, Header-Wappen und Insel-Wetter/Beleuchtung.
 
 ### Etappe 4: Lebendige Lern-Insel & Bauernhof
-- [ ] Lern-Insel zu einer interaktiven Ritter-Siedlung mit Bauernhof ausbauen.
-- [ ] Fokus-Sessions und Lernaktionen lassen Felder wachsen und erzeugen Ressourcen (Korn, Holz, Stein, Runenerz/Kräuter, Funken).
-- [ ] Anpflanzen, Ernten, stufenweiser Gebäude-Ausbau (Hof, Schmiede, Bibliothek, Heiligtum, Taverne, Handelsposten) und frei platzierbare Deko/Begleiter.
-- [ ] Ernte lässt sich in Buffs, Shop-Rabatte oder Ausrüstung für die Minigames umwandeln.
+- [x] Lern-Insel zu einer interaktiven Ritter-Siedlung mit Bauernhof ausbauen.
+- [x] Fokus-Sessions und Lernaktionen lassen Felder wachsen und erzeugen Ressourcen (Korn, Holz, Stein, Runenerz/Kräuter, Funken).
+- [x] Anpflanzen, Ernten, stufenweiser Gebäude-Ausbau (Hof, Schmiede, Bibliothek, Heiligtum, Taverne, Handelsposten) und frei platzierbare Deko/Begleiter.
+- [x] Ernte lässt sich in Buffs, Shop-Rabatte oder Ausrüstung für die Minigames umwandeln.
 
 ### Etappe 5: Abenteuer-Gilde mit mehreren modularen Minigames
 > **Umsetzungsreihenfolge:** Zuerst `GameBridge` + Gilden-Hub + Spiel 5a komplett fertigbauen, danach Spiel 5b und 5c als eigene Unter-Etappen nachziehen.

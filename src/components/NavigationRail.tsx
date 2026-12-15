@@ -18,6 +18,7 @@ import {
   Trophy,
   Zap,
 } from 'lucide-react';
+import { computeIslandFarmBonuses } from '../data/islandFarm';
 import { CHEST_TARGET_ACTIONS, getDailyDirectBounty } from '../data/realLifeShop';
 import { computeActiveRpgBonuses, evaluateAchievements } from '../data/rpgSystem';
 import { useLearningStore } from '../store/useLearningStore';
@@ -78,10 +79,11 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
     chestCharge >= CHEST_TARGET_ACTIONS &&
     !(state.profile.claimedChestDates ?? []).includes(todayStr);
   const activeVouchersCount = (state.profile.realLifeVouchers ?? []).length;
+  const readyHarvestCount = computeIslandFarmBonuses(state.profile.islandFarm).readyHarvestCount;
   const surpriseReadyCount =
     (dailyBounty.completed && !dailyBounty.claimed ? 1 : 0) + (chestReady ? 1 : 0);
   const shopBadgeTotal = activeVouchersCount + surpriseReadyCount;
-  const rpgPillarBadgeTotal = skillBadgeTotal + surpriseReadyCount;
+  const rpgPillarBadgeTotal = skillBadgeTotal + surpriseReadyCount + readyHarvestCount;
 
   const subjectList = [
     { id: 'ph-nms', name: 'Deutsch · Linguistik' },
@@ -217,7 +219,12 @@ export const NavigationRail: React.FC<NavigationRailProps> = ({
             ? String((state.profile.bossTrophies ?? []).length)
             : undefined,
       },
-      { id: 'world', label: 'Meine Lern-Insel', icon: <Trees className="h-3.5 w-3.5" /> },
+      {
+        id: 'world',
+        label: 'Meine Lern-Insel',
+        icon: <Trees className="h-3.5 w-3.5" />,
+        badge: readyHarvestCount > 0 ? String(readyHarvestCount) : undefined,
+      },
       {
         id: 'shop',
         label: 'Real-Life Shop',
